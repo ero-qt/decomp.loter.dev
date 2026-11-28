@@ -30,6 +30,7 @@ interface RizinModule {
     _session_decompile(session: number, address: number): number;
     _session_decompile_csharp(session: number, address: number): number;
     _session_disassemble(session: number, address: number, size: number, maxBytes: number): number;
+    _session_blocks(session: number, address: number): number;
     _session_references(session: number, address: number): number;
     _session_strings(session: number, maxStrings: number, maxBytes: number): number;
     _session_code_ranges(session: number): number;
@@ -64,6 +65,12 @@ export interface GlueInstruction {
     /** The instruction's text without names, like `call 0x1a20`. */
     opcode: string;
     jump?: string;
+}
+
+/** A block of an analyzed function's code. */
+export interface Block {
+    address: bigint;
+    size: number;
 }
 
 /** Rizin with rz-ghidra in wasm, with typed calls of the engine's glue. */
@@ -125,6 +132,8 @@ export interface NativeModule {
      * empty list where the module can't read the bytes.
      */
     disassemble(session: number, address: bigint, size: number, maxBytes: number): GlueInstruction[];
+    /** Lists the blocks of the prepared function at an address in address order, or nothing without a function there. */
+    listBlocks(session: number, address: bigint): Block[];
     /** Returns the ranges of the code that Rizin searches for references, each from its start to its end. */
     listCodeRanges(session: number): [from: bigint, to: bigint][];
     /** Searches the code of a range for references, which `listReferences` then finds. */
@@ -236,6 +245,12 @@ export async function loadModule(moduleUrl: string, wasmBinary?: ArrayBuffer): P
             });
 
             return text === '' ? [] : JSON.parse(text);
+        },
+        listBlocks(session, address) {
+            const text = withText(module, `0x${address.toString(16)}`, pointer => takeText(module, module._session_blocks(session, pointer)));
+            const blocks: { addr: string; size: number }[] = text === '' ? [] : JSON.parse(text);
+
+            return blocks.map(({ addr, size }) => ({ address: BigInt(addr), size }));
         },
         listReferences(session, address) {
             const references = withText(module, `0x${address.toString(16)}`, pointer => {

@@ -12,12 +12,6 @@ export interface DisassemblyRows extends CodeRows {
     findRow(address: bigint): { key: number; kind: Kind; name?: string } | undefined;
 }
 
-/** A block of a function as `afbj` lists it. */
-interface Block {
-    addr: bigint;
-    size: number;
-}
-
 /** An instruction with a text that uses the names of symbols and with the raw text. */
 interface Instruction {
     offset: bigint;
@@ -29,7 +23,7 @@ interface Instruction {
 
 // the largest part of a function that the engine disassembles, because 256 KB already take about 5 s with the analysis
 const maxFunctionBytes = 256 * 1024;
-// the bytes that 1 call of the glue disassembles before the engine yields, because the glue takes about 100 ms for
+// the bytes that 1 call of the glue disassembles before the engine yields, because the glue takes about 20 ms for
 // 8 KB and a cancel then gets through well inside the native engine's cancel limit of 2 s
 const chunkBytes = 8 * 1024;
 // the architectures that the module's disassembler reads, which only has Rizin's x86 and ARM plugins
@@ -41,14 +35,6 @@ export function checkArchitecture(module: NativeModule, session: number): Reply<
     const { arch, name } = readArchitecture(module, session);
 
     return disassembledArchitectures.includes(arch) ? ok(undefined) : failed(`The native engine can't disassemble ${name} code.`);
-}
-
-// reads the blocks that `afbj` lists with their addresses as big integers, because a JavaScript number loses the low
-// bits of an address above 2^53
-function readBlocks(text: string): Block[] {
-    const quoted = text.replace(/"addr":(\d+)/g, '"addr":"$1"');
-
-    return JSON.parse(quoted || 'null', (key, value) => (key === 'addr' ? BigInt(value) : value)) ?? [];
 }
 
 /**
@@ -63,14 +49,11 @@ async function listInstructions(
     signal: AbortSignal,
 ): Promise<Instruction[]> {
     const yieldTurn = createYielder(signal);
-    const blocks = readBlocks(module.runCommand(session, `afbj @ 0x${address.toString(16)}`));
-    blocks.sort((first, second) => (first.addr < second.addr ? -1 : first.addr > second.addr ? 1 : 0));
-
     const instructions: Instruction[] = [];
     let bytes = 0;
-    for (const block of blocks) {
-        const end = block.addr + BigInt(block.size);
-        for (let at = block.addr; at < end; ) {
+    for (const block of module.listBlocks(session, address)) {
+        const end = block.address + BigInt(block.size);
+        for (let at = block.address; at < end; ) {
             await yieldTurn();
 
             const whole = module.disassemble(session, at, Number(end - at), chunkBytes).map(({ addr, size, text, opcode, jump }) => {

@@ -9,7 +9,6 @@ import notificationsOverride from '@codingame/monaco-vscode-notifications-servic
 import outlineOverride from '@codingame/monaco-vscode-outline-service-override';
 import preferencesOverride from '@codingame/monaco-vscode-preferences-service-override';
 import textmateOverride from '@codingame/monaco-vscode-textmate-service-override';
-import textMateWorkerUrl from '@codingame/monaco-vscode-textmate-service-override/worker?worker&url';
 import themeOverride from '@codingame/monaco-vscode-theme-service-override';
 import workbenchOverride from '@codingame/monaco-vscode-workbench-service-override';
 import { startAbout } from './about';
@@ -24,7 +23,7 @@ import { type IMonacoEnvironment, ISplashStorageService } from './workbench';
 import '@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/search/browser/searchQuickAccess.contribution';
 
 // worker label -> the worker's URL
-const workerUrls: Record<string, string> = { editorWorkerService: editorWorkerUrl, TextMateWorker: textMateWorkerUrl };
+const workerUrls: Record<string, string> = { editorWorkerService: editorWorkerUrl };
 const knownUrls = new Set(Object.values(workerUrls));
 
 // passes each worker's URL through a trusted types policy because the site's content security policy blocks an

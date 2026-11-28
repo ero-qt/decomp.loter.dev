@@ -10,9 +10,9 @@ const drawing = await fixture.file.bytes();
 // the start of the class codicon's path, which the icon of a class's row draws
 const classIconPath = 'M13.2069 10.4999';
 const mainLine = 'public final class Main {';
-// a name in the TextMate worker's code
-const textMateWorkerText = 'textMateWorkerHost';
 const javaWorker = /\/engines\/java\/worker\.js$/;
+// the worker that the workbench starts for its editors, like for the links in a document
+const editorWorker = /\/assets\/editor\.worker-[^/]+\.js$/;
 const vineflowerChunk = /\/engines\/java\/vf\.runtime-[^/]+\.js$/;
 
 // picks the item with the keyboard once the menu shows the item as focused because the menu can miss an early click
@@ -20,13 +20,6 @@ async function pickMenuItem(page: Page, label: string) {
     await page.getByRole('menuitem', { name: label }).hover();
     await page.locator('.context-view .action-item.focused').filter({ hasText: label }).waitFor();
     await page.keyboard.press('Enter');
-}
-
-// returns the workers whose code has the text, because the URLs of most workers only have a hash after a generic name
-async function findWorkers(page: Page, urls: string[], text: string): Promise<string[]> {
-    const codes = await Promise.all(urls.map(url => page.evaluate(async workerUrl => (await fetch(workerUrl)).text(), url)));
-
-    return urls.filter((_, index) => codes[index].includes(text));
 }
 
 // drops `drawing.jar` and opens `Main.java` from the class's row
@@ -61,7 +54,7 @@ test("Java's keywords, strings and numbers have the theme's colors from the Java
 }, testTimeoutMs);
 
 test(
-    'workbench loads the Java grammar, its wasm and the TextMate worker once a Java file opens, and Vineflower only for a Java document',
+    'workbench loads the Java grammar and its wasm once a Java file opens, without a worker for the colors, and Vineflower only for a Java document',
     async () => {
         const { page, requests } = await openWorkbench();
         const startRequests = [...requests];
@@ -75,12 +68,11 @@ test(
         await waitForTabs(page, 'About', 'Main.java');
         await readUntil(() => readWordColor(page, mainLine, 'public'), '#609fd2');
         const workers = page.workers().map(worker => worker.url());
-        const textMateWorkers = await findWorkers(page, workers, textMateWorkerText);
         const grammar = requests.filter(url => /java\.tmLanguage|onig/.test(url));
         const vineflower = requests.filter(url => vineflowerChunk.test(url));
 
-        expect(textMateWorkers).toHaveLength(1);
         expect(workers.filter(url => javaWorker.test(url))).toHaveLength(1);
+        expect(workers.filter(url => !javaWorker.test(url) && !editorWorker.test(url))).toEqual([]);
         expect(grammar.length).toBeGreaterThanOrEqual(2);
         expect(isGrammarLoaded).toBe(true);
         expect(vineflower).toHaveLength(1);

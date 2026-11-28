@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Locator, Page } from 'playwright';
 import { findTab, findWord, readActiveTab, readCursor, readLines, readUntil, readWarnings, readWordColor, waitForTabs } from '../../shell/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowTexts } from '../../shell/tree-testing';
 import { readBuildFile, realBuilds } from './real-builds';
 import { readCodeGame, readFixture } from './testing';
@@ -59,6 +59,15 @@ function isBinaryLoaded(page: Page): () => Promise<boolean> {
     };
 }
 
+// waits until the game has its binary and only the game's row is left, because the row of the missing binary and the
+// row of the binary's own file in the native engine move the rows below them when they go away, also under a click that
+// is on its way to a row
+async function waitForPairedGame(page: Page) {
+    await waitForEngineReplies(page, 'provide');
+
+    expect(await readUntil(async () => (await readRowTexts(page)).length, 1)).toBe(1);
+}
+
 test("dropped metadata lists its images and types, and a click on a type opens its stub with the theme's colors", async () => {
     const { page, violations, requests } = await openWorkbench();
     const circleLine = 'public class Circle';
@@ -91,6 +100,7 @@ test("a `<` in a body has the theme's color of an operator, not the color of a b
     const { page } = await openWorkbench();
     await dropFiles(page, { 'global-metadata.dat': await (await readCodeGame('global-metadata.dat')).bytes() });
     await dropFiles(page, { 'GameAssembly.dll': await (await readCodeGame('GameAssembly.dll')).bytes() });
+    await waitForPairedGame(page);
     await expandRows(page, 'global-metadata.dat', 'Assembly-CSharp.dll', 'Shapes');
     await findRow(page, 'Circle').click();
     await waitForTabs(page, 'About', 'Circle.cs');
@@ -175,6 +185,7 @@ test("GameAssembly.dll dropped first lists the game's metadata, which pairs with
 test("F12 on a called method in a stub's C opens the stub of the method's type", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'global-metadata.dat': metadata, 'GameAssembly.dll': binary });
+    await waitForPairedGame(page);
     await expandRows(page, 'global-metadata.dat', 'Assembly-CSharp.dll');
     await findRow(page, 'Player').click();
     await waitForTabs(page, 'About', 'Player.cs');
@@ -224,6 +235,7 @@ test("F12 on a function or a global of the binary in a stub's code opens its C o
     const build = realBuilds['2019.4.34'];
     const [gameMetadata, gameBinary] = [await readBuildFile(build.metadata), await readBuildFile(build.binary)];
     await dropFiles(page, { 'global-metadata.dat': await gameMetadata.bytes(), 'GameAssembly.dll': await gameBinary.bytes() });
+    await waitForPairedGame(page);
     await expandRows(page, 'global-metadata.dat', 'UnityEngine.CoreModule.dll', 'UnityEngine');
     await page.keyboard.type('Vector3');
     await findRow(page, 'Vector3').click();

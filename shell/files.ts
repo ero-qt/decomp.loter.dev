@@ -45,12 +45,12 @@ export function readErrorText(error: unknown, crashText: string): string {
     return crashText;
 }
 
-// the languages whose grammar and TextMate worker already started
+// the languages whose grammar already loads
 const warmedLanguages = new Set<string>();
 
 /**
  * Opens an empty document in each language of the engine's views, once per language, so the workbench fetches the
- * language's grammar and starts the TextMate worker while the engine opens the file, not after the first click.
+ * language's grammar while the engine opens the file, not after the first click.
  */
 function warmLanguages(siteEngine: SiteEngine) {
     for (const { language } of siteEngine.manifest.views) {

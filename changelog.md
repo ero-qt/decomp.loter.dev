@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A `<` in C# code keeps the color of an operator when its document opens while the browser is busy. It doesn't turn red like a bracket without its pair.
+
 ## [1.4.2] - 2026-11-26
 
 ### Fixed

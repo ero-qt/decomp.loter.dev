@@ -11,7 +11,7 @@ import { findSection, listSections, readAddress, type Section } from './addresse
 import { assemblyHeader, cHeader, listClassParts, writeClassDocument } from './class-document';
 import { createDocumentCache, decompileAt, decompileFunction } from './code';
 import { describeRow, findFullName } from './describe';
-import { checkArchitecture, disassembleFunction, type DisassemblyRows } from './disassembly';
+import { checkArchitecture, disassembleFunction, disassemblePiece, type Disassembly, type DisassemblyRows } from './disassembly';
 import { type MountedFile, type MountFile, writeShareFiles } from './files';
 import { claimsNativeFile, findRefusal } from './formats';
 import { maxImageSpan } from './keys';
@@ -102,6 +102,8 @@ let mountCount = 0;
 export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mountFile: MountFile): NativeHandlers {
     const files = new Map<number, NativeFile>();
     const cache = createDocumentCache();
+    // the disassemblies of long functions that the page still reads the pieces of
+    const disassemblies = createDocumentCache<Disassembly>();
 
     // writes the databases and the language list before the first session, because Rizin reads the databases when it
     // loads a binary and a session's Ghidra plugin doesn't see languages that come later
@@ -155,6 +157,7 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
         // drops the rows and documents that the names change
         file.listing = undefined;
         cache.dropFile(fileId);
+        disassemblies.dropFile(fileId);
 
         return ok(undefined);
     }
@@ -293,6 +296,7 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             found.value.pdb?.unmount();
             files.delete(fileId);
             cache.dropFile(fileId);
+            disassemblies.dropFile(fileId);
 
             return ok(undefined);
         },
@@ -325,6 +329,7 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             file.pdb = mounted;
             file.listing = undefined;
             cache.dropFile(fileId);
+            disassemblies.dropFile(fileId);
 
             return ok(undefined);
         },
@@ -378,14 +383,13 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             }
 
             const decompile = (methodKey: number) => readFunction(module, fileId, file, listing, methodKey);
-            const disassemble = (methodKey: number) => {
-                return disassembleFunction(module, file.session, findRows(fileId, listing.keys.addresses.get(methodKey)!, listing), signal);
-            };
-            const readMethod = view === 'c' ? decompile : disassemble;
+            const findMethodRows = (methodKey: number) => findRows(fileId, listing.keys.addresses.get(methodKey)!, listing);
+            const disassemble = (methodKey: number) => disassembleFunction(module, file.session, findMethodRows(methodKey), signal);
             if (listing.keys.addresses.has(key)) {
-                return readMethod(key);
+                return view === 'c' ? decompile(key) : disassemblePiece(module, file.session, findMethodRows(key), signal, disassemblies, key);
             }
 
+            const readMethod = view === 'c' ? decompile : disassemble;
             const parts = listClassParts(listing, index, fileId, name => module.describeStruct(file.session, name));
 
             return writeClassDocument(parts, readMethod, signal, view === 'c' ? cHeader : assemblyHeader);

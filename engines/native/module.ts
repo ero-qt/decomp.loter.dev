@@ -55,6 +55,8 @@ export interface PreparedFunction {
     size: number;
     name: string;
     signature: string;
+    /** Whether Rizin's analysis stopped at its most instructions, so the function's code goes on after its blocks. */
+    isCut?: boolean;
 }
 
 /** An instruction as the glue writes it, with its address and jump target in hex and its text with names. */
@@ -132,7 +134,7 @@ export interface NativeModule {
      * empty list where the module can't read the bytes.
      */
     disassemble(session: number, address: bigint, size: number, maxBytes: number): GlueInstruction[];
-    /** Lists the blocks of the prepared function at an address in address order, or nothing without a function there. */
+    /** Lists the blocks of the prepared function at an address in address order, or nothing without such a function. */
     listBlocks(session: number, address: bigint): Block[];
     /** Returns the ranges of the code that Rizin searches for references, each from its start to its end. */
     listCodeRanges(session: number): [from: bigint, to: bigint][];

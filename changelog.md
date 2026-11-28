@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The Assembly view of a native function shows all of the function's code, also when the function has more than 256 KB of it. A long function's first lines show up while the engine still writes the rest, and the cursor and the scroll position stay where they are when the rest comes. Rizin only analyzes a function's first 262,144 instructions, which is about 1 MB of x86 code. A function that's longer than that ends with a note.
+- The Assembly view opens about twice as fast, because Rizin doesn't compile its regular expressions again for every instruction.
+
 ### Fixed
 
 - A `<` in C# code keeps the color of an operator when its document opens while the browser is busy. It doesn't turn red like a bracket without its pair.

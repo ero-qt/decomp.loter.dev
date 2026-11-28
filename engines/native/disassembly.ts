@@ -2,8 +2,8 @@ import { type Document, formatTarget, type Token, writeTokens } from '#contract/
 import { failed, ok, type Reply } from '#contract/reply';
 import { flagsOf, type Kind } from '#contract/symbols';
 import { createYielder } from '../shared/yielding';
-import type { CodeRows } from './code';
-import type { NativeModule } from './module';
+import type { CodeRows, DocumentCache } from './code';
+import type { Block, GlueInstruction, NativeModule } from './module';
 import { readArchitecture } from './sleigh';
 
 /** The rows of the function's file, which a call or jump points at, with each row's full name. */
@@ -14,15 +14,14 @@ export interface DisassemblyRows extends CodeRows {
 
 /** An instruction with a text that uses the names of symbols and with the raw text. */
 interface Instruction {
-    offset: bigint;
-    size: number;
     disasm: string;
     opcode: string;
     jump?: bigint;
 }
 
-// the largest part of a function that the engine disassembles, because 256 KB already take about 5 s with the analysis
-const maxFunctionBytes = 256 * 1024;
+// the code of a function's first piece, which takes about 0.2 s and covers nearly every function in 1 read, where
+// each later piece has twice the code of the piece before, so the reads of a long function stay few
+const firstPieceBytes = 64 * 1024;
 // the bytes that 1 call of the glue disassembles before the engine yields, because the glue takes about 20 ms for
 // 8 KB and a cancel then gets through well inside the native engine's cancel limit of 2 s
 const chunkBytes = 8 * 1024;
@@ -35,49 +34,6 @@ export function checkArchitecture(module: NativeModule, session: number): Reply<
     const { arch, name } = readArchitecture(module, session);
 
     return disassembledArchitectures.includes(arch) ? ok(undefined) : failed(`The native engine can't disassemble ${name} code.`);
-}
-
-/**
- * Lists the instructions of a function's blocks in address order until the instructions would pass `maxBytes`.
- * Disassembles each block in chunks and gives the worker's message loop a turn between chunks.
- */
-async function listInstructions(
-    module: NativeModule,
-    session: number,
-    address: bigint,
-    maxBytes: number,
-    signal: AbortSignal,
-): Promise<Instruction[]> {
-    const yieldTurn = createYielder(signal);
-    const instructions: Instruction[] = [];
-    let bytes = 0;
-    for (const block of module.listBlocks(session, address)) {
-        const end = block.address + BigInt(block.size);
-        for (let at = block.address; at < end; ) {
-            await yieldTurn();
-
-            const whole = module.disassemble(session, at, Number(end - at), chunkBytes).map(({ addr, size, text, opcode, jump }) => {
-                return { offset: BigInt(addr), size, disasm: text, opcode, jump: jump === undefined ? undefined : BigInt(jump) };
-            });
-            if (whole.length === 0) {
-                break;
-            }
-
-            for (const instruction of whole) {
-                if (bytes + instruction.size > maxBytes) {
-                    return instructions;
-                }
-
-                bytes += instruction.size;
-                instructions.push(instruction);
-            }
-
-            const last = whole.at(-1)!;
-            at = last.offset + BigInt(last.size);
-        }
-    }
-
-    return instructions;
 }
 
 // writes the signature as a comment line, whose name declares the function's row when the signature has the name
@@ -99,11 +55,11 @@ function writeHeader(signature: string, name: string, rows: DisassemblyRows): { 
 
 /**
  * Writes an instruction's text, where a call or jump to a function with a row shows the function's full name. A jump
- * to another place inside the function shows the label of its target. Returns where the name starts in the text.
+ * to a block of the function shows the label of its target. Returns where the name starts in the text.
  */
 function writeInstruction(
     { disasm, opcode, jump }: Instruction,
-    shown: Set<bigint>,
+    blockStarts: Set<bigint>,
     rows: DisassemblyRows,
 ): { text: string; name?: { at: number; length: number; kind: Kind; target?: string; label?: bigint } } {
     const jumpText = jump === undefined ? '' : `0x${jump.toString(16)}`;
@@ -119,7 +75,7 @@ function writeInstruction(
 
         return { text: replace(row.name), name: { at, length: row.name.length, kind: row.kind, target } };
     }
-    if (!shown.has(jump)) {
+    if (!blockStarts.has(jump)) {
         return { text: disasm };
     }
 
@@ -129,76 +85,195 @@ function writeInstruction(
 }
 
 /**
+ * A function's disassembly that the engine writes a piece at a time, with the text of the pieces so far and where the
+ * next piece starts.
+ */
+export interface Disassembly {
+    text: string;
+    /** The header's token and the tokens of the calls and jumps, in the text's order. */
+    tokens: Token[];
+    locals: string[];
+    blocks: Block[];
+    /** The index of the block that the next piece starts in. */
+    blockIndex: number;
+    /** The address in that block where the next piece starts, or `undefined` at the block's start. */
+    at?: bigint;
+    /** The hex digits of each line's address. */
+    width: number;
+    /** The start of the line of each block's first instruction in the text, where a jump inside the function goes. */
+    lineStarts: Map<bigint, number>;
+    blockStarts: Set<bigint>;
+    /** The target of the label of each address that a jump goes to. */
+    labels: Map<bigint, string>;
+    instructionCount: number;
+    nextPieceBytes: number;
+    isCut: boolean;
+}
+
+function startDisassembly(module: NativeModule, session: number, rows: DisassemblyRows, pieceBytes: number): Disassembly | undefined {
+    const prepared = module.prepareFunction(session, rows.address);
+    if (!prepared) {
+        return undefined;
+    }
+
+    const blocks = module.listBlocks(session, rows.address);
+    const last = blocks.at(-1);
+    const header = writeHeader(prepared.signature, prepared.name, rows);
+
+    return {
+        text: `${header.line}\n`,
+        tokens: header.tokens,
+        locals: [],
+        blocks,
+        blockIndex: 0,
+        width: Math.max(8, last ? (last.address + BigInt(Math.max(last.size, 1) - 1)).toString(16).length : 0),
+        lineStarts: new Map(),
+        blockStarts: new Set(blocks.map(block => block.address)),
+        labels: new Map(),
+        instructionCount: 0,
+        nextPieceBytes: pieceBytes,
+        isCut: prepared.isCut === true,
+    };
+}
+
+function isDone({ blocks, blockIndex }: Disassembly): boolean {
+    return blockIndex >= blocks.length;
+}
+
+// adds the lines and tokens of a chunk's instructions, with the label of each jump to a block of the function
+function addInstructions(disassembly: Disassembly, instructions: GlueInstruction[], rows: DisassemblyRows) {
+    const { tokens, locals, labels, lineStarts, blockStarts, width } = disassembly;
+    const lines: string[] = [];
+    let lineStart = disassembly.text.length;
+    for (const { addr, text, opcode, jump } of instructions) {
+        const offset = BigInt(addr);
+        const written = writeInstruction({ disasm: text, opcode, jump: jump === undefined ? undefined : BigInt(jump) }, blockStarts, rows);
+        const line = `${offset.toString(16).padStart(width, '0')}  ${written.text}`;
+        if (blockStarts.has(offset)) {
+            lineStarts.set(offset, lineStart);
+        }
+
+        const { name } = written;
+        if (name?.label !== undefined) {
+            const label = labels.get(name.label) ?? `L:${locals.push(`loc_${name.label.toString(16)}`) - 1}`;
+            labels.set(name.label, label);
+            tokens.push({ start: lineStart + width + 2 + name.at, length: name.length, kind: 'label', flags: 0, target: label });
+        } else if (name) {
+            tokens.push({ start: lineStart + width + 2 + name.at, length: name.length, kind: name.kind, flags: 0, target: name.target ?? null });
+        }
+
+        lines.push(line);
+        lineStart += line.length + 1;
+    }
+
+    disassembly.text += lines.map(line => `${line}\n`).join('');
+    disassembly.instructionCount += instructions.length;
+}
+
+/**
+ * Disassembles the next code of a function, about `maxBytes` of it, in chunks, and gives the worker's message loop a
+ * turn between chunks. Throws once the signal aborts, after the chunk before, whose lines stay.
+ */
+async function disassembleMore(
+    module: NativeModule,
+    session: number,
+    disassembly: Disassembly,
+    rows: DisassemblyRows,
+    maxBytes: number,
+    signal: AbortSignal,
+) {
+    const yieldTurn = createYielder(signal);
+    for (let bytes = 0; bytes < maxBytes && !isDone(disassembly); ) {
+        await yieldTurn();
+
+        const block = disassembly.blocks[disassembly.blockIndex];
+        const end = block.address + BigInt(block.size);
+        const at = disassembly.at ?? block.address;
+        const instructions = module.disassemble(session, at, Number(end - at), Math.min(chunkBytes, maxBytes - bytes));
+        addInstructions(disassembly, instructions, rows);
+
+        const last = instructions.at(-1);
+        const next = last ? BigInt(last.addr) + BigInt(last.size) : end;
+        bytes += Number(next - at);
+        disassembly.at = next < end ? next : undefined;
+        disassembly.blockIndex += next < end ? 0 : 1;
+    }
+}
+
+// writes the document of the pieces so far, in which the address of a shown line declares the label of a jump to it
+function writeDocument(disassembly: Disassembly): Document {
+    const { text, tokens, locals, labels, lineStarts, width, instructionCount, isCut } = disassembly;
+    const declarations: Token[] = [];
+    for (const [address, label] of labels) {
+        const start = lineStarts.get(address);
+        if (start !== undefined) {
+            declarations.push({ start, length: width, kind: 'label', flags: declaration, target: label });
+        }
+    }
+
+    const sorted = [...tokens, ...declarations].sort((first, second) => first.start - second.start);
+    if (!isDone(disassembly)) {
+        return { ...writeTokens(text, sorted, [...locals]), isPartial: true };
+    }
+
+    const count = instructionCount.toLocaleString('en');
+    const note = isCut ? `; The function is longer, but the engine only shows its first ${count} instructions.\n` : '';
+
+    return writeTokens(`${text}${note}`, sorted, [...locals]);
+}
+
+/**
  * Disassembles the blocks of the function at the address of `rows` in address order, each instruction after its
  * address, below the function's signature. A call or jump to another function points at its row. A jump inside the
- * function points at a label, which the address of its target's line declares. Stops before the instruction that
- * would pass `maxBytes` and adds a note with the function's size. Throws once the signal aborts, between 2 chunks of
- * code. Refuses an address without a function.
+ * function points at a label, which the address of its target's line declares. A function that Rizin's analysis cut
+ * ends with a note. Throws once the signal aborts, between 2 chunks of code. Refuses an address without a function.
  */
 export async function disassembleFunction(
     module: NativeModule,
     session: number,
     rows: DisassemblyRows,
     signal: AbortSignal,
-    maxBytes = maxFunctionBytes,
 ): Promise<Reply<Document>> {
-    const prepared = module.prepareFunction(session, rows.address);
-    if (!prepared) {
+    const disassembly = startDisassembly(module, session, rows, Infinity);
+    if (!disassembly) {
         return failed(`Rizin doesn't find a function at 0x${rows.address.toString(16)}.`);
     }
 
-    const instructions = await listInstructions(module, session, rows.address, maxBytes, signal);
-    const shown = new Set(instructions.map(({ offset }) => offset));
-    const header = writeHeader(prepared.signature, prepared.name, rows);
-    const written = instructions.map(instruction => writeInstruction(instruction, shown, rows));
+    await disassembleMore(module, session, disassembly, rows, Infinity, signal);
 
-    // loops because a spread of a long function's addresses passes the engine's limit of arguments
-    let width = 8;
-    for (const { offset } of instructions) {
-        width = Math.max(width, offset.toString(16).length);
-    }
-    // address of a shown instruction -> the start of its line in the text
-    const lineStarts = new Map<bigint, number>();
-    const lines = [header.line];
-    let lineStart = header.line.length + 1;
-    for (const [index, { offset }] of instructions.entries()) {
-        const line = `${offset.toString(16).padStart(width, '0')}  ${written[index].text}`;
-        lineStarts.set(offset, lineStart);
-        lines.push(line);
-        lineStart += line.length + 1;
+    return ok(writeDocument(disassembly));
+}
+
+/**
+ * Disassembles a function like `disassembleFunction`, a piece with each call. Returns the document of the pieces so
+ * far, which is partial until the last piece. Keeps the function's disassembly under the key in `disassemblies`
+ * between the calls, also after a call that the signal aborts, so the next call goes on from there. The first piece has
+ * `pieceBytes` of code and each later piece twice the code of the piece before.
+ */
+export async function disassemblePiece(
+    module: NativeModule,
+    session: number,
+    rows: DisassemblyRows,
+    signal: AbortSignal,
+    disassemblies: DocumentCache<Disassembly>,
+    key: number,
+    pieceBytes = firstPieceBytes,
+): Promise<Reply<Document>> {
+    const disassembly = disassemblies.get(rows.fileId, key) ?? startDisassembly(module, session, rows, pieceBytes);
+    if (!disassembly) {
+        return failed(`Rizin doesn't find a function at 0x${rows.address.toString(16)}.`);
     }
 
-    const tokens = header.tokens;
-    const locals: string[] = [];
-    // address of a jump's target -> the target of its label
-    const labels = new Map<bigint, string>();
-    for (const [index, { offset }] of instructions.entries()) {
-        const { name } = written[index];
-        if (!name) {
-            continue;
+    // takes the disassembly out of the cache while its text grows, because the cache counts a text when it's set
+    disassemblies.drop(rows.fileId, key);
+    try {
+        await disassembleMore(module, session, disassembly, rows, disassembly.nextPieceBytes, signal);
+        disassembly.nextPieceBytes *= 2;
+    } finally {
+        if (!isDone(disassembly)) {
+            disassemblies.set(rows.fileId, key, disassembly);
         }
-
-        const start = lineStarts.get(offset)! + width + 2 + name.at;
-        const { label: address } = name;
-        if (address === undefined) {
-            tokens.push({ start, length: name.length, kind: name.kind, flags: 0, target: name.target ?? null });
-            continue;
-        }
-
-        const label = labels.get(address) ?? labels.set(address, `L:${locals.push(`loc_${address.toString(16)}`) - 1}`).get(address)!;
-        tokens.push({ start, length: name.length, kind: 'label', flags: 0, target: label });
     }
 
-    for (const [address, label] of labels) {
-        tokens.push({ start: lineStarts.get(address)!, length: width, kind: 'label', flags: declaration, target: label });
-    }
-
-    const shownBytes = instructions.reduce((sum, { size }) => sum + size, 0);
-    if (shownBytes < prepared.size) {
-        lines.push(`; ${prepared.size.toLocaleString('en')} bytes of code, of which the engine shows the first ${shownBytes.toLocaleString('en')}.`);
-    }
-
-    tokens.sort((first, second) => first.start - second.start);
-
-    return ok(writeTokens(`${lines.join('\n')}\n`, tokens, locals));
+    return ok(writeDocument(disassembly));
 }

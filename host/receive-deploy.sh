@@ -42,7 +42,7 @@ take_upload() {
         return
     fi
     # drops an upload of the live release that has the same files, because a deploy that runs again uploads the release
-    # again and the live release keeps the balance that the host's timer writes
+    # again and the live release keeps the balance that only the host has
     if is_live "$tag"; then
         if ! diff -rq --no-dereference -x balance.json -- "$uploads/$tag" "$releases/$tag" > /dev/null; then
             fail "The release $tag is live. Upload a new version."
@@ -87,7 +87,7 @@ check_release() {
     fi
 }
 
-# copies the live release's balance into the new release because only the host's timer writes it
+# copies the live release's balance into the new release because the balance only exists on the host
 copy_balance() {
     local release=$releases/$1
     local live=$web/html/balance.json

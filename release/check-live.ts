@@ -82,7 +82,7 @@ export async function checkSiteResponses(siteUrl: URL, siteFolder: string): Prom
         problems.push(...checkResponse(response, expected));
     }
 
-    // accepts a site without the balance because only the host's timer writes it
+    // accepts a site without the balance because the balance only exists on the host
     const balance = await fetch(new URL('/balance.json', siteUrl), { redirect: 'manual' });
     await balance.body?.cancel();
     const isBalanceFound = balance.status !== 404;

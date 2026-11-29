@@ -1,9 +1,10 @@
-import { readTokens, type Token } from '#contract/document';
+import { type Document, readTokens, type Token } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { disassembleFunction } from './disassembly';
+import { createDocumentCache } from './code';
+import { disassembleFunction, disassemblePiece, type Disassembly, type DisassemblyRows } from './disassembly';
 import { mountInMemory } from './files';
 import { createNativeHandlers } from './handlers';
 import type { NativeModule } from './module';
@@ -39,8 +40,12 @@ function findToken(text: string, tokens: Token[], word: string, index = 0): Toke
     return tokens.filter(token => text.slice(token.start, token.start + token.length) === word)[index];
 }
 
+// reads until the engine wrote the whole document, because a long function's disassembly comes in pieces
 async function readDisassembly(file: OpenFile, name: string): Promise<{ text: string; tokens: Token[]; locals: string[] }> {
-    const document = await file.engine.read(file.fileId, findKey(file, name), 'assembly');
+    let document = await file.engine.read(file.fileId, findKey(file, name), 'assembly');
+    while (document.isPartial) {
+        document = await file.engine.read(file.fileId, findKey(file, name), 'assembly');
+    }
 
     return { text: document.text, tokens: readTokens(document), locals: document.locals };
 }
@@ -87,8 +92,12 @@ test("a jump inside count_down shows a label, which the address of the jump's ta
     ]);
 }, 120000);
 
-// disassembles the function at an address of a fixture's file in a session of its own, with `findRow` finding no row
-async function disassembleAt(name: string, address: bigint, maxBytes: number): Promise<string | undefined> {
+// runs a step with the function at an address of a fixture's file in a session of its own, whose `findRow` doesn't find a row
+async function withFunction<Result>(
+    name: string,
+    address: bigint,
+    run: (module: NativeModule, session: number, rows: DisassemblyRows) => Promise<Result>,
+): Promise<Result> {
     const module = await loadTestModule();
     const file = await readFixture(name);
     const mounted = await mountInMemory(module.fs, `/files/disassembly-${name}-${address}`, 'binary', file);
@@ -96,24 +105,121 @@ async function disassembleAt(name: string, address: bigint, maxBytes: number): P
     module.openSession(session, mounted.path);
 
     try {
-        const rows = { fileId: 1, address, findRow: () => undefined };
-
-        return (await disassembleFunction(module, session, rows, new AbortController().signal, maxBytes)).value?.text;
+        return await run(module, session, { fileId: 1, address, findRow: () => undefined });
     } finally {
         module.freeSession(session);
         mounted.unmount();
     }
 }
 
-test('disassembly of a function above the size limit stops at the limit with a note', async () => {
-    expect(await disassembleAt('shapes-x64.so', 0x1a40n, 8)).toBe([
+// reads the pieces of a function's disassembly, the first with `firstPieceBytes` of code, until the document is whole
+async function readPieces(module: NativeModule, session: number, rows: DisassemblyRows, firstPieceBytes: number): Promise<Document[]> {
+    const disassemblies = createDocumentCache<Disassembly>();
+    const signal = new AbortController().signal;
+    const read = async () => (await disassemblePiece(module, session, rows, signal, disassemblies, 1, firstPieceBytes)).value!;
+
+    const pieces = [await read()];
+    while (pieces.at(-1)!.isPartial) {
+        pieces.push(await read());
+    }
+
+    return pieces;
+}
+
+test("rect_area's disassembly in pieces of 8 bytes and then twice the piece before shows more lines with each read", async () => {
+    const pieces = await withFunction('shapes-x64.so', 0x1a40n, (module, session, rows) => readPieces(module, session, rows, 8));
+    const lineCounts = pieces.map(({ text }) => text.split('\n').length - 1);
+
+    expect(pieces[0].text.split('\n')).toEqual([
         '; long rect_area(int width, int height)',
         '00001a40  push r15',
         '00001a42  push r14',
         '00001a44  push rbx',
-        '; 97 bytes of code, of which the engine shows the first 5.',
+        '00001a45  sub rsp, 0x10',
         '',
-    ].join('\n'));
+    ]);
+    expect(pieces.map(({ isPartial }) => isPartial === true)).toEqual([true, true, true, false]);
+    expect(lineCounts).toEqual([...lineCounts].sort((first, second) => first - second));
+    expect(new Set(lineCounts).size).toBe(pieces.length);
+    expect(pieces.every((piece, index) => piece.text.startsWith(pieces[index - 1]?.text ?? ''))).toBe(true);
+}, 120000);
+
+test("the last piece of count_down's disassembly is the document that a read in 1 piece writes", async () => {
+    const [pieces, whole] = await withFunction('shapes-x64.so', 0x1b30n, async (module, session, rows) => {
+        const whole = await disassembleFunction(module, session, rows, new AbortController().signal);
+
+        return [await readPieces(module, session, rows, 4), whole.value!] as const;
+    });
+
+    expect(pieces.length).toBeGreaterThan(2);
+    expect(pieces.at(-1)).toEqual(whole);
+    expect(whole.isPartial).toBeUndefined();
+}, 120000);
+
+test("a piece of count_down's disassembly links a jump's label before the label's line comes, and its tokens fit its text", async () => {
+    const pieces = await withFunction('shapes-x64.so', 0x1b30n, (module, session, rows) => readPieces(module, session, rows, 4));
+    const described = pieces.map(piece => readTokens(piece).map(token => {
+        return [piece.text.slice(token.start, token.start + token.length), modifiersOf(token.flags).join()];
+    }));
+    const firstWithJump = described.findIndex(tokens => tokens.some(([word]) => word === 'loc_1b3e'));
+    const firstWithLine = pieces.findIndex(({ text }) => text.includes('\n00001b3e  '));
+
+    expect(firstWithJump).toBeGreaterThanOrEqual(0);
+    expect(described[firstWithJump]).toContainEqual(['loc_1b3e', '']);
+    expect(described.at(-1)).toContainEqual(['00001b3e', 'declaration']);
+    expect(described.slice(0, firstWithLine).flat()).not.toContainEqual(['00001b3e', 'declaration']);
+}, 120000);
+
+test('a function whose analysis Rizin cut ends with a note of the instructions that the engine shows', async () => {
+    const text = await withFunction('shapes-x64.so', 0x1a40n, async (module, session, rows) => {
+        const cut: NativeModule = { ...module, prepareFunction: (...args) => ({ ...module.prepareFunction(...args)!, isCut: true }) };
+
+        return (await disassembleFunction(cut, session, rows, new AbortController().signal)).value!.text;
+    });
+
+    const note = '; The function is longer, but the engine only shows its first 30 instructions.';
+
+    expect(text.split('\n').slice(-3)).toEqual(['00001aa0  ret', note, '']);
+}, 120000);
+
+test("a read after a canceled read of big_sum's disassembly goes on after the chunks that the canceled read wrote", async () => {
+    const module = await loadTestModule();
+    const controller = new AbortController();
+    const counts = { chunks: 0 };
+    const watched: NativeModule = {
+        ...module,
+        disassemble(session, address, size, maxBytes) {
+            if (++counts.chunks === 3) {
+                controller.abort();
+            }
+
+            return module.disassemble(session, address, size, maxBytes);
+        },
+    };
+    const signal = new AbortController().signal;
+    const file = await readFixture('big-x64.so');
+    const readAll = async (handlers: ReturnType<typeof createNativeHandlers>, firstSignal: AbortSignal) => {
+        await handlers.open(1, file.name, file, signal);
+        const bigSum = readRows((await handlers.list(1, signal)).value!).find(row => row.name === 'big_sum')!;
+        await Promise.resolve(handlers.read(1, bigSum.key, 'assembly', firstSignal)).catch(() => undefined);
+
+        const pieces = [(await handlers.read(1, bigSum.key, 'assembly', signal)).value!];
+        while (pieces.at(-1)!.isPartial) {
+            pieces.push((await handlers.read(1, bigSum.key, 'assembly', signal)).value!);
+        }
+
+        return pieces;
+    };
+
+    const afterCancel = await readAll(createNativeHandlers(async () => watched, mountInMemory), controller.signal);
+    const uncanceled = await readAll(createNativeHandlers(async () => module, mountInMemory), signal);
+
+    expect(afterCancel[0].isPartial).toBe(true);
+    expect(afterCancel[0].text.length).toBeLessThan(uncanceled[0].text.length);
+    expect(uncanceled[0].text.startsWith(afterCancel[0].text)).toBe(true);
+    // a first piece of 64 KB alone has about 20,000 lines, and the canceled read's 3 chunks add about 7,000
+    expect(afterCancel[0].text.split('\n').length).toBeGreaterThan(24000);
+    expect(afterCancel.at(-1)!.text).toBe(uncanceled.at(-1)!.text);
 }, 120000);
 
 test('disassembly of big_sum, a function of 188,168 bytes, decodes every instruction of its long blocks without a cut', async () => {

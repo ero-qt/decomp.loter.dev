@@ -101,6 +101,26 @@ test("each compile of the decompiler's build writes a depfile, so a changed head
     }
 });
 
+test("listBlocks returns the blocks of count_down in address order, each with its size", async () => {
+    const module = await loadTestModule();
+    const mounted = await mountInMemory(module.fs, '/files/module-blocks', 'binary', await readFixture('shapes-x64.so'));
+    const session = module.newSession();
+    module.openSession(session, mounted.path);
+    const countDown = BigInt(module.listSymbols(session, 1000).functions.find(found => found.name.startsWith('count_down'))!.addr);
+    module.prepareFunction(session, countDown);
+
+    const blocks = module.listBlocks(session, countDown);
+    const missing = module.listBlocks(session, countDown + 1n);
+    module.freeSession(session);
+    mounted.unmount();
+
+    expect(blocks.length).toBeGreaterThan(1);
+    expect(blocks[0].address).toBe(countDown);
+    expect(blocks.map(block => block.address)).toEqual(blocks.map(block => block.address).sort((first, second) => Number(first - second)));
+    expect(blocks.every(block => block.size > 0)).toBe(true);
+    expect(missing).toEqual([]);
+});
+
 test("disassemble writes each instruction's address, size, text with Rizin's names, raw text and jump, up to a byte budget", async () => {
     const module = await loadTestModule();
     const mounted = await mountInMemory(module.fs, '/files/module-disassemble', 'binary', await readFixture('shapes-x64.so'));

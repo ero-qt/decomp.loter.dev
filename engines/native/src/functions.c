@@ -292,7 +292,8 @@ static RzAnalysisFunction *prepare(Session *session, ut64 addr) {
 
 /**
  * \brief Prepares the function at an address for the decompiler and returns its address, the bytes of its blocks, its
- * name and its signature as JSON, or NULL when Rizin doesn't find a function there.
+ * name, its signature and whether the analysis stopped at its most instructions as JSON, or NULL when Rizin doesn't
+ * find a function there.
  *
  * The caller frees the result with free().
  */
@@ -309,6 +310,7 @@ EMSCRIPTEN_KEEPALIVE char *session_prepare(Session *session, const char *addr) {
 	pj_kn(j, "size", rz_analysis_function_realsize(fcn));
 	pj_ks(j, "name", fcn->name);
 	pj_ks(j, "signature", signature ? signature : "");
+	pj_kb(j, "isCut", fcn->ninstr >= rz_config_get_i(session->core->config, "analysis.fcn_max_size"));
 	pj_end(j);
 	free(signature);
 	return pj_drain(j);

@@ -47,7 +47,7 @@ static size_t add_instruction(RzCore *core, PJ *j, ut64 addr, const ut8 *bytes, 
 	RzAsmOp asm_op;
 	rz_asm_op_init(&asm_op);
 	rz_asm_set_pc(core->rasm, addr);
-	int analyzed = rz_analysis_op(core->analysis, &op, addr, bytes, length, RZ_ANALYSIS_OP_MASK_OPEX | RZ_ANALYSIS_OP_MASK_HINT);
+	int analyzed = rz_analysis_op(core->analysis, &op, addr, bytes, length, RZ_ANALYSIS_OP_MASK_HINT);
 	int disassembled = rz_asm_disassemble(core->rasm, &asm_op, bytes, length);
 
 	pj_o(j);
@@ -108,5 +108,48 @@ EMSCRIPTEN_KEEPALIVE char *session_disassemble(Session *session, const char *add
 	}
 	pj_end(j);
 	free(bytes);
+	return pj_drain(j);
+}
+
+static int compare_blocks(const void *a, const void *b) {
+	ut64 left = (*(const RzAnalysisBlock *const *)a)->addr;
+	ut64 right = (*(const RzAnalysisBlock *const *)b)->addr;
+	return left < right ? -1 : left > right;
+}
+
+/**
+ * \brief Lists the blocks of the analyzed function at an address in address order, each as its address and its size,
+ * as JSON, or returns NULL without a function there.
+ *
+ * Only writes the addresses and sizes, because `afbj` writes every block's details and takes seconds for a function
+ * of 30,000 blocks. The caller frees the result with free().
+ */
+EMSCRIPTEN_KEEPALIVE char *session_blocks(Session *session, const char *addr) {
+	RzAnalysisFunction *fcn = rz_analysis_get_function_at(session->core->analysis, strtoull(addr, NULL, 16));
+	if (!fcn) {
+		return NULL;
+	}
+
+	size_t count = rz_pvector_len(fcn->bbs);
+	RzAnalysisBlock **blocks = malloc(RZ_MAX(count, 1) * sizeof(RzAnalysisBlock *));
+	if (!blocks) {
+		return NULL;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		blocks[i] = rz_pvector_at(fcn->bbs, i);
+	}
+	qsort(blocks, count, sizeof(RzAnalysisBlock *), compare_blocks);
+
+	PJ *j = pj_new();
+	pj_a(j);
+	for (size_t i = 0; i < count; i++) {
+		pj_o(j);
+		session_put_address(j, "addr", blocks[i]->addr);
+		pj_kn(j, "size", blocks[i]->size);
+		pj_end(j);
+	}
+	pj_end(j);
+	free(blocks);
 	return pj_drain(j);
 }

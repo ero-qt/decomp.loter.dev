@@ -302,10 +302,11 @@ export function decompileAt(module: NativeModule, session: number, fileId: numbe
     return decompileFunction(module, session, 'method', rows, isCSharp);
 }
 
-/** The documents of decompiled functions by file and key, which drops the documents read longest ago. */
-export interface DocumentCache {
-    get(fileId: number, key: number): Document | undefined;
-    set(fileId: number, key: number, document: Document): void;
+/** The documents of functions by file and key, which drops the documents read longest ago. */
+export interface DocumentCache<Cached extends { text: string } = Document> {
+    get(fileId: number, key: number): Cached | undefined;
+    set(fileId: number, key: number, document: Cached): void;
+    drop(fileId: number, key: number): void;
     dropFile(fileId: number): void;
 }
 
@@ -313,8 +314,8 @@ export interface DocumentCache {
  * Returns an empty cache of documents with room for about 32 MB of text. A read after a canceled read of a class then
  * takes the methods that the canceled read wrote, and a second read costs nothing.
  */
-export function createDocumentCache(): DocumentCache {
-    const documents = new Map<string, Document>();
+export function createDocumentCache<Cached extends { text: string } = Document>(): DocumentCache<Cached> {
+    const documents = new Map<string, Cached>();
     let chars = 0;
 
     function drop(id: string) {
@@ -346,6 +347,7 @@ export function createDocumentCache(): DocumentCache {
                 drop(oldest);
             }
         },
+        drop: (fileId, key) => drop(`${fileId}:${key}`),
         dropFile(fileId) {
             for (const id of [...documents.keys()].filter(id => id.startsWith(`${fileId}:`))) {
                 drop(id);

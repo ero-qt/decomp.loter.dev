@@ -5,6 +5,7 @@ The site runs on Uberspace 8. Apache serves it from `/var/www/virtual/decomp/htm
 ## Deploy
 
 - A version tag starts the deploy in GitHub Actions. It waits until I approve it.
+- The deploy doesn't run the tests again. GitHub only merges a pull request into main after its CI passed on a branch that's up to date with main.
 - Each version gets its own folder in `releases`. `html` links to the live one.
 - `receive-deploy.sh` checks a new version, then switches the link. The last 3 versions stay on the host.
 - The deploy key can only upload and switch. It can't run commands or read files.

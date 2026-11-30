@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Changed
 
+- The Support tab counts the months from today to the day the server is paid until, so its bar gets shorter each day. Before, it showed the host's balance in euros as of the day the host last read it.
 - The Assembly view of a native function shows all of the function's code, also when the function has more than 256 KB of it. A long function's first lines show up while the engine still writes the rest, and the cursor and the scroll position stay where they are when the rest comes. Rizin only analyzes a function's first 262,144 instructions, which is about 1 MB of x86 code. A function that's longer than that ends with a note.
 - The Assembly view opens about twice as fast, because Rizin doesn't compile its regular expressions again for every instruction.
 

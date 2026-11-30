@@ -7,7 +7,7 @@ import { drawTransferCode, transfer } from './transfer-code';
 import { Color } from './workbench-common';
 
 const openWorkbench = startWorkbench();
-const balanceFile = { balance: '12.50', price: '9.00', asOf: '2026-11-19T08:00+00:00' };
+const balanceFile = { paidUntil: '2027-02-01', price: '9.00' };
 const supportTab = { label: 'Support', isPreview: false };
 
 // the note's lines without the balance status, which only shows with a `balance.json`
@@ -191,8 +191,9 @@ test("title bar's heart and the sponsor link's heart have the theme's red", asyn
     expect(await readColor(findNote(page).locator('.codicon-heart'))).toBe(red);
 }, testTimeoutMs);
 
-test('balance status shows the balance, the covered months and their bar from a served `balance.json`', async () => {
+test("balance status shows the months from the visitor's today to the paid-until day of a served `balance.json`", async () => {
     const { page } = await openWorkbench();
+    await page.clock.setFixedTime(new Date('2026-11-29T12:00Z'));
 
     await reloadWithBalance(page, JSON.stringify(balanceFile));
 
@@ -200,16 +201,14 @@ test('balance status shows the balance, the covered months and their bar from a 
     const bar = status.getByRole('meter', { name: 'Months covered' });
 
     expect((await status.innerText()).split('\n').filter(line => line.trim() !== '')).toEqual([
-        '€12.50',
-        'paid until 2026-12-31',
-        '1.4 of 12 months covered',
-        'as of 2026-11-19',
+        '2.1 of 12 months covered',
+        'paid until 2027-02-01',
     ]);
-    expect(Number(await bar.getAttribute('aria-valuenow'))).toBeCloseTo(12.5 / 9);
-    expect(await bar.getAttribute('aria-valuetext')).toBe('1.4 of 12 months covered');
+    expect(Number(await bar.getAttribute('aria-valuenow'))).toBeCloseTo(64 / (365.25 / 12));
+    expect(await bar.getAttribute('aria-valuetext')).toBe('2.1 of 12 months covered');
     const filledShare = await bar.evaluate(bar => bar.firstElementChild!.getBoundingClientRect().width / bar.getBoundingClientRect().width);
 
-    expect(filledShare).toBeCloseTo(12.5 / 108);
+    expect(filledShare).toBeCloseTo(64 / 365.25);
 }, testTimeoutMs);
 
 test("note's monthly price comes from `balance.json`", async () => {
@@ -224,7 +223,7 @@ test('note leaves out the balance status without an error of its own when `balan
     const { page } = await openWorkbench();
     const errors = collectErrors(page);
 
-    await reloadWithBalance(page, '{"balance": "12.50"');
+    await reloadWithBalance(page, '{"paidUntil": "2027-02-01"');
 
     expect(await findNote(page).locator('.support-status').isVisible()).toBe(false);
     expect(await readNoteLines(page)).toEqual(noteLines);

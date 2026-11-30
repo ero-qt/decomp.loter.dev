@@ -159,8 +159,8 @@ test("live check finds a folder without an index whose answer lacks the site's h
     ]);
 });
 
-test("live check accepts a host with the balance and a host without it, which only the host's timer writes", async () => {
-    const balance = '{"balance":"12.50","price":"9.00","asOf":"2026-11-21T04:17+00:00"}';
+test("live check accepts a host with the balance and a host without it, since the balance only exists on the host", async () => {
+    const balance = '{"paidUntil":"2027-02-01","price":"9.00"}';
 
     expect(await checkSiteResponses(serveLikeHtaccess(undefined, { '/balance.json': balance }), siteFolder)).toEqual([]);
     expect(await checkSiteResponses(serveLikeHtaccess(), siteFolder)).toEqual([]);

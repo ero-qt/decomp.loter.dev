@@ -13,6 +13,5 @@ The site runs on Uberspace 8. Apache serves it from `/var/www/virtual/decomp/htm
 ## Files
 
 - `htaccess` sends the site's headers, serves `.wasm` files right and turns PHP off.
-- `update-balance.sh` updates `balance.json` once a day for the Support tab.
 
-The balance comes from an Uberspace dashboard address that isn't an official API. If Uberspace turns it off, the Support tab keeps showing the last balance.
+`balance.json` in the live release has the day the server is paid until and its monthly price, like `{"paidUntil": "2027-02-01", "price": "9.00"}`. I write it by hand on the host, and each deploy copies it into the new release. The Support tab counts the months from a visitor's today to that day.

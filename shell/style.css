@@ -169,14 +169,9 @@ body,
     align-items: baseline;
 }
 
-.support-status [data-status="amount"] {
+.support-status [data-status="months"] {
     color: var(--vscode-foreground);
-    font-size: 16px;
     font-weight: 600;
-}
-
-.support-status .status-details {
-    font-size: 11px;
 }
 
 .support-status .status-bar {

@@ -34,7 +34,7 @@ beforeEach(() => {
     mkdirSync(join(web, 'releases'), { recursive: true });
     mkdirSync(join(web, 'uploads'));
     writeFileSync(join(folder, 'receive-deploy.htaccess'), htaccess);
-    // stands for a file outside the web folder that the key mustn't reach, like the dashboard's cookie
+    // stands for a file outside the web folder that the key mustn't reach, like a secret in the home folder
     secret = join(folder, 'secret');
     writeFileSync(secret, 'sessionid=abc');
     // writes an `rrsync` that records its arguments and the command that it got from SSH
@@ -145,7 +145,7 @@ test('activate works without a balance', () => {
     expect(existsSync(join(web, 'html', 'balance.json'))).toBe(false);
 });
 
-test("activate doesn't copy a live balance that is a link, like a link to the dashboard's cookie", () => {
+test("activate doesn't copy a live balance that is a link, like a link to a secret in the home folder", () => {
     upload('1.0.0');
     upload('1.0.1');
     activate('1.0.0');
@@ -265,7 +265,7 @@ test('activate refuses a release with a file that the host could run', () => {
     activate('1.0.0');
 
     for (const path of runnableFiles) {
-        upload('1.0.1', { [path]: '<?php readfile("/home/decomp/.config/decomp/dashboard-cookie");' });
+        upload('1.0.1', { [path]: '<?php readfile("/home/decomp/.ssh/authorized_keys");' });
 
         expect([path, activate('1.0.1')]).toEqual([path, { exitCode: 1, error: `The release 1.0.1 has a file that the host could run: ${path}.\n` }]);
         expect(readLive()).toBe('releases/1.0.0');

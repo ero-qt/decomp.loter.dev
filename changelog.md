@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ### Changed
 
-- The first native file of a later visit opens faster, because the browser keeps the native engine's module and about 200 data files for a year and doesn't check each of them with the server again. The browser also keeps them through a release that doesn't change the module.
+- The first native file of a later visit opens faster, because the browser keeps the native engine's module and data files for a year and doesn't check each of them with the server again. The browser also keeps them through a release that doesn't change the module.
+- The first native file of a visit needs fewer downloads. The native engine fetches its type and format databases with one request instead of 170, and only fetches the Windows databases when a PE file opens.
 
 ## [1.4.3] - 2026-11-30
 

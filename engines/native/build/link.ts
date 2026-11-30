@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundleShare } from './bundles';
 import { buildGhidra, type GhidraObjects } from './ghidra';
 import { buildRizin, configureRizin, copyShare, rizinFolder } from './rizin';
 import { buildSleigh } from './sleigh';
@@ -115,6 +116,7 @@ export async function buildModule(): Promise<void> {
     const objects = buildGhidra();
     buildSleigh(moduleFolder);
     copyShare(moduleFolder);
+    bundleShare(moduleFolder);
     linkModule(libraries, objects, moduleFolder);
     for (const name of licenseFiles) {
         copyFileSync(join(rizinFolder, name), join(moduleFolder, name));

@@ -53,7 +53,8 @@ test('site serves the versions, glue, build scripts and submodule commits of the
     const served = [
         `${folder}/rizin.mjs`,
         `${folder}/rizin.wasm`,
-        `${folder}/share/files.txt`,
+        `${folder}/share/common.bundle`,
+        `${folder}/share/windows.bundle`,
         `${folder}/sleigh/files.txt`,
         'source/COPYING',
         'source/COPYING.LESSER',

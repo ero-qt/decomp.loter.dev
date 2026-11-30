@@ -132,7 +132,8 @@ test("dotnet engine's worker in the page stops a search for users once the page 
 }, testTimeoutMs * 4);
 
 test("dotnet engine's folder holds a small worker, the runtime with LibCpp2IL for the IL2CPP engine and its notices", async () => {
-    const paths = readdirSync(siteFolder, { recursive: true, encoding: 'utf8' }).filter(path => !path.endsWith('_framework'));
+    // leaves out the brotli copies that the build writes beside the files
+    const paths = readdirSync(siteFolder, { recursive: true, encoding: 'utf8' }).filter(path => !path.endsWith('_framework') && !path.endsWith('.br'));
     const sizes = await Promise.all(paths.map(path => measureBrotli(path)));
 
     expect(paths).toEqual(expect.arrayContaining(['manifest.json', 'worker.js', 'THIRD-PARTY-NOTICES.TXT', '_framework/dotnet.js']));

@@ -36,7 +36,8 @@ test("java engine's worker gets ready on the site without a policy violation", a
 }, testTimeoutMs);
 
 test("java engine's folder holds its manifest, its worker and the chunks of its shared code, its bytecode and Vineflower, each small", async () => {
-    const names = readdirSync(siteFolder).sort();
+    // leaves out the brotli copies that the build writes beside the files
+    const names = readdirSync(siteFolder).filter(name => !name.endsWith('.br')).sort();
     const findChunk = (prefix: string) => names.find(name => name.startsWith(prefix))!;
     const workerBytes = (await measureBrotli('worker.js')) + (await measureBrotli(findChunk('worker-')));
 

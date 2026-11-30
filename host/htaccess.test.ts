@@ -7,11 +7,11 @@ const lines = await readHtaccessLines();
 const siteFolder = new URL('../artifacts/site/', import.meta.url).pathname;
 // a file of each type that the host could run as a script
 const scriptFiles = ['a.php', 'A.PHP', 'a.php3', 'a.php8', 'a.phtml', 'a.phar', 'a.pht', 'a.cgi', 'a.pl', 'a.py', 'a.sh', 'a.shtml', 'a.inc'];
-// the files whose names stay the same from build to build
+// the files whose names stay the same from build to build, with their brotli copies
 const lastingNames = new RegExp(
     '^/(index\\.html|404\\.html|favicon\\.svg|robots\\.txt|sitemap\\.xml|balance\\.json|third-party-notices\\.txt'
         + '|engines/index\\.json|engines/[^/]+/(manifest\\.json|worker\\.js)'
-        + '|engines/dotnet/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/native/(module\\.json|source/.+))$',
+        + '|engines/dotnet/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/native/(module\\.json|source/.+))(\\.br)?$',
 );
 
 // matches a `Header` directive with its condition, its action, the header's name, its value and its `env=` condition
@@ -93,8 +93,8 @@ test('htaccess keeps each file with a fingerprint for a year and lets browsers a
 
     expect(paths.filter(path => !isKeptLong(path))).toEqual(paths.filter(path => lastingNames.test(path)));
     expect(paths.filter(path => path.startsWith('/assets/')).every(isKeptLong)).toBe(true);
-    expect(paths.filter(path => /^\/engines\/dotnet\/_framework\/(?!dotnet\.js$)/.test(path)).every(isKeptLong)).toBe(true);
-    expect(paths.filter(path => path.startsWith('/engines/java/vf.runtime-')).map(isKeptLong)).toEqual([true]);
+    expect(paths.filter(path => /^\/engines\/dotnet\/_framework\/(?!dotnet\.js(\.br)?$)/.test(path)).every(isKeptLong)).toBe(true);
+    expect(paths.filter(path => path.startsWith('/engines/java/vf.runtime-')).map(isKeptLong)).toEqual([true, true]);
 });
 
 test("htaccess answers a missing file and a folder without an index with the site's page, which gets the site's headers", async () => {

@@ -6,8 +6,8 @@ import { type Il2CppRuntime, loadRuntime } from './runtime';
 // points at the .NET engine's runtime in its own folder, whose assembly has this engine's exports too, which the worker
 // loads with the first call that needs them
 const dotnetUrl = new URL('../dotnet/_framework/dotnet.js', import.meta.url).href;
-// points at the native engine's module in its own folder, which decompiles the methods' code with the first read
-const nativeModuleUrl = new URL('../native/rizin.mjs', import.meta.url).href;
+// points at the native engine's folder, whose module decompiles the methods' code with the first read
+const nativeEngineUrl = new URL('../native/', import.meta.url);
 let runtime: Il2CppRuntime | undefined;
 let nativeModule: NativeModule | undefined;
 
@@ -21,7 +21,7 @@ async function loadSiteRuntime(): Promise<Il2CppRuntime> {
 async function createNative() {
     const { createSiteNativeHandlers } = await import('./native-site');
 
-    return createSiteNativeHandlers(nativeModuleUrl, module => {
+    return createSiteNativeHandlers(nativeEngineUrl, module => {
         nativeModule = module;
     });
 }

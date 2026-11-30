@@ -186,6 +186,14 @@ function withText<T>(module: RizinModule, text: string, call: (pointer: number) 
     }
 }
 
+/** Finds the URL of `rizin.mjs` from the `module.json` in the native engine's folder at the URL. */
+export async function findModuleUrl(engineUrl: URL): Promise<string> {
+    const bytes = await fetchBytes(new URL('module.json', engineUrl), 'module.json', 'native');
+    const { folder }: { folder: string } = JSON.parse(new TextDecoder().decode(bytes));
+
+    return new URL(`${folder}/rizin.mjs`, engineUrl).href;
+}
+
 /**
  * Loads `rizin.mjs` from its URL with the bytes of `rizin.wasm` when they're given, else the module fetches the wasm
  * beside itself. Imports the module by its URL at run time because a bundle then leaves its 10 MB out.

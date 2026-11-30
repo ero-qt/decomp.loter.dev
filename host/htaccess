@@ -14,10 +14,12 @@ Options -ExecCGI -Includes -Indexes
     Require all denied
 </FilesMatch>
 
-# marks each file with a fingerprint in its name: Vite's assets, the .NET framework's files and Bun's chunks
+# marks each file with a fingerprint in its name or its folder's name, like Vite's assets, the .NET framework's files,
+# Bun's chunks and the native module's files
 SetEnvIf Request_URI "^/assets/" long_cache
 SetEnvIf Request_URI "^/engines/dotnet/_framework/[^/]+\.[a-z0-9]{10}\.(js|wasm)$" long_cache
 SetEnvIf Request_URI "^/engines/[^/]+/[^/]+-[a-z0-9]{8}\.js$" long_cache
+SetEnvIf Request_URI "^/engines/native/module-[0-9a-f]{8}/" long_cache
 
 # keeps each marked file for a year and lets browsers ask again for each other file. Sends the cache header only with
 # a found file, because a missing file in assets/ mustn't stay cached for a year. Doesn't use `<If>`, because

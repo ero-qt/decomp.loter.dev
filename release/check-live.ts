@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { siteHeaders } from '../shell/headers';
 import { listChecksums } from './checksums';
@@ -17,6 +17,7 @@ interface ExpectedResponse {
 function listExpectedResponses(siteFolder: string): ExpectedResponse[] {
     const asset = readdirSync(`${siteFolder}/assets`).sort()[0];
     const framework = readdirSync(`${siteFolder}/engines/dotnet/_framework`).sort().find(name => name.endsWith('.wasm'));
+    const { folder: moduleFolder } = JSON.parse(readFileSync(`${siteFolder}/engines/native/module.json`, 'utf8'));
 
     return [
         { path: '/', status: 200, cacheControl: 'no-cache' },
@@ -29,8 +30,9 @@ function listExpectedResponses(siteFolder: string): ExpectedResponse[] {
         { path: `/engines/dotnet/_framework/${framework}`, status: 200, cacheControl: longCache, contentType: 'application/wasm' },
         { path: '/engines/dotnet/_framework/dotnet.js', status: 200, cacheControl: 'no-cache' },
         { path: '/engines/index.json', status: 200, cacheControl: 'no-cache', contentType: 'application/json' },
-        { path: '/engines/native/rizin.mjs', status: 200, cacheControl: 'no-cache', contentType: 'text/javascript' },
-        { path: '/engines/native/rizin.wasm', status: 200, cacheControl: 'no-cache', contentType: 'application/wasm' },
+        { path: '/engines/native/module.json', status: 200, cacheControl: 'no-cache', contentType: 'application/json' },
+        { path: `/engines/native/${moduleFolder}/rizin.mjs`, status: 200, cacheControl: longCache, contentType: 'text/javascript' },
+        { path: `/engines/native/${moduleFolder}/rizin.wasm`, status: 200, cacheControl: longCache, contentType: 'application/wasm' },
     ];
 }
 

@@ -8,7 +8,7 @@ import { buildModule, moduleFolder } from './build/link';
 import { checkConfiguration, listConfigureInputs } from './build/rizin';
 import { readToolVersions } from './build/stamp';
 import { mountInMemory } from './files';
-import { loadModule, type NativeModule } from './module';
+import { findModuleUrl, loadModule, type NativeModule } from './module';
 import { loadTestModule, readFixture } from './testing';
 
 const repoFolder = fileURLToPath(new URL('../../', import.meta.url));
@@ -144,6 +144,12 @@ test("disassemble writes each instruction's address, size, text with Rizin's nam
     ]);
     expect(budgeted.map(instruction => instruction.addr)).toEqual(['0x1a30', '0x1a31']);
 }, buildTimeoutMs);
+
+test("findModuleUrl points at rizin.mjs in the folder that the engine's module.json gives", async () => {
+    using server = Bun.serve({ port: 0, routes: { '/engines/native/module.json': Response.json({ folder: 'module-12345678' }) } });
+
+    expect(await findModuleUrl(new URL('/engines/native/', server.url))).toBe(new URL('/engines/native/module-12345678/rizin.mjs', server.url).href);
+});
 
 // a trap leaves the module's stack and heap broken, so the trap has to reach the worker, which then restarts
 test("a trap in a listing throws the trap and not a load error, so the worker restarts", async () => {

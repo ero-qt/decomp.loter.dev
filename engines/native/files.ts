@@ -1,4 +1,8 @@
+import type { BundledFile } from './build/bundles';
 import type { ModuleFileSystem, NativeModule } from './module';
+
+// the byte that ends a bundle's list of files
+const listEnd = '\n'.charCodeAt(0);
 
 /** A file in the module's file system, with the function that takes it out again. */
 export interface MountedFile {
@@ -41,16 +45,28 @@ export async function mountInWorker(fs: ModuleFileSystem, folder: string, name: 
     };
 }
 
-/**
- * Writes the type, calling convention and format databases that `share/files.txt` lists into the module's file system
- * below `/usr/local/share`, where Rizin's build looks for them. Rizin reads them when it loads a binary.
- */
-export async function writeShareFiles(module: NativeModule): Promise<void> {
-    const files = new TextDecoder().decode(await module.fetchFile('share/files.txt')).split('\n').filter(Boolean);
-    const contents = await Promise.all(files.map(file => module.fetchFile(`share/${file}`)));
-    files.forEach((file, index) => {
-        const path = `/usr/local/share/${file}`;
-        module.fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
-        module.fs.writeFile(path, contents[index]);
+/** Unpacks a bundle's files, which `packBundle` in `build/bundles.ts` packed, as views into the bundle's bytes. */
+export function unpackBundle(bundle: Uint8Array): BundledFile[] {
+    const end = bundle.indexOf(listEnd);
+    const list: [string, number][] = JSON.parse(new TextDecoder().decode(bundle.subarray(0, end)));
+
+    let offset = end + 1;
+    return list.map(([path, size]) => {
+        const bytes = bundle.subarray(offset, offset + size);
+        offset += size;
+
+        return { path, bytes };
     });
+}
+
+/**
+ * Writes the type, calling convention and format databases in a bundle, like `share/common.bundle`, into the module's
+ * file system below `/usr/local/share`, where Rizin's build looks for them. Rizin reads them when it loads a binary.
+ */
+export async function writeShareBundle(module: NativeModule, name: 'common' | 'windows'): Promise<void> {
+    for (const { path, bytes } of unpackBundle(await module.fetchFile(`share/${name}.bundle`))) {
+        const target = `/usr/local/share/${path}`;
+        module.fs.mkdirTree(target.slice(0, target.lastIndexOf('/')));
+        module.fs.writeFile(target, bytes);
+    }
 }

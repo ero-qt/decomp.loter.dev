@@ -12,14 +12,14 @@ import { assemblyHeader, cHeader, listClassParts, writeClassDocument } from './c
 import { createDocumentCache, decompileAt, decompileFunction } from './code';
 import { describeRow, findFullName } from './describe';
 import { checkArchitecture, disassembleFunction, disassemblePiece, type Disassembly, type DisassemblyRows } from './disassembly';
-import { type MountedFile, type MountFile, writeShareFiles } from './files';
+import { type MountedFile, type MountFile, writeShareBundle } from './files';
 import { claimsNativeFile, findRefusal } from './formats';
 import { maxImageSpan } from './keys';
 import manifest from './manifest.json' with { type: 'json' };
 import type { NativeModule } from './module';
 import { namesFileName, readNamesFile } from './names-file';
 import { defaultMaxMembers, groupRows, type NativeRows } from './rows';
-import { createLanguageWriter, findProcessor, writeLanguageEarly } from './sleigh';
+import { createLanguageWriter, findLanguage, writeLanguageEarly } from './sleigh';
 import { listStrings } from './strings';
 import { createFunctionFinder, type FindFunction, findUsers, searchCode, splitCode } from './users';
 
@@ -80,10 +80,14 @@ export interface NativeHandlers extends EngineHandlers {
     readAddress(fileId: number, rva: number, signal: AbortSignal): Promise<Reply<Document>>;
 }
 
-/** The loaded module with the function that writes a processor's languages before its first decompile. */
+/**
+ * The loaded module with the function that writes a language before its first decompile and the function that writes
+ * the Windows databases before the first PE file.
+ */
 interface LoadedModule {
     module: NativeModule;
-    writeLanguage: (processor?: string) => Promise<void>;
+    writeLanguage: (language?: string) => Promise<void>;
+    writeWindowsShare: () => Promise<void>;
 }
 
 // the views whose documents the engine writes
@@ -105,14 +109,14 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
     // the disassemblies of long functions that the page still reads the pieces of
     const disassemblies = createDocumentCache<Disassembly>();
 
-    // writes the databases and the language list before the first session, because Rizin reads the databases when it
-    // loads a binary and a session's Ghidra plugin doesn't see languages that come later
+    // writes the common databases and the language list before the first session, because Rizin reads the databases
+    // when it loads a binary and a session's Ghidra plugin doesn't see languages that come later
     async function loadAndWrite(): Promise<LoadedModule> {
         const module = await loadModule();
         const writeLanguage = createLanguageWriter(module);
-        await Promise.all([writeShareFiles(module), writeLanguage()]);
+        await Promise.all([writeShareBundle(module, 'common'), writeLanguage()]);
 
-        return { module, writeLanguage };
+        return { module, writeLanguage, writeWindowsShare: loadOnce(() => writeShareBundle(module, 'windows')) };
     }
 
     const useLoaded = loadOnce(loadAndWrite);
@@ -215,15 +219,15 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
         return searchCode(module, file.session, file.unsearched, signal);
     }
 
-    // writes the languages of a file's processor before its first C, because Ghidra needs them and Rizin disassembles a
-    // processor that Ghidra doesn't decompile
+    // writes a file's language before its first C, because Ghidra needs it and Rizin disassembles a processor that
+    // Ghidra doesn't decompile
     async function writeFileLanguage({ module, writeLanguage }: LoadedModule, file: NativeFile, signal: AbortSignal): Promise<Reply<void>> {
-        const processor = findProcessor(module, file.session);
-        if (processor.error !== undefined) {
-            return processor;
+        const language = findLanguage(module, file.session);
+        if (language.error !== undefined) {
+            return language;
         }
 
-        await writeLanguage(processor.value);
+        await writeLanguage(language.value);
         signal.throwIfAborted();
 
         return ok(undefined);
@@ -257,7 +261,11 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return ok(await claimsNativeFile(file));
         },
         async open(fileId, name, file, signal) {
-            const { module, writeLanguage } = await useLoaded();
+            const { module, writeLanguage, writeWindowsShare } = await useLoaded();
+            const isPe = await isPeFile(file);
+            if (isPe) {
+                await writeWindowsShare();
+            }
             signal.throwIfAborted();
 
             const mounted = await mountFile(module.fs, `/files/${++mountCount}`, 'binary', file);
@@ -269,7 +277,7 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
 
             // skips a PE file's base relocations, which only patch an image that loads at another address than its
             // own, because Rizin loads it at its own and a game's binary takes a second and 170 MB for its 500,000
-            if (await isPeFile(file)) {
+            if (isPe) {
                 module.runCommand(session, 'e bin.relocs=false');
             }
 

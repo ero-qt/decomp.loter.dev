@@ -152,7 +152,7 @@ test("a failed fetch of a processor's language becomes a failed reply, and the n
     expect((await handlers.read(1, add.key, 'c', signal)).value?.text).toContain('add(');
 }, 120000);
 
-test("open starts the fetch of the processor's languages, so the first read doesn't fetch them", async () => {
+test("open starts the fetch of the language for the file's processor and bits, so the first read doesn't fetch it", async () => {
     const module = await loadTestModule();
     const fetches: string[] = [];
     const watched: NativeModule = {
@@ -171,6 +171,6 @@ test("open starts the fetch of the processor's languages, so the first read does
     const fetchedBeforeRead = [...fetches];
 
     expect((await handlers.read(1, add.key, 'c', signal)).value?.text).toContain('add(');
-    expect(fetchedBeforeRead.filter(path => path.endsWith('.sla')).sort()).toEqual(['sleigh/x86/x86-64.sla', 'sleigh/x86/x86.sla']);
+    expect(fetchedBeforeRead.filter(path => path.startsWith('sleigh/'))).toEqual(['sleigh/specs.bundle', 'sleigh/x86/x86-64.sla']);
     expect(fetches).toEqual(fetchedBeforeRead);
 }, 120000);

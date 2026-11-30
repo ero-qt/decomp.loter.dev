@@ -120,7 +120,7 @@ export interface NativeModule {
     describeFunction(session: number, address: bigint): string | undefined;
     /** Returns the C definition of a struct of the debug information, or `undefined` for a name without one. */
     describeStruct(session: number, name: string): string | undefined;
-    /** Reads a file beside `rizin.mjs`, like `sleigh/files.txt`. */
+    /** Reads a file beside `rizin.mjs`, like `sleigh/specs.bundle`. */
     fetchFile(path: string): Promise<Uint8Array>;
     /** Decompiles the function at an address with Ghidra and returns its C with rz-ghidra's annotations. */
     decompile(session: number, address: bigint): Decompiled;

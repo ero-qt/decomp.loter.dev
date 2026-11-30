@@ -6,7 +6,7 @@ import { aboutTab, closeTab, findTab, openCircle, readActiveTab, readTabs, readU
 import { runCommand, startWorkbench, testTimeoutMs } from './page-testing';
 
 const openWorkbench = startWorkbench();
-// reads the version like the build does, so a tag's CI expects the tag and a build of an older commit fails
+// reads the version like the build does, so the test fails for a site built from an older commit
 const { version, commit } = readBuildVersion(process.env, () => Bun.spawnSync(['git', 'rev-parse', 'HEAD']).stdout.toString().trim());
 const repository = 'https://github.com/ero-qt/decomp.loter.dev';
 

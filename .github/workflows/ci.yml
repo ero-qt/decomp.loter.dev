@@ -1,5 +1,6 @@
 name: ci
 
+# only runs the checks and tests on pull requests, because every change on main already passed them in its pull request
 on:
   push:
     branches: [main]
@@ -20,6 +21,7 @@ defaults:
 
 jobs:
   check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -34,6 +36,7 @@ jobs:
 
   test-contract:
     name: test contract
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,6 +52,7 @@ jobs:
             bun test "./$file"
           done
 
+  # also runs on main, because every pull request and deploy can restore main's caches, but not each other's
   native:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -87,8 +91,10 @@ jobs:
           path: artifacts/native/out
           retention-days: 3
 
+  # also runs for a tag, because the deploy publishes this job's site
   build:
     needs: native
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -118,6 +124,7 @@ jobs:
           retention-days: 3
 
   list:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -203,6 +210,7 @@ jobs:
   # skips the site and the browser, which its tests don't use
   test-shared:
     name: test engines/shared
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

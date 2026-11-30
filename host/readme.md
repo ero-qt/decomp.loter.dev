@@ -14,4 +14,4 @@ The site runs on Uberspace 8. Apache serves it from `/var/www/virtual/decomp/htm
 
 - `htaccess` sends the site's headers, serves `.wasm` files right and turns PHP off.
 
-`balance.json` in the live release has the Support tab's balance. I write it by hand on the host, and each deploy copies it into the new release.
+`balance.json` in the live release has the day the server is paid until and its monthly price, like `{"paidUntil": "2027-02-01", "price": "9.00"}`. I write it by hand on the host, and each deploy copies it into the new release. The Support tab counts the months from a visitor's today to that day.

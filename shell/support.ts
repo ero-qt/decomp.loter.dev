@@ -1,15 +1,13 @@
-/** The balance of the site's server, the server's monthly price in euros and the time of the balance. */
-export interface Balance {
-    balance: number;
+/** The last day that the site's server is paid for, like `2027-02-01`, and the server's monthly price in euros. */
+export interface Coverage {
+    paidUntil: string;
     price: number;
-    asOf: Date;
 }
 
-// counts a month as the average calendar month's days because a balance can last across months of different lengths
+// counts a month as the average calendar month's days because paid time can span months of different lengths
 const monthDays = 365.25 / 12;
 const dayMilliseconds = 24 * 60 * 60 * 1000;
 const goalMonths = 12;
-const euros = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'EUR' });
 const prices = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'EUR', trailingZeroDisplay: 'stripIfInteger' });
 const monthCounts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 // writes dates in Berlin's time zone because the host and the note's readers are in Germany
@@ -19,60 +17,57 @@ function isAmount(value: unknown): value is string {
     return typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value);
 }
 
-function countCoveredMonths({ balance, price }: Balance): number {
-    return Math.max(balance / price, 0);
+// checks the day against the calendar because `Date` turns a day like 2027-02-30 into a day of March
+function isDay(value: unknown): value is string {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+
+    const day = new Date(`${value}T00:00Z`);
+
+    return !isNaN(day.getTime()) && day.toISOString().startsWith(value);
 }
 
-function findLastDay(balance: Balance): Date {
-    return new Date(balance.asOf.getTime() + Math.floor(countCoveredMonths(balance) * monthDays) * dayMilliseconds);
+function countCoveredMonths({ paidUntil }: Coverage, now: Date): number {
+    const days = (Date.parse(`${paidUntil}T00:00Z`) - Date.parse(`${dates.format(now)}T00:00Z`)) / dayMilliseconds;
+
+    return Math.max(days / monthDays, 0);
 }
 
 /**
- * Reads the balance from the text of `balance.json`, which the host writes into the site's folder. Returns `undefined`
- * for a broken file.
+ * Reads the paid-until day and the monthly price from the text of `balance.json`, which the host keeps in the site's
+ * folder. Returns `undefined` for a broken file.
  */
-export function parseBalance(text: string): Balance | undefined {
-    let file: Partial<Record<keyof Balance, unknown>> | null;
+export function parseCoverage(text: string): Coverage | undefined {
+    let file: Partial<Record<keyof Coverage, unknown>> | null;
     try {
         file = JSON.parse(text);
     } catch {
         return undefined;
     }
 
-    const { balance, price, asOf } = file ?? {};
-    if (!isAmount(balance) || !isAmount(price) || typeof asOf !== 'string') {
+    const { paidUntil, price } = file ?? {};
+    if (!isDay(paidUntil) || !isAmount(price) || Number(price) <= 0) {
         return undefined;
     }
 
-    const parsed = { balance: Number(balance), price: Number(price), asOf: new Date(asOf) };
-    // rejects a balance whose last day lies past the last valid date because the note couldn't write that day
-    if (parsed.price <= 0 || isNaN(parsed.asOf.getTime()) || isNaN(findLastDay(parsed).getTime())) {
-        return undefined;
-    }
-
-    return parsed;
+    return { paidUntil, price: Number(price) };
 }
 
-/** The texts of the note's balance status and the share of the year's goal that the balance covers. */
-export interface BalanceStatus {
-    amount: string;
+/** The texts of the note's balance status and the share of the year's goal that the paid time covers. */
+export interface CoverageStatus {
     lastDay: string;
     months: string;
-    asOf: string;
     share: number;
 }
 
-/**
- * Describes the balance, the last day that the balance pays for and the months that the balance covers out of a year.
- */
-export function describeBalance(balance: Balance): BalanceStatus {
-    const covered = countCoveredMonths(balance);
+/** Describes the paid-until day and the months from today to that day out of a year. */
+export function describeCoverage(coverage: Coverage, now: Date): CoverageStatus {
+    const covered = countCoveredMonths(coverage, now);
 
     return {
-        amount: euros.format(balance.balance),
-        lastDay: `paid until ${dates.format(findLastDay(balance))}`,
+        lastDay: `paid until ${coverage.paidUntil}`,
         months: `${monthCounts.format(covered)} of ${goalMonths} months covered`,
-        asOf: `as of ${dates.format(balance.asOf)}`,
         share: Math.min(covered / goalMonths, 1),
     };
 }
@@ -82,8 +77,7 @@ export function formatPrice(price: number): string {
     return prices.format(price);
 }
 
-// reads `balance.json` as text, or an empty text without the file, because the host only writes the file on the site's
-// server
+// reads `balance.json` as text, or an empty text without the file, because only the site's server has the file
 async function fetchBalanceFile(): Promise<string> {
     try {
         const response = await fetch('balance.json');
@@ -103,8 +97,8 @@ function readBalanceFile(): Promise<string> {
     return balanceFile;
 }
 
-function showBalanceStatus(element: HTMLElement, status: BalanceStatus) {
-    for (const key of ['amount', 'lastDay', 'months', 'asOf'] as const) {
+function showBalanceStatus(element: HTMLElement, status: CoverageStatus) {
+    for (const key of ['lastDay', 'months'] as const) {
         element.querySelector(`[data-status="${key}"]`)!.textContent = status[key];
     }
 
@@ -121,9 +115,9 @@ function showBalanceStatus(element: HTMLElement, status: BalanceStatus) {
  */
 export async function fillSupportNote(note: HTMLElement, codeUrl: string) {
     note.querySelector('img')!.src = codeUrl;
-    const balance = parseBalance(await readBalanceFile());
-    if (balance) {
-        note.querySelector('.support-price')!.textContent = formatPrice(balance.price);
-        showBalanceStatus(note.querySelector<HTMLElement>('.support-status')!, describeBalance(balance));
+    const coverage = parseCoverage(await readBalanceFile());
+    if (coverage) {
+        note.querySelector('.support-price')!.textContent = formatPrice(coverage.price);
+        showBalanceStatus(note.querySelector<HTMLElement>('.support-status')!, describeCoverage(coverage, new Date()));
     }
 }

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-11-30
+
 ### Changed
 
 - The Support tab counts the months from today to the day the server is paid until, so its bar gets shorter each day. Before, it showed the host's balance in euros as of the day the host last read it.
@@ -190,7 +192,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.2...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.3...HEAD
+[1.4.3]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.2...1.4.3
 [1.4.2]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.1...1.4.2
 [1.4.1]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.0...1.4.1
 [1.4.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.3.0...1.4.0

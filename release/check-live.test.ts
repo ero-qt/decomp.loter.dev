@@ -124,6 +124,8 @@ test('live check finds a cached missing file and a fingerprinted file that brows
         '/assets/ sends Cache-Control "no-cache", not null',
         expect.stringMatching(/^\/assets\/.+ sends Cache-Control "no-cache", not "public, max-age=31536000, immutable"$/),
         expect.stringMatching(/^\/engines\/dotnet\/_framework\/.+ sends Cache-Control "no-cache", not "public, max-age=31536000, immutable"$/),
+        expect.stringMatching(/^\/engines\/native\/.+\/rizin\.mjs sends Cache-Control "no-cache", not "public, max-age=31536000, immutable"$/),
+        expect.stringMatching(/^\/engines\/native\/.+\/rizin\.wasm sends Cache-Control "no-cache", not "public, max-age=31536000, immutable"$/),
         '/balance.json sends Cache-Control "no-cache", not null',
     ]);
 });

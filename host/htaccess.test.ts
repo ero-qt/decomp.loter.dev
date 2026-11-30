@@ -11,7 +11,7 @@ const scriptFiles = ['a.php', 'A.PHP', 'a.php3', 'a.php8', 'a.phtml', 'a.phar', 
 const lastingNames = new RegExp(
     '^/(index\\.html|404\\.html|favicon\\.svg|robots\\.txt|sitemap\\.xml|balance\\.json|third-party-notices\\.txt'
         + '|engines/index\\.json|engines/[^/]+/(manifest\\.json|worker\\.js)'
-        + '|engines/dotnet/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/native/(module\\.json|module-[0-9a-f]{8}/.+|source/.+))$',
+        + '|engines/dotnet/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/native/(module\\.json|source/.+))$',
 );
 
 // matches a `Header` directive with its condition, its action, the header's name, its value and its `env=` condition

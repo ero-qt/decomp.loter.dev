@@ -7,7 +7,7 @@ import { buildModule, licenseFiles, listModuleInputs, moduleFolder, submodulesFi
 
 const engineFolder = fileURLToPath(new URL('.', import.meta.url));
 const moduleFiles = ['rizin.mjs', 'rizin.wasm', 'share', 'sleigh'];
-// keeps as many characters of the hash as Bun puts into a chunk's name
+// keeps as many hex digits of the hash as host/htaccess looks for in the folder's name
 const hashLength = 8;
 
 /**

@@ -31,8 +31,8 @@ function listExpectedResponses(siteFolder: string): ExpectedResponse[] {
         { path: '/engines/dotnet/_framework/dotnet.js', status: 200, cacheControl: 'no-cache' },
         { path: '/engines/index.json', status: 200, cacheControl: 'no-cache', contentType: 'application/json' },
         { path: '/engines/native/module.json', status: 200, cacheControl: 'no-cache', contentType: 'application/json' },
-        { path: `/engines/native/${moduleFolder}/rizin.mjs`, status: 200, cacheControl: 'no-cache', contentType: 'text/javascript' },
-        { path: `/engines/native/${moduleFolder}/rizin.wasm`, status: 200, cacheControl: 'no-cache', contentType: 'application/wasm' },
+        { path: `/engines/native/${moduleFolder}/rizin.mjs`, status: 200, cacheControl: longCache, contentType: 'text/javascript' },
+        { path: `/engines/native/${moduleFolder}/rizin.wasm`, status: 200, cacheControl: longCache, contentType: 'application/wasm' },
     ];
 }
 

@@ -1,5 +1,6 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type BundledFile, packBundle } from './bundles';
 import { decompilerFolder, findZlibFolder, rzGhidraFolder, writeIfChanged } from './ghidra';
 import { findTool, nativeFolder, readJobs, runTool, toolEnvironment } from './tools';
 
@@ -42,8 +43,8 @@ function buildCompiler(): string {
 }
 
 /**
- * Compiles the language files of x86, AArch64 and 32-bit ARM into `sleigh/<processor>` of the output, with the
- * processors' other specifications beside them, and lists every file in `sleigh/files.txt`.
+ * Compiles the language files of x86, AArch64 and 32-bit ARM into `sleigh/<processor>` of the output, and packs the
+ * processors' other specifications into `sleigh/specs.bundle`, with their paths below `sleigh`.
  */
 export function buildSleigh(output: string): void {
     const sleighc = buildCompiler();
@@ -51,21 +52,19 @@ export function buildSleigh(output: string): void {
     const sleigh = join(output, 'sleigh');
     rmSync(sleigh, { recursive: true, force: true });
 
-    const files: string[] = [];
+    const specs: BundledFile[] = [];
     for (const [processor, names] of Object.entries(specifications)) {
         const languages = join(processors, processor, 'data', 'languages');
         mkdirSync(join(sleigh, processor), { recursive: true });
 
         for (const name of names) {
             runTool([sleighc, join(languages, `${name}.slaspec`), join(sleigh, processor, `${name}.sla`)], sleighcFolder, process.env);
-            files.push(`${processor}/${name}.sla`);
         }
 
-        for (const name of readdirSync(languages).filter(file => /\.(ldefs|pspec|cspec)$/.test(file))) {
-            copyFileSync(join(languages, name), join(sleigh, processor, name));
-            files.push(`${processor}/${name}`);
+        for (const name of readdirSync(languages).filter(file => /\.(ldefs|pspec|cspec)$/.test(file)).sort()) {
+            specs.push({ path: `${processor}/${name}`, bytes: readFileSync(join(languages, name)) });
         }
     }
 
-    writeFileSync(join(sleigh, 'files.txt'), `${files.sort().join('\n')}\n`);
+    writeFileSync(join(sleigh, 'specs.bundle'), packBundle(specs));
 }

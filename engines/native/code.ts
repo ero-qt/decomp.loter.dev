@@ -265,7 +265,7 @@ export function writePrototype(signature: string, name: string, size: number, ro
 }
 
 /**
- * Decompiles the function at the address of `rows` in a session whose processor's languages are written, or writes its
+ * Decompiles the function at the address of `rows` in a session whose file's language is written, or writes its
  * prototype when its code is too large. Refuses an address without a function and a function that Ghidra can't
  * decompile.
  */

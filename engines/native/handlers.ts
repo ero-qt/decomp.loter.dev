@@ -19,7 +19,7 @@ import manifest from './manifest.json' with { type: 'json' };
 import type { NativeModule } from './module';
 import { namesFileName, readNamesFile } from './names-file';
 import { defaultMaxMembers, groupRows, type NativeRows } from './rows';
-import { createLanguageWriter, findProcessor, writeLanguageEarly } from './sleigh';
+import { createLanguageWriter, findLanguage, writeLanguageEarly } from './sleigh';
 import { listStrings } from './strings';
 import { createFunctionFinder, type FindFunction, findUsers, searchCode, splitCode } from './users';
 
@@ -81,12 +81,12 @@ export interface NativeHandlers extends EngineHandlers {
 }
 
 /**
- * The loaded module with the function that writes a processor's languages before its first decompile and the function
- * that writes the Windows databases before the first PE file.
+ * The loaded module with the function that writes a language before its first decompile and the function that writes
+ * the Windows databases before the first PE file.
  */
 interface LoadedModule {
     module: NativeModule;
-    writeLanguage: (processor?: string) => Promise<void>;
+    writeLanguage: (language?: string) => Promise<void>;
     writeWindowsShare: () => Promise<void>;
 }
 
@@ -219,15 +219,15 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
         return searchCode(module, file.session, file.unsearched, signal);
     }
 
-    // writes the languages of a file's processor before its first C, because Ghidra needs them and Rizin disassembles a
-    // processor that Ghidra doesn't decompile
+    // writes a file's language before its first C, because Ghidra needs it and Rizin disassembles a processor that
+    // Ghidra doesn't decompile
     async function writeFileLanguage({ module, writeLanguage }: LoadedModule, file: NativeFile, signal: AbortSignal): Promise<Reply<void>> {
-        const processor = findProcessor(module, file.session);
-        if (processor.error !== undefined) {
-            return processor;
+        const language = findLanguage(module, file.session);
+        if (language.error !== undefined) {
+            return language;
         }
 
-        await writeLanguage(processor.value);
+        await writeLanguage(language.value);
         signal.throwIfAborted();
 
         return ok(undefined);

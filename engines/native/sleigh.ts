@@ -1,4 +1,6 @@
 import { failed, ok, type Reply } from '#contract/reply';
+import { loadOnce } from '../shared/loading';
+import { unpackBundle } from './files';
 import type { NativeModule } from './module';
 
 // Rizin's name of an architecture -> the name that a refusal gives it
@@ -22,89 +24,65 @@ export function readArchitecture(module: NativeModule, session: number): Archite
 }
 
 /**
- * Returns the Ghidra processor of a session's file, like `x86`, `AARCH64` or `ARM` for 32-bit ARM and Thumb code,
- * whose languages the decompiler reads, or a refusal for an architecture whose languages the module doesn't have,
- * like MIPS.
+ * Returns the compiled language that Ghidra decompiles a session's file with, by the file's processor and bits, as its
+ * path below `sleigh`, like `x86/x86-64.sla`, or a refusal for an architecture whose languages the module doesn't
+ * have, like MIPS. 32-bit ARM and Thumb code get ARMv7's language.
  */
-export function findProcessor(module: NativeModule, session: number): Reply<string> {
+export function findLanguage(module: NativeModule, session: number): Reply<string> {
     const { arch, bits, name } = readArchitecture(module, session);
     if (arch === 'x86') {
-        return ok('x86');
+        return ok(bits === 64 ? 'x86/x86-64.sla' : 'x86/x86.sla');
     }
     if (arch === 'arm') {
-        return ok(bits === 64 ? 'AARCH64' : 'ARM');
+        return ok(bits === 64 ? 'AARCH64/AARCH64.sla' : 'ARM/ARM7_le.sla');
     }
 
     return failed(`The native engine can't decompile ${name} code.`);
 }
 
+// writes a language file, like `x86/x86-64.sla`, into its processor's folder, where Ghidra finds it
+function writeLanguageFile(module: NativeModule, path: string, bytes: Uint8Array) {
+    const [processor, name] = path.split('/');
+    const folder = `/sleigh/Ghidra/Processors/${processor}/data/languages`;
+    module.fs.mkdirTree(folder);
+    module.fs.writeFile(`${folder}/${name}`, bytes);
+}
+
 /**
- * Returns the function that writes a processor's compiled languages into the module's file system before its first
- * decompile. Writes the small specification files of every processor with the first call, even without a processor,
- * because Ghidra reads them all to list its languages. Shares a pending write with later calls and forgets a failed
- * one, so a failed fetch tries again with the next call.
+ * Returns the function that writes a compiled language into the module's file system before its first decompile.
+ * Writes every processor's specification files with the first call, even without a language, because Ghidra lists its
+ * languages from the processors' `.ldefs` files. Shares a pending write with later calls and forgets a failed write, so
+ * a failed fetch tries again with the next call.
  */
-export function createLanguageWriter(module: NativeModule): (processor?: string) => Promise<void> {
-    let listing: Promise<string[]> | undefined;
-    // processor -> the write of the processor's languages
-    const writes = new Map<string, Promise<void>>();
+export function createLanguageWriter(module: NativeModule): (language?: string) => Promise<void> {
+    const writeSpecifications = loadOnce(async () => {
+        for (const { path, bytes } of unpackBundle(await module.fetchFile('sleigh/specs.bundle'))) {
+            writeLanguageFile(module, path, bytes);
+        }
+    });
+    // language, like `x86/x86-64.sla` -> the write of the language
+    const writes = new Map<string, () => Promise<void>>();
 
-    // writes files listed as `processor/file`, because Ghidra finds a file in its processor's folder
-    async function writeFiles(files: string[]) {
-        const contents = await Promise.all(files.map(file => module.fetchFile(`sleigh/${file}`)));
-        files.forEach((file, index) => {
-            const [processor, name] = file.split('/');
-            const folder = `/sleigh/Ghidra/Processors/${processor}/data/languages`;
-            module.fs.mkdirTree(folder);
-            module.fs.writeFile(`${folder}/${name}`, contents[index]);
-        });
-    }
-
-    async function listFiles(): Promise<string[]> {
-        const files = new TextDecoder().decode(await module.fetchFile('sleigh/files.txt')).split('\n').filter(Boolean);
-        await writeFiles(files.filter(file => !file.endsWith('.sla')));
-
-        return files;
-    }
-
-    // forgets a failed listing, so the next call fetches the list again
-    function useListing(): Promise<string[]> {
-        listing ??= listFiles().catch(error => {
-            listing = undefined;
-            throw error;
-        });
-
-        return listing;
-    }
-
-    function useWrite(processor: string, files: string[]): Promise<void> {
-        let write = writes.get(processor);
-        if (!write) {
-            write = writeFiles(files.filter(file => file.startsWith(`${processor}/`) && file.endsWith('.sla'))).catch(error => {
-                writes.delete(processor);
-                throw error;
-            });
-            writes.set(processor, write);
+    return async language => {
+        await writeSpecifications();
+        if (language === undefined) {
+            return;
         }
 
-        return write;
-    }
-
-    return async processor => {
-        const files = await useListing();
-        if (processor !== undefined) {
-            await useWrite(processor, files);
+        if (!writes.has(language)) {
+            writes.set(language, loadOnce(async () => writeLanguageFile(module, language, await module.fetchFile(`sleigh/${language}`))));
         }
+        await writes.get(language)!();
     };
 }
 
 /**
- * Starts writing the languages of a session's processor without waiting for them, because the first decompile then
- * doesn't wait for their fetch. A failed write gets ignored here because that decompile writes the languages again.
+ * Starts writing the language of a session's file without waiting for it, because the first decompile then doesn't
+ * wait for its fetch. A failed write gets ignored here because that decompile writes the language again.
  */
-export function writeLanguageEarly(writeLanguage: (processor?: string) => Promise<void>, module: NativeModule, session: number) {
-    const processor = findProcessor(module, session);
-    if (processor.value !== undefined) {
-        writeLanguage(processor.value).catch(() => undefined);
+export function writeLanguageEarly(writeLanguage: (language?: string) => Promise<void>, module: NativeModule, session: number) {
+    const language = findLanguage(module, session);
+    if (language.value !== undefined) {
+        writeLanguage(language.value).catch(() => undefined);
     }
 }

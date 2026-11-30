@@ -10,7 +10,7 @@ const siteFolder = fileURLToPath(new URL('../../artifacts/native-test/site/', im
 const prebuiltFolder = fileURLToPath(new URL('../../artifacts/native-test/prebuilt/', import.meta.url));
 // gives a host's first build up to an hour, because the hook builds the module when its stamp is stale
 const buildTimeoutMs = 60 * 60 * 1000;
-const prebuiltFiles = ['rizin.mjs', 'rizin.wasm', 'share/files.txt', 'sleigh/files.txt', 'COPYING', 'COPYING.LESSER', 'submodules.txt'];
+const prebuiltFiles = ['rizin.mjs', 'rizin.wasm', 'share/common.bundle', 'sleigh/specs.bundle', 'COPYING', 'COPYING.LESSER', 'submodules.txt'];
 
 function readModuleFolder(): string {
     return JSON.parse(readFileSync(join(siteFolder, 'module.json'), 'utf8')).folder;
@@ -55,7 +55,7 @@ test('site serves the versions, glue, build scripts and submodule commits of the
         `${folder}/rizin.wasm`,
         `${folder}/share/common.bundle`,
         `${folder}/share/windows.bundle`,
-        `${folder}/sleigh/files.txt`,
+        `${folder}/sleigh/specs.bundle`,
         'source/COPYING',
         'source/COPYING.LESSER',
         'source/readme.md',
@@ -75,7 +75,7 @@ test("the hook copies the module in NATIVE_MODULE's folder without a build, like
 
     expect(folder).toMatch(/^module-[0-9a-f]{8}$/);
     expect(readFileSync(join(siteFolder, folder, 'rizin.wasm'), 'utf8')).toBe('prebuilt rizin.wasm');
-    expect(readFileSync(join(siteFolder, folder, 'sleigh', 'files.txt'), 'utf8')).toBe('prebuilt sleigh/files.txt');
+    expect(readFileSync(join(siteFolder, folder, 'sleigh', 'specs.bundle'), 'utf8')).toBe('prebuilt sleigh/specs.bundle');
     expect(readFileSync(join(siteFolder, 'source', 'COPYING.LESSER'), 'utf8')).toBe('prebuilt COPYING.LESSER');
 }, buildTimeoutMs);
 
@@ -84,7 +84,7 @@ test("the module's folder keeps its name for the same module and gets a new one 
     const first = await copyPrebuiltModule();
     const second = await copyPrebuiltModule();
 
-    writeFileSync(join(prebuiltFolder, 'sleigh', 'files.txt'), 'modified sleigh/files.txt');
+    writeFileSync(join(prebuiltFolder, 'sleigh', 'specs.bundle'), 'modified sleigh/specs.bundle');
     const changed = await copyPrebuiltModule();
 
     expect(second).toBe(first);

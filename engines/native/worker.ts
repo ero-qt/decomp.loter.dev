@@ -1,14 +1,15 @@
 import { serveEngine } from '#contract/serve';
 import { mountInWorker } from './files';
 import { createNativeHandlers } from './handlers';
-import { loadModule, type NativeModule } from './module';
+import { findModuleUrl, loadModule, type NativeModule } from './module';
 
-// points at the module beside the worker, which the worker imports by its URL with the first call that needs it
-const moduleUrl = new URL('./rizin.mjs', import.meta.url).href;
+// points at the worker's folder, whose `module.json` gives the folder of the module that the worker imports with the
+// first call that needs it
+const engineUrl = new URL('./', import.meta.url);
 let loaded: NativeModule | undefined;
 
 async function loadSiteModule(): Promise<NativeModule> {
-    loaded = await loadModule(moduleUrl);
+    loaded = await loadModule(await findModuleUrl(engineUrl));
 
     return loaded;
 }

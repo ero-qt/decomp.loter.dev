@@ -41,7 +41,7 @@ test("dropped elf file lists its namespace and classes, and a click on a class o
 test('workbench loads the native worker, the module, the C grammar and the language only after a drop, and the language once', async () => {
     const { page, requests } = await openWorkbench();
     const startRequests = [...requests];
-    const isLanguage = (url: string) => url.endsWith('/engines/native/sleigh/x86/x86-64.sla');
+    const isLanguage = (url: string) => /\/engines\/native\/module-[0-9a-f]{8}\/sleigh\/x86\/x86-64\.sla$/.test(url);
 
     await dropFiles(page, { 'shapes-x64.so': shapes });
     await expandRows(page, 'shapes-x64.so', 'geometry');
@@ -56,8 +56,8 @@ test('workbench loads the native worker, the module, the C grammar and the langu
 
     expect(startRequests.filter(url => nativeFiles.test(url))).toEqual([]);
     expect(listedRequests.some(url => url.endsWith('/engines/native/worker.js'))).toBe(true);
-    expect(listedRequests.some(url => url.endsWith('/engines/native/rizin.mjs'))).toBe(true);
-    expect(listedRequests.some(url => url.endsWith('/engines/native/rizin.wasm'))).toBe(true);
+    expect(listedRequests.some(url => /\/engines\/native\/module-[0-9a-f]{8}\/rizin\.mjs$/.test(url))).toBe(true);
+    expect(listedRequests.some(url => /\/engines\/native\/module-[0-9a-f]{8}\/rizin\.wasm$/.test(url))).toBe(true);
     expect(language.length).toBe(1);
     expect(grammar.length).toBeGreaterThanOrEqual(1);
     expect(startRequests.filter(url => grammar.includes(url))).toEqual([]);

@@ -141,7 +141,7 @@ test('live check finds wasm without its type, a wrong status and a folder listin
         '/missing has the status 200, not 404',
         '/assets/ has the status 200, not 403',
         expect.stringMatching(/^\/engines\/dotnet\/_framework\/.+\.wasm sends Content-Type "application\/octet-stream", not application\/wasm$/),
-        '/engines/native/rizin.wasm sends Content-Type "application/octet-stream", not application/wasm',
+        expect.stringMatching(/^\/engines\/native\/.+\/rizin\.wasm sends Content-Type "application\/octet-stream", not application\/wasm$/),
     ]);
 });
 
@@ -177,6 +177,7 @@ test('live check finds a JSON file without its type', async () => {
 
     expect(await checkSiteResponses(url, siteFolder)).toEqual([
         '/engines/index.json sends Content-Type "text/plain", not application/json',
+        '/engines/native/module.json sends Content-Type "text/plain", not application/json',
     ]);
 });
 

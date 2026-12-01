@@ -96,7 +96,8 @@ test("il2cpp engine's worker opens the metadata in the page and writes Circle's 
 }, testTimeoutMs * 2);
 
 test("il2cpp engine's folder holds a small worker and the native engine's code for later, but not a runtime of its own", async () => {
-    const paths = readdirSync(siteFolder, { recursive: true, encoding: 'utf8' });
+    // leaves out the brotli copies that the build writes beside the files
+    const paths = readdirSync(siteFolder, { recursive: true, encoding: 'utf8' }).filter(path => !path.endsWith('.br'));
     const sizes = await Promise.all(paths.map(path => measureBrotli(path)));
 
     expect(paths).toEqual(expect.arrayContaining(['manifest.json', 'worker.js']));

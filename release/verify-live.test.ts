@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { brotliCompressSync } from 'node:zlib';
 import { listChecksums } from './checksums';
 import { verifyLiveFiles } from './verify-live';
 
@@ -21,7 +22,8 @@ afterEach(() => {
     rmSync(site, { recursive: true, force: true });
 });
 
-// serves the site's files like the host, which refuses `.htaccess`, with each path and text of `changed` instead
+// serves the site's files like the host, which refuses `.htaccess` and sends a brotli copy with the brotli encoding,
+// with each path and text of `changed` instead
 function serveSite(changed: Record<string, string> = {}) {
     server = Bun.serve({
         hostname: '127.0.0.1',
@@ -33,8 +35,10 @@ function serveSite(changed: Record<string, string> = {}) {
                 return new Response('', { status: 403 });
             }
 
+            const headers = pathname.endsWith('.br') ? { 'Content-Encoding': 'br' } : undefined;
+
             return changed[pathname] !== undefined ? new Response(changed[pathname])
-                : (await file.exists()) ? new Response(file) : new Response('', { status: 404 });
+                : (await file.exists()) ? new Response(file, { headers }) : new Response('', { status: 404 });
         },
     });
 
@@ -43,6 +47,13 @@ function serveSite(changed: Record<string, string> = {}) {
 
 test('live files match the checksums, which leave out the .htaccess that the host refuses to send', async () => {
     expect(await verifyLiveFiles(serveSite())).toEqual({ checkedCount: 2, problems: [] });
+});
+
+test("verification checks a brotli copy's own bytes, which the host sends with the brotli encoding", async () => {
+    writeFileSync(join(site, 'assets/main.js.br'), brotliCompressSync('script'));
+    writeFileSync(join(site, 'checksums.txt'), listChecksums(site));
+
+    expect(await verifyLiveFiles(serveSite())).toEqual({ checkedCount: 3, problems: [] });
 });
 
 test('verification finds a changed file and a missing file', async () => {

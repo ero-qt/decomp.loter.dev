@@ -17,11 +17,13 @@ afterEach(() => server?.stop());
  * Serves the built site like Apache with host/htaccess, with the built site's checksums and each path and text of
  * `files` as a file of the site, or as a missing file for `undefined`, after `change` changed each response's status
  * and headers. Sends `notFoundPage` for a missing file and with the status 403 for `/assets/`, a folder without an index.
+ * Sends a file's brotli copy to a request that accepts brotli, unless `isBrotliServed` is false.
  */
 function serveLikeHtaccess(
     change: (path: string, status: number, headers: Headers) => number = (path, status) => status,
     files: Record<string, string | undefined> = {},
     notFoundPage: string | Blob = findSiteFile('/404.html', new URL(`file://${siteFolder}/`)),
+    isBrotliServed = true,
 ) {
     const served: Record<string, string | undefined> = { '/checksums.txt': listChecksums(siteFolder), ...files };
     server = Bun.serve({
@@ -46,9 +48,18 @@ function serveLikeHtaccess(
                 headers.set('Content-Type', 'application/json');
             }
 
+            const copy = typeof file === 'string' ? undefined : Bun.file(`${file.name}.br`);
+            const isCopySent = isBrotliServed && isFound && request.headers.get('Accept-Encoding')?.includes('br') && (await copy?.exists());
+            if (isCopySent || pathname.endsWith('.br')) {
+                headers.set('Content-Encoding', 'br');
+            }
+            if (isCopySent && typeof file !== 'string') {
+                headers.set('Content-Type', file.type);
+            }
+
             const status = change(pathname, isFound ? 200 : pathname.endsWith('/assets/') ? 403 : 404, headers);
 
-            return new Response(isFound ? file : notFoundPage, { status, headers });
+            return new Response(isCopySent ? copy : isFound ? file : notFoundPage, { status, headers });
         },
     });
 
@@ -57,6 +68,20 @@ function serveLikeHtaccess(
 
 test('live check passes a host that answers like host/htaccess', async () => {
     expect(await checkSiteResponses(serveLikeHtaccess(), siteFolder)).toEqual([]);
+});
+
+test("live check finds a file with a brotli copy that the host doesn't send as brotli", async () => {
+    const url = serveLikeHtaccess(undefined, undefined, undefined, false);
+    const notBrotli = (path: RegExp) => expect.stringMatching(new RegExp(`^${path.source} sends Content-Encoding null, not "br"$`));
+
+    expect(await checkSiteResponses(url, siteFolder)).toEqual([
+        '/ sends Content-Encoding null, not "br"',
+        notBrotli(/\/assets\/.+/),
+        notBrotli(/\/engines\/dotnet\/_framework\/.+\.wasm/),
+        '/engines/dotnet/_framework/dotnet.js sends Content-Encoding null, not "br"',
+        notBrotli(/\/engines\/native\/.+\/rizin\.mjs/),
+        notBrotli(/\/engines\/native\/.+\/rizin\.wasm/),
+    ]);
 });
 
 test("live check finds a missing checksums file and checksums that don't match the built site", async () => {
@@ -202,5 +227,5 @@ test('live check finds a missing favicon and a favicon without its type', async 
 test("live check finds a page that isn't the built index.html, like a page of an older release", async () => {
     const url = serveLikeHtaccess(undefined, { '/': '<!doctype html>' });
 
-    expect(await checkSiteResponses(url, siteFolder)).toEqual(["/ isn't the built index.html"]);
+    expect(await checkSiteResponses(url, siteFolder)).toEqual(["/ isn't the built index.html", '/ sends Content-Encoding null, not "br"']);
 });

@@ -7,6 +7,16 @@ Header always set X-Content-Type-Options "nosniff"
 AddType application/wasm .wasm
 AddType text/javascript .mjs
 
+# answers a browser that accepts brotli with the brotli copy that the build wrote beside a file, like `index.js.br`,
+# with the file's type, because the host only compresses with zstd and gzip. Leaves an internal redirect alone, like
+# the site's page for a missing file.
+AddEncoding br .br
+RewriteEngine On
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteCond %{HTTP:Accept-Encoding} \bbr\b
+RewriteCond %{REQUEST_FILENAME}.br -f
+RewriteRule ^(.+)$ $1.br [L]
+
 # keeps the host from running code that an upload slipped into the site, because the site only has static files
 Options -ExecCGI -Includes -Indexes
 <FilesMatch "(?i)\.(php[3-8]?|phtml|phar|pht|cgi|pl|py|sh|shtml|inc)$">
@@ -14,11 +24,11 @@ Options -ExecCGI -Includes -Indexes
     Require all denied
 </FilesMatch>
 
-# marks each file with a fingerprint in its name or its folder's name, like Vite's assets, the .NET framework's files,
-# Bun's chunks and the native module's files
+# marks each file with a fingerprint in its name or its folder's name and each such file's brotli copy, like Vite's
+# assets, the .NET framework's files, Bun's chunks and the native module's files
 SetEnvIf Request_URI "^/assets/" long_cache
-SetEnvIf Request_URI "^/engines/dotnet/_framework/[^/]+\.[a-z0-9]{10}\.(js|wasm)$" long_cache
-SetEnvIf Request_URI "^/engines/[^/]+/[^/]+-[a-z0-9]{8}\.js$" long_cache
+SetEnvIf Request_URI "^/engines/dotnet/_framework/[^/]+\.[a-z0-9]{10}\.(js|wasm)(\.br)?$" long_cache
+SetEnvIf Request_URI "^/engines/[^/]+/[^/]+-[a-z0-9]{8}\.js(\.br)?$" long_cache
 SetEnvIf Request_URI "^/engines/native/module-[0-9a-f]{8}/" long_cache
 
 # keeps each marked file for a year and lets browsers ask again for each other file. Sends the cache header only with
@@ -28,8 +38,9 @@ Header set Cache-Control "public, max-age=31536000, immutable" env=long_cache
 Header set Cache-Control "no-cache" env=!long_cache
 
 # answers a missing file and a folder without an index with the site's own page. Apache serves the page through a
-# redirect that sets REDIRECT_STATUS, so the page keeps the status 404 or 403 and gets the headers above, but not a
-# cache header.
+# redirect that sets REDIRECT_STATUS to 404 or 403, so the page keeps that status and gets the headers above, but not a
+# cache header. A brotli copy's redirect sets REDIRECT_STATUS to 200, so the copy keeps its cache header.
 ErrorDocument 404 /404.html
 ErrorDocument 403 /404.html
-Header unset Cache-Control env=REDIRECT_STATUS
+SetEnvIfExpr "reqenv('REDIRECT_STATUS') =~ /^40[34]$/" error_page
+Header unset Cache-Control env=error_page

@@ -29,7 +29,7 @@ bun run build
 
 The build needs the .NET SDK 11.0.100 or a later 11.0 SDK on the `PATH` because it publishes the .NET engine with it. The IL2CPP engine runs in the same runtime and assembly, so it doesn't have a C# project of its own. `engines/dotnet/global.json` asks for that SDK and takes the newest 11.0 SDK that's installed.
 
-The build puts the site in `artifacts/site`. Serve that folder with a web server. The web server has to send the headers in `shell/headers.ts` with every response, also with a missing file. For Apache, `host/htaccess` sends them and the cache headers. Put it into the site as `.htaccess`, like the deploy does. `bun release/check-live.ts <site's URL>` then checks a few of the server's responses against `host/htaccess`.
+The build puts the site in `artifacts/site`. Serve that folder with a web server. The web server has to send the headers in `shell/headers.ts` with every response, also with a missing file. For Apache, `host/htaccess` sends them and the cache headers. Put it into the site as `.htaccess`, like the deploy does. The build also writes a brotli copy, like `index.js.br`, beside each file that brotli makes at least a tenth smaller, which `host/htaccess` sends to a browser that accepts brotli. `bun release/check-live.ts <site's URL>` then checks a few of the server's responses against `host/htaccess`.
 
 How this site is hosted on Uberspace is in [host/readme.md](host/readme.md).
 

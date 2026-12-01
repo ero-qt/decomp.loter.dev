@@ -5,8 +5,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseChecksums } from './checksums';
 
+// leaves a brotli copy undecoded, which the host sends with the brotli encoding, because the copy's checksum is of its
+// own bytes
 async function fetchFile(url: URL): Promise<Uint8Array> {
-    const response = await fetch(url, { redirect: 'manual' });
+    const response = await fetch(url, { redirect: 'manual', decompress: !url.pathname.endsWith('.br') });
     if (!response.ok) {
         await response.body?.cancel();
         throw new Error(`${url.pathname.slice(1)} has the status ${response.status}`);

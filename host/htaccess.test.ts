@@ -80,7 +80,7 @@ test('htaccess sends the cache header only with a found file, outside each block
     expect(cacheDirectives.map(({ condition, action, value, env, blocks }) => [condition, action, value, env, blocks])).toEqual([
         ['', 'set', 'public, max-age=31536000, immutable', 'long_cache', []],
         ['', 'set', 'no-cache', '!long_cache', []],
-        ['', 'unset', undefined, 'REDIRECT_STATUS', []],
+        ['', 'unset', undefined, 'error_page', []],
     ]);
     expect(lines.filter(line => /^<(Else)?If/.test(line))).toEqual([]);
 });

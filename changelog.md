@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - The first native file of a later visit opens faster, because the browser keeps the native engine's module and data files for a year and doesn't check each of them with the server again. The browser also keeps them through a release that doesn't change the module.
 - The first native file of a visit needs fewer downloads. The native engine fetches its type and format databases with one request instead of 170, and only fetches the Windows databases when a PE file opens. A 64-bit x86 file also skips the 32-bit x86 language, 0.4 MB, because the decompiler only fetches the language for the file's bits. The decompiler's 36 specification files come with one request.
+- A first visit downloads about a quarter less, because the host sends the copies of the site's files that the build compressed with brotli. The native engine's module, for example, comes as 2.7 MB instead of 3.7 MB.
 
 ## [1.4.3] - 2026-11-30
 

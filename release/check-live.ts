@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { siteHeaders } from '../shell/headers';
 import { listChecksums } from './checksums';
@@ -10,16 +10,20 @@ interface ExpectedResponse {
     status: number;
     cacheControl: string | null;
     contentType?: string;
+    /** The answer's encoding when the request only lists brotli in `Accept-Encoding`, or `undefined` for no check. */
+    contentEncoding?: string | null;
 }
 
 // lists the responses that Apache sends with host/htaccess for a few files of the built site, for missing files and for
-// a folder without an index, which Apache refuses to list
+// a folder without an index, which Apache refuses to list. Expects a found file to come as brotli when the build wrote
+// a brotli copy beside it.
 function listExpectedResponses(siteFolder: string): ExpectedResponse[] {
-    const asset = readdirSync(`${siteFolder}/assets`).sort()[0];
+    const hasBrotliCopy = (path: string) => existsSync(`${siteFolder}${path.endsWith('/') ? `${path}index.html` : path}.br`);
+    const asset = readdirSync(`${siteFolder}/assets`).sort().find(name => hasBrotliCopy(`/assets/${name}`));
     const framework = readdirSync(`${siteFolder}/engines/dotnet/_framework`).sort().find(name => name.endsWith('.wasm'));
     const { folder: moduleFolder } = JSON.parse(readFileSync(`${siteFolder}/engines/native/module.json`, 'utf8'));
 
-    return [
+    const responses: ExpectedResponse[] = [
         { path: '/', status: 200, cacheControl: 'no-cache' },
         { path: '/favicon.svg', status: 200, cacheControl: 'no-cache', contentType: 'image/svg+xml' },
         { path: '/checksums.txt', status: 200, cacheControl: 'no-cache' },
@@ -34,17 +38,20 @@ function listExpectedResponses(siteFolder: string): ExpectedResponse[] {
         { path: `/engines/native/${moduleFolder}/rizin.mjs`, status: 200, cacheControl: longCache, contentType: 'text/javascript' },
         { path: `/engines/native/${moduleFolder}/rizin.wasm`, status: 200, cacheControl: longCache, contentType: 'application/wasm' },
     ];
+
+    return responses.map(response => ({ ...response, contentEncoding: response.status === 200 && hasBrotliCopy(response.path) ? 'br' : null }));
 }
 
 // lists each way that the response differs from the expected response
-function checkResponse(response: Response, { path, status, cacheControl, contentType }: ExpectedResponse): string[] {
+function checkResponse(response: Response, { path, status, cacheControl, contentType, contentEncoding }: ExpectedResponse): string[] {
     const problems: string[] = [];
     if (response.status !== status) {
         problems.push(`${path} has the status ${response.status}, not ${status}`);
     }
 
     // finds a header that the host sends twice too, because its value then has both values
-    for (const [name, value] of Object.entries({ ...siteHeaders, 'Cache-Control': cacheControl })) {
+    const encoding = contentEncoding === undefined ? {} : { 'Content-Encoding': contentEncoding };
+    for (const [name, value] of Object.entries({ ...siteHeaders, 'Cache-Control': cacheControl, ...encoding })) {
         const sent = response.headers.get(name);
         if (sent !== value) {
             problems.push(`${path} sends ${name} ${JSON.stringify(sent)}, not ${JSON.stringify(value)}`);
@@ -63,13 +70,14 @@ function checkResponse(response: Response, { path, status, cacheControl, content
  * Lists each response of the site at the URL that differs from host/htaccess, for a few files of the built site in the
  * folder and for missing files. Also checks that the site's page is the built `index.html`, so a deploy that didn't
  * switch the site shows. Checks too that a missing file and a folder get the built `404.html`, not the host's own page,
- * and that the site's `checksums.txt` lists the built site's files.
+ * and that the site's `checksums.txt` lists the built site's files. Only lists brotli in `Accept-Encoding`, because the
+ * host's own zstd and gzip would hide whether a brotli copy came.
  */
 export async function checkSiteResponses(siteUrl: URL, siteFolder: string): Promise<string[]> {
     const problems: string[] = [];
 
     for (const expected of listExpectedResponses(siteFolder)) {
-        const response = await fetch(new URL(expected.path, siteUrl), { redirect: 'manual' });
+        const response = await fetch(new URL(expected.path, siteUrl), { redirect: 'manual', headers: { 'Accept-Encoding': 'br' } });
         const page = expected.path === '/' ? 'index.html' : expected.status >= 400 ? '404.html' : undefined;
         if (expected.path === '/checksums.txt') {
             if ((await response.text()) !== listChecksums(siteFolder)) {

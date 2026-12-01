@@ -12,9 +12,9 @@ const minimumSize = 1024;
 const maximumRatio = 0.9;
 
 /**
- * Writes a copy compressed with brotli's best quality beside each file of the folder, like `index.js.br`, because the
- * host only compresses with zstd and gzip, which leave the files bigger. Skips the files below 1 KB and the files whose
- * copy isn't at least a tenth smaller.
+ * Writes a copy compressed with brotli's best quality beside each file of the folder, like `index.js.br`, for
+ * host/htaccess to send to a browser that accepts brotli. The host itself only compresses with zstd and gzip, which
+ * leave the files bigger. Skips the files below 1 KB and the files whose copy isn't at least a tenth smaller.
  */
 export async function writeBrotliCopies(folder: string): Promise<void> {
     const paths = [...new Glob('**').scanSync({ cwd: folder, dot: true })].filter(path => !path.endsWith('.br'));

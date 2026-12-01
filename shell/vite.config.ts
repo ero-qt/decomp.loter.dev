@@ -31,9 +31,15 @@ export default defineConfig({
         outDir: '../artifacts/site',
         emptyOutDir: true,
         assetsInlineLimit: 0,
-        // builds the page for a missing file as a page of its own because it has to work without the workbench's scripts
         rolldownOptions: {
+            // builds the page for a missing file on its own because it has to work without the workbench's scripts
             input: ['index.html', '404.html'].map(name => `${import.meta.dirname}/${name}`),
+            // puts the packages that the page loads at start into a chunk of their own, whose name then stays the same
+            // when the site's own code changes but uses the same parts of the packages, so browsers keep the chunk
+            // through such a release
+            output: {
+                codeSplitting: { groups: [{ name: 'vendor', test: /[\\/]node_modules[\\/]/, tags: ['$initial'] }] },
+            },
         },
     },
     plugins: [

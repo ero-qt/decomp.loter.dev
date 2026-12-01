@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - The first native file of a visit needs fewer downloads. The native engine fetches its type and format databases with one request instead of 170, and only fetches the Windows databases when a PE file opens. A 64-bit x86 file also skips the 32-bit x86 language, 0.4 MB, because the decompiler only fetches the language for the file's bits. The decompiler's 36 specification files come with one request.
 - A first visit downloads about a quarter less, because the host sends the copies of the site's files that the build compressed with brotli. The native engine's module, for example, comes as 2.7 MB instead of 3.7 MB.
 - Returning visitors keep VS Code's workbench, about 2 MB, in the browser's cache through a release that only changes the site's own code and uses the same parts of the workbench, because the workbench's code comes in a file of its own.
+- The site shows its About page right away instead of a blank page while VS Code's workbench loads, because the About page's text comes with the site's HTML. On a 4G connection, the text shows up after about half a second instead of 3 seconds.
 
 ## [1.4.3] - 2026-11-30
 

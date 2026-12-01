@@ -24,8 +24,16 @@ function darkenForWhite(hex: string): string {
 }
 
 /**
+ * Derives the workbench colors that the light theme sets from the dark theme's workbench colors. The workbench's own
+ * light theme colors the workbench's other parts.
+ */
+export function deriveLightColors(darkColors: Record<string, string>): Record<string, string> {
+    return { 'editor.background': '#ffffff', 'editor.foreground': darkenForWhite(darkColors['editor.foreground']) };
+}
+
+/**
  * Derives the light theme from the dark theme. Each code color keeps its hue and saturation and gets darker until the
- * color reaches `minimumContrast` on white. The workbench's own light theme colors the workbench's parts.
+ * color reaches `minimumContrast` on white.
  */
 export function deriveLightTheme(dark: Theme): Theme {
     const semanticTokenColors = Object.entries(dark.semanticTokenColors).map(([selector, color]) => [selector, darkenForWhite(color)]);
@@ -33,7 +41,7 @@ export function deriveLightTheme(dark: Theme): Theme {
     return {
         ...dark,
         type: 'light',
-        colors: { 'editor.background': '#ffffff', 'editor.foreground': darkenForWhite(dark.colors['editor.foreground']) },
+        colors: deriveLightColors(dark.colors),
         tokenColors: dark.tokenColors.map(rule => ({
             ...rule,
             settings: { ...rule.settings, foreground: rule.settings.foreground && darkenForWhite(rule.settings.foreground) },

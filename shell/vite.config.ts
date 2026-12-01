@@ -73,6 +73,26 @@ export default defineConfig({
             },
         },
         {
+            name: 'extension-preload',
+            // lets the browser fetch the extension's code with the workbench's code, because the page only imports the
+            // extension once the workbench has started
+            transformIndexHtml: {
+                order: 'post',
+                handler(html, { filename, bundle }) {
+                    const extension = Object.values(bundle ?? {}).find(file => {
+                        return file.type === 'chunk' && file.isDynamicEntry && file.facadeModuleId?.endsWith('/shell/extension.ts');
+                    });
+                    if (!filename.endsWith('index.html') || !extension) {
+                        return html;
+                    }
+
+                    const attrs = { rel: 'modulepreload', crossorigin: true, href: `./${extension.fileName}` };
+
+                    return { html, tags: [{ tag: 'link', attrs, injectTo: 'head' }] };
+                },
+            },
+        },
+        {
             name: 'absolute-links',
             enforce: 'post',
             // links the page for a missing file's files from the site's root because the host serves the page at the

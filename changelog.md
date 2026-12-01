@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A first visit downloads about a quarter less, because the host sends the copies of the site's files that the build compressed with brotli. The native engine's module, for example, comes as 2.7 MB instead of 3.7 MB.
 - Returning visitors keep VS Code's workbench, about 2 MB, in the browser's cache through a release that only changes the site's own code and uses the same parts of the workbench, because the workbench's code comes in a file of its own.
 - The site shows its About page right away instead of a blank page while VS Code's workbench loads, because the About page's text comes with the site's HTML. On a 4G connection, the text shows up after about half a second instead of 3 seconds.
+- The Open Files and Open Folder buttons show up sooner after the About tab, about half a second sooner on a 4G connection. The site fetches the Symbols view's code with the page and its engines' manifests while VS Code's workbench starts, instead of one after the other once the workbench is up. It also doesn't fetch the 2 color themes for the symbol icons, because their colors come with the code.
 
 ## [1.4.3] - 2026-11-30
 

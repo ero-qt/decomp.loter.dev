@@ -3,8 +3,8 @@ import { type Accessibility, accessibilityOf, type Kind, modifiersOf } from '#co
 import type { Uri } from 'vscode';
 import { vscode } from './api';
 import { registration } from './registration';
-import darkThemeUrl from './themes/dark.json?url';
-import lightThemeUrl from './themes/light.json?url';
+import { colors as darkColors } from './themes/dark.json';
+import { deriveLightColors } from './themes/light';
 import { Color, getColorRegistry } from './workbench';
 
 type ThemeType = 'light' | 'dark';
@@ -53,10 +53,7 @@ const codicons = import.meta.glob<string>('./{symbol-*,folder,library,file-binar
 });
 
 // theme type -> the workbench colors that the site's theme sets
-const themeColors: Record<ThemeType, Record<string, string>> = {
-    light: (await (await fetch(lightThemeUrl)).json()).colors,
-    dark: (await (await fetch(darkThemeUrl)).json()).colors,
-};
+const themeColors: Record<ThemeType, Record<string, string>> = { light: deriveLightColors(darkColors), dark: darkColors };
 
 const extensionUri = vscode.extensions.getExtension(registration.id)!.extensionUri;
 

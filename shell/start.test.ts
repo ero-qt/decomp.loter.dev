@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
 import { type Browser, chromium, type Page } from 'playwright';
-import { startSiteServer, testTimeoutMs } from './page-testing';
+import { findOpenFilesButton, startSiteServer, testTimeoutMs } from './page-testing';
 
 let server: ReturnType<typeof startSiteServer> | undefined;
 let browser: Browser | undefined;
@@ -39,4 +39,16 @@ test("page fetches the extension's code while the workbench's code still loads",
     const [, extensionPath] = /<link rel="modulepreload"[^>]* href="\.(\/assets\/extension-[\w-]+\.js)">/.exec(html) ?? [];
 
     await openWithStalledFiles('**/assets/vendor-*.js', extensionPath);
+}, testTimeoutMs);
+
+test('page with the dark theme fetches the dark theme once and leaves the light theme out', async () => {
+    const themes: string[] = [];
+    page = await browser!.newPage({ colorScheme: 'dark' });
+    page.setDefaultTimeout(testTimeoutMs / 3);
+    page.on('request', request => themes.push(.../\/assets\/(dark|light)-[\w-]+\.json$/.exec(new URL(request.url()).pathname)?.slice(1) ?? []));
+    await page.goto(server!.url.href);
+    await findOpenFilesButton(page).waitFor();
+    await page.waitForLoadState('networkidle');
+
+    expect(themes).toEqual(['dark']);
 }, testTimeoutMs);

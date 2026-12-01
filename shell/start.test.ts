@@ -25,10 +25,18 @@ async function openWithStalledFiles(stalledFiles: string, awaitedPath: string) {
     page.setDefaultTimeout(testTimeoutMs / 3);
     await page.route(stalledFiles, () => {});
     const awaited = page.waitForRequest(request => new URL(request.url()).pathname === awaitedPath);
-    await page.goto(server!.url.href);
+    // doesn't wait for the page's load because a stalled file of the start keeps the page from it
+    await page.goto(server!.url.href, { waitUntil: 'commit' });
     await awaited;
 }
 
 test("page fetches an engine's manifest while the extension's code still loads", async () => {
     await openWithStalledFiles('**/assets/extension-*.js', '/engines/native/manifest.json');
+}, testTimeoutMs);
+
+test("page fetches the extension's code while the workbench's code still loads", async () => {
+    const html = await (await fetch(server!.url)).text();
+    const [, extensionPath] = /<link rel="modulepreload"[^>]* href="\.(\/assets\/extension-[\w-]+\.js)">/.exec(html) ?? [];
+
+    await openWithStalledFiles('**/assets/vendor-*.js', extensionPath);
 }, testTimeoutMs);

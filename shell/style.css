@@ -11,6 +11,72 @@ body,
     overflow: clip;
 }
 
+/* gives the page the workbench's background color, because the browser shows it white until the workbench renders */
+body {
+    background: #181818;
+}
+
+/* shows the About page before the workbench's scripts run, at the About tab's place and in its colors with the default
+   settings, so the page doesn't jump when the About tab takes over */
+.first-paint {
+    --vscode-editor-background: #1e1e1e;
+    --vscode-foreground: #cccccc;
+    --vscode-descriptionForeground: #9d9d9d;
+    --vscode-textLink-foreground: #4daafc;
+    --vscode-editorWidget-border: rgba(204, 204, 204, 0.2);
+    --vscode-widget-border: #313131;
+    --vscode-keybindingLabel-foreground: #cccccc;
+    --vscode-keybindingLabel-background: rgba(128, 128, 128, 0.17);
+    --vscode-keybindingLabel-border: rgba(51, 51, 51, 0.6);
+    --vscode-keybindingLabel-bottomBorder: rgba(68, 68, 68, 0.6);
+    --vscode-textPreformat-foreground: #cccccc;
+    --vscode-textPreformat-background: #3c3c3c;
+    position: fixed;
+    /* leaves room for the title bar and the tab bar above, the status bar below and the editor's margin and border on
+       each side (measured), plus the side bar, which starts at a quarter of the window's width between 170 and 300
+       pixels (SIDEBAR_SIZE in the workbench's layout.js, minimumWidth in sidebarPart.js) */
+    inset: 68px 5px 33px calc(clamp(170px, 25vw, 300px) + 5px);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    overflow: auto;
+    /* hides the scrollbar because the About tab's scrollbar lies over the text and takes no room */
+    scrollbar-width: none;
+    padding: 0 8px;
+    background: var(--vscode-editor-background);
+    /* uses the workbench's fonts for Mac, Windows and Linux, which the workbench sets inside its own parts, with the
+       Mac and Windows fonts first because system-ui is a Japanese or Chinese font on a Japanese or Chinese Windows */
+    --monaco-monospace-font: 'SF Mono', Monaco, Menlo, Consolas, 'Ubuntu Mono', 'Liberation Mono', 'DejaVu Sans Mono', 'Courier New', monospace;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, Ubuntu, 'Droid Sans', sans-serif;
+}
+
+/* gives the icons the size of their glyphs, which the workbench adds, so the links don't move when the glyphs come */
+.first-paint .codicon {
+    width: 16px;
+    height: 16px;
+}
+
+@media (prefers-color-scheme: light) {
+    body {
+        background: #dddddd;
+    }
+
+    .first-paint {
+        --vscode-editor-background: #ffffff;
+        --vscode-foreground: #616161;
+        --vscode-descriptionForeground: #717171;
+        --vscode-textLink-foreground: #006ab1;
+        --vscode-editorWidget-border: rgba(97, 97, 97, 0.2);
+        --vscode-widget-border: initial;
+        --vscode-keybindingLabel-foreground: #555555;
+        --vscode-keybindingLabel-background: rgba(221, 221, 221, 0.4);
+        --vscode-keybindingLabel-border: rgba(204, 204, 204, 0.4);
+        --vscode-keybindingLabel-bottomBorder: rgba(187, 187, 187, 0.4);
+        --vscode-textPreformat-foreground: #a31515;
+        --vscode-textPreformat-background: rgba(0, 0, 0, 0.1);
+    }
+}
+
 /* draws the logo in the title bar's text color because a mask only keeps the logo's shape */
 #workbench .window-appicon {
     background: var(--vscode-titleBar-activeForeground);

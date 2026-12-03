@@ -1,5 +1,5 @@
 import { failed, ok, type Reply } from '#contract/reply';
-import { type ClassSymbols, type ClassUses, readClass, readSymbols, readUses } from './classfile';
+import { type ClassSymbols, type ClassUses, readDeclarations, readSymbols, readUses } from './classfile';
 import { type MemberSymbols, readMembers } from './members';
 import { openZip, type Zip, ZipError } from './zip';
 
@@ -129,7 +129,7 @@ export async function readFile(name: string, bytes: Uint8Array, signal: AbortSig
         signal.throwIfAborted();
 
         try {
-            const node = readClass((await zip.read(entry))!);
+            const node = readDeclarations((await zip.read(entry))!);
             const symbols = readSymbols(node);
             const known = classes.get(symbols.name);
             if (symbols.isModule) {

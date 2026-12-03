@@ -69,16 +69,6 @@ internal sealed class SymbolRows(
     MetadataFile file,
     DecompilerSettings settings)
 {
-    // writes a member with its type parameters and parameter types, like `Map<TResult>(Func<T, TResult>)`, because
-    // overloads then differ
-    private static readonly CSharpAmbience _memberAmbience = new()
-    {
-        ConversionFlags = ConversionFlags.ShowTypeParameterList | ConversionFlags.ShowParameterList,
-    };
-
-    // writes a type with only its type parameters, because the parameter list of a delegate isn't part of its name
-    private static readonly CSharpAmbience _typeAmbience = new() { ConversionFlags = ConversionFlags.ShowTypeParameterList };
-
     private readonly List<int> _values = [];
     private readonly List<string> _names = [];
     private readonly List<string> _details = [];
@@ -182,7 +172,7 @@ internal sealed class SymbolRows(
                 SymbolClassifier.GetFlags(type) | (int)document,
                 parent,
                 key,
-                _typeAmbience.ConvertSymbol(type),
+                TreeNames.Write(type),
                 detail: "",
                 hiddenViews);
         });
@@ -239,7 +229,7 @@ internal sealed class SymbolRows(
                 SymbolClassifier.GetFlags(member),
                 parent,
                 key,
-                _memberAmbience.ConvertSymbol(member),
+                TreeNames.Write(member),
                 WriteDetail(member),
                 hiddenViews);
         });

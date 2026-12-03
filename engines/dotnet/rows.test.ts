@@ -240,3 +240,78 @@ test('dotnet engine gives each row of a file its own key', async () => {
         expect(new Set(keys).size).toBe(keys.length);
     }
 });
+
+// types and members with the shapes of a name in the tree, like an explicit implementation, an indexer, an operator and
+// names that C# only writes escaped
+const namedMembers = `
+#nullable enable
+using System;
+using System.Collections.Generic;
+public interface IBox<T> { T Open(); int Size { get; } }
+public class Names<TItem> : IBox<TItem>, IDisposable
+{
+    public const int Limit = 3;
+    public int count;
+    public event Action? Changed;
+    public Names() { }
+    public Names(TItem item, int count) { }
+    static Names() { }
+    ~Names() { }
+    public int Size => 0;
+    int IBox<TItem>.Size => 0;
+    TItem IBox<TItem>.Open() => default!;
+    void IDisposable.Dispose() { }
+    public TItem this[int index, string key] => default!;
+    public void Plain() { }
+    public void Keywords(object a, string b, int c, long d, bool e, char f, double g, decimal h, byte i, nint j, nuint k) { }
+    public void Passing(ref int a, out string b, in long c, params object[] rest) { b = ""; }
+    public void Arrays(int[] a, string[][] b, int[,] c, TItem[] d) { }
+    public void Nullables(string? a, int? b, List<string?>? c, TItem? d, string[]? e) { }
+    public void Generics(List<int> a, Dictionary<string, List<TItem>> b, Func<int, string, bool> c, KeyValuePair<TItem, int>[] d) { }
+    public void Nested(Dictionary<string, int>.Enumerator a, Inner b, Inner.Deep<int> c, Environment.SpecialFolder d) { }
+    public void Tuples((int, string) a, (int index, string name) b, ValueTuple<int> c) { }
+    public void Special(dynamic a, IntPtr c, UIntPtr d, System.Collections.IEnumerable e) { }
+    public TResult Map<TResult, TOther>(Func<TItem, TResult> map, TOther other) where TResult : class => default!;
+    public static Names<TItem> operator +(Names<TItem> a, Names<TItem> b) => a;
+    public static implicit operator int(Names<TItem> a) => 0;
+    public static explicit operator Names<TItem>(int a) => null!;
+    public class Inner { public class Deep<TDeep> { public void Use(TDeep deep, TItem item) { } } }
+    public delegate TItem Maker(int seed);
+    public enum Mode { First, Second = 5 }
+    public struct Pair<TFirst, TSecond> { public TFirst First; public Pair(TFirst first, TSecond second) { First = first; } }
+}
+public static class Extensions
+{
+    public static int Twice(this int value) => value * 2;
+    public static void Each<T>(this IEnumerable<T> items, Action<T> act) { }
+}
+public record Point(int X, int Y);
+public class @class { public int ชื่อ; public void @int<@in>(@object first, @class second) { } }
+public class @object { }
+`;
+
+test("dotnet engine writes a member with its type parameters and its parameter types in C#'s short form", async () => {
+    const engine = connect();
+    const file = await compileAssembly('TreeNames', namedMembers);
+    const rows = readRows(await engine.list(await engine.open(file.name, file)));
+    const names = rows.map(row => row.name);
+
+    expect(names.slice(names.indexOf('IBox<T>'))).toEqual([
+        'IBox<T>', 'Open()', 'Size', 'get_Size', 'Names<TItem>', 'Limit', 'count', 'Changed', 'Names()', 'Names(TItem, int)', 'Names()',
+        '~Names()', 'IBox<TItem>.Open()', 'IDisposable.Dispose()', 'Plain()',
+        'Keywords(object, string, int, long, bool, char, double, decimal, byte, nint, nuint)', 'Passing(int, string, long, object[])',
+        'Arrays(int[], string[][], int[,], TItem[])', 'Nullables(string?, Nullable<int>, List<string?>?, TItem?, string[]?)',
+        'Generics(List<int>, Dictionary<string,List<TItem>>, Func<int,string,bool>, KeyValuePair<TItem,int>[])',
+        'Nested(Enumerator<string,int>, Inner, Deep<int>, SpecialFolder)',
+        'Tuples(ValueTuple<int,string>, ValueTuple<int,string>, ValueTuple<int>)', 'Special(dynamic, nint, nuint, IEnumerable)',
+        'Map<TResult,TOther>(Func<TItem,TResult>, TOther)', 'operator +(Names<TItem>, Names<TItem>)', 'implicit operator int(Names<TItem>)',
+        'explicit operator Names<TItem>(int)', 'Size', 'get_Size', 'IBox<TItem>.Size', 'IBox<TItem>.get_Size', 'this[int, string]', 'get_Item',
+        'Changed', 'add_Changed', 'remove_Changed', 'Inner', 'Inner()', 'Deep<TDeep>', 'Use(TDeep, TItem)', 'Deep()', 'Maker',
+        'Maker(object, nint)', 'Invoke(int)', 'BeginInvoke(int, AsyncCallback, object)', 'EndInvoke(IAsyncResult)', 'Mode', 'value__', 'First',
+        'Second', 'Pair<TFirst,TSecond>', 'First', 'Pair(TFirst, TSecond)', 'Extensions', 'Twice(this int)',
+        'Each<T>(this IEnumerable<T>, Action<T>)', 'Point', '<X>k__BackingField', '<Y>k__BackingField', 'Point(int, int)', 'ToString()',
+        'PrintMembers(StringBuilder)', 'operator !=(Point?, Point?)', 'operator ==(Point?, Point?)', 'GetHashCode()', 'Equals(object?)',
+        'Equals(Point?)', '<Clone>$()', 'Point(Point)', 'Deconstruct(int, int)', 'EqualityContract', 'get_EqualityContract', 'X', 'get_X', 'set_X',
+        'Y', 'get_Y', 'set_Y', '@class', 'ช\\u0e37\\u0e48อ', '@int<@in>(@object, @class)', '@class()', '@object', '@object()',
+    ]);
+});

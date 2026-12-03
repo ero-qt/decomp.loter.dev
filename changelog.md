@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
 ### Changed
 
 - The first native file of a later visit opens faster, because the browser keeps the native engine's module and data files for a year and doesn't check each of them with the server again. The browser also keeps them through a release that doesn't change the module.
@@ -205,7 +207,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.3...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.5.0...HEAD
+[1.5.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.3...1.5.0
 [1.4.3]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.2...1.4.3
 [1.4.2]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.1...1.4.2
 [1.4.1]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.0...1.4.1

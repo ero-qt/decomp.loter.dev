@@ -32,7 +32,8 @@ test("dropped elf file lists its namespace and classes, and a click on a class o
 
     expect(areaLine).toBe(true);
     const signature = (await readLines(page)).find(line => line.includes('geometry::Rect::area('))!;
-    expect(await readUntil(() => readWordColor(page, signature, 'geometry::Rect::area'), '#dcd2a5')).toBe('#dcd2a5');
+    // reads the name's last part because the editor splits the name at `::` once the C grammar colored the line too
+    expect(await readUntil(() => readWordColor(page, signature, 'area'), '#dcd2a5')).toBe('#dcd2a5');
     expect(await readUntil(() => readWordColor(page, 'return ', 'return'), '#d48aad')).toBe('#d48aad');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);

@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A .NET file's symbols list about a sixth faster, because the engine writes most names of the Symbols view's rows itself. Before, the decompiler built a syntax tree for each name. Newtonsoft.Json, for example, lists in 2.4 seconds instead of 2.9.
 - A Java archive opens about a quarter faster, because the engine doesn't decode each method's instructions to list the archive's classes. It only decodes them for the few methods whose listing needs them, like a record's accessors.
 - The first method bodies of an IL2CPP game without an `Assembly-CSharp.dll` come sooner, because the engine fetches the native engine and opens the game's binary as soon as the binary is paired. Before, it only did that for a game with scripts of its own.
+- A click on a symbol opens its tab right away when the engine needs longer than 150 ms for the document. The text and the cursor follow once the engine wrote the document. Before, nothing changed in the editor until then, which took up to a few seconds for a long function.
 
 ## [1.4.3] - 2026-11-30
 

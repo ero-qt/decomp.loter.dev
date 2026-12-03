@@ -172,7 +172,7 @@ test("click on a refused document's row reads the document again, after 1 read f
     expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
 }, testTimeoutMs);
 
-test("open document stays in the tab after a later click on the document's row and an earlier click's slower read", async () => {
+test("tab shows the document of the last click after an earlier click's slower read ends", async () => {
     const { page } = await openWorkbench();
     await startTestEngine(page, { 'early.test': '', 'late.test': '' });
     const lines = ['early.test read 1', 'class Listed', ''];
@@ -185,7 +185,52 @@ test("open document stays in the tab after a later click on the document's row a
     // waits for the late document's read because the late document would replace the early document then
     await waitForEngineReplies(page, 'read', 2);
 
-    expect(await readLines(page)).toEqual(lines);
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    expect(await readTabs(page)).toEqual([aboutTab, { label: 'Listed.code', isPreview: true }]);
+}, testTimeoutMs);
+
+test("click on a row opens the document's tab before the engine wrote the document, then shows the text, the cursor and the colors", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+
+    await findRow(page, 'Listed').click();
+    await waitForTabs(page, 'About', 'Listed.code');
+    const earlyLines = await readLines(page);
+    const lines = await readUntil(() => readLines(page), ['late.test read 1', 'class Listed', '']);
+
+    expect(earlyLines).toEqual(['']);
+    expect(lines).toEqual(['late.test read 1', 'class Listed', '']);
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 7')).toBe('Ln 2, Col 7');
+    expect(await readUntil(() => readWordColor(page, 'class Listed', 'Listed'), '#56c9a2')).toBe('#56c9a2');
+    expect(await readTabs(page)).toEqual([aboutTab, { label: 'Listed.code', isPreview: true }]);
+}, testTimeoutMs);
+
+test("tab that closes before the engine wrote its document stays closed", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+
+    await findRow(page, 'Listed').click();
+    await waitForTabs(page, 'About', 'Listed.code');
+    await closeTab(page, 'Listed.code');
+    await waitForEngineReplies(page, 'read');
+    // waits for a tab that the read's end would open
+    await Bun.sleep(500);
+
+    expect(await readTabs(page)).toEqual([aboutTab]);
+}, testTimeoutMs);
+
+test("double-click on a row opens the document's kept tab before the engine wrote the document", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+
+    await findRow(page, 'Listed').dblclick();
+    await waitForTabs(page, 'About', 'Listed.code');
+    const earlyLines = await readLines(page);
+    const lines = ['late.test read 1', 'class Listed', ''];
+
+    expect(earlyLines).toEqual(['']);
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    expect(await readTabs(page)).toEqual([aboutTab, { label: 'Listed.code', isPreview: false }]);
 }, testTimeoutMs);
 
 test("Symbols view's progress strip runs during a clicked row's read and stops after the document's tab opens", async () => {

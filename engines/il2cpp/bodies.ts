@@ -30,7 +30,10 @@ export interface BodyReader {
      * when no body did.
      */
     readAddress(fileId: number, game: NativeGame, rva: number, signal: AbortSignal): Promise<Reply<Document>>;
-    /** Decompiles the code at each address in the background, one address at a time while no read waits. */
+    /**
+     * Opens the binary when no read did, and decompiles the code at each address in the background, one address at a
+     * time while no read waits.
+     */
     readInBackground(fileId: number, game: NativeGame, rvas: number[]): void;
     /** Stops the file's background work and drops its bodies. */
     close(fileId: number): void;
@@ -106,8 +109,8 @@ function yieldTurn(): Promise<void> {
 }
 
 /**
- * Returns the reader of methods' C, which opens the game's binary in a set of native handlers with the first
- * decompile of a file and keeps each body that it read. A file whose binary the native engine refuses gets no bodies.
+ * Returns the reader of methods' C, which opens the game's binary in a set of native handlers with a file's
+ * background or its first read and keeps each body that it read. A file whose binary the native engine refuses gets no bodies.
  * The decompiles run one at a time, a read's addresses first, and give the worker's message loop a turn in between,
  * so a read that comes in goes ahead of the background. The addresses of a read that stops before its bodies go
  * behind the next read's addresses.
@@ -137,6 +140,12 @@ export function createBodyReader(createNativeHandlers: CreateNativeHandlers, max
         return undefined;
     }
 
+    function openOnce(fileId: number, file: FileBodies): Promise<string | undefined> {
+        file.open ??= openBinary(fileId, file).finally(() => (file.isOpen = true));
+
+        return file.open;
+    }
+
     // loads the structs and globals that the C of the code at an address needs, the structs of its own signature and of
     // the methods and globals that it refers to
     async function loadTypes(fileId: number, file: FileBodies, rva: number) {
@@ -150,8 +159,7 @@ export function createBodyReader(createNativeHandlers: CreateNativeHandlers, max
     // decompiles the code at an address, or writes why the native engine doesn't as the body's comment, indented like
     // the C's own lines, because an empty body reads like an empty method
     async function decompile(fileId: number, file: FileBodies, rva: number): Promise<EmbeddedLines> {
-        file.open ??= openBinary(fileId, file).finally(() => (file.isOpen = true));
-        const refusal = await file.open;
+        const refusal = await openOnce(fileId, file);
         file.controller.signal.throwIfAborted();
         if (refusal === undefined) {
             await loadTypes(fileId, file, rva);
@@ -309,6 +317,9 @@ export function createBodyReader(createNativeHandlers: CreateNativeHandlers, max
             const file = useFile(fileId, game);
             file.background = rvas;
             file.next = 0;
+            // opens the binary without a decompile, because a background without an address doesn't start one and the
+            // first read would then wait for the native engine's module too
+            openOnce(fileId, file).catch(() => undefined);
             void run();
         },
         close(fileId) {

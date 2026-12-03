@@ -1,5 +1,5 @@
 import type { Kind } from '#contract/symbols';
-import { type Node, read } from '@katana-project/asm';
+import { FLAG_SKIP_ATTR_PARSE, type Node, read } from '@katana-project/asm';
 import type {
     Annotation,
     AnnotationDefaultAttribute,
@@ -25,6 +25,7 @@ import type {
 import type { ClassEntry, DynamicEntry, Entry, RefEntry, StringEntry, UTF8Entry } from '@katana-project/asm/pool';
 import { ConstantType, ElementTag } from '@katana-project/asm/spec';
 import { tryParseType, type Type } from '@katana-project/asm/type';
+import { parseDeclarations } from './deferred-code';
 import { access, readClassFlags, writeModifiers } from './flags';
 import { findEndlessSwitch } from './switches';
 import { writeType, writeTypeParameters } from './types';
@@ -94,12 +95,27 @@ function decodeModifiedUtf8(bytes: Uint8Array): string {
  * Refuses a switch with a negative count first, because the reader loops on it until memory runs out.
  */
 export function readClass(bytes: Uint8Array): Node {
+    return readChecked(bytes, 0);
+}
+
+/**
+ * Reads a class file like `readClass`, but only parses the attributes that the engine reads, and a method's
+ * instructions only once something reads them. The node isn't for the reader's own functions, like its disassembler.
+ */
+export function readDeclarations(bytes: Uint8Array): Node {
+    const node = readChecked(bytes, FLAG_SKIP_ATTR_PARSE);
+    parseDeclarations(node);
+
+    return node;
+}
+
+function readChecked(bytes: Uint8Array, flags: number): Node {
     const endlessSwitch = findEndlessSwitch(bytes);
     if (endlessSwitch !== undefined) {
         throw new Error(`A method has ${endlessSwitch}.`);
     }
 
-    const node = read(bytes);
+    const node = read(bytes, flags);
 
     for (const entry of node.pool) {
         if (entry?.type === ConstantType.UTF8) {

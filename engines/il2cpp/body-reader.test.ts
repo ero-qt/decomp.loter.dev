@@ -134,3 +134,14 @@ test("a read before the binary opened replies at once with the bodies left out, 
     expect(isPartial).toBe(true);
     expect(events).toEqual(['read', 'opened']);
 });
+
+test("the body reader opens the binary with the background's start, also when the background doesn't have an address", async () => {
+    let opens = 0;
+    const native = { ...createFakeNative([]), open: () => (opens++, ok(undefined)) };
+    const reader = createBodyReader(() => native);
+
+    reader.readInBackground(1, game, []);
+    await Bun.sleep(50);
+
+    expect(opens).toBe(1);
+});

@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - The Open Files and Open Folder buttons show up sooner after the About tab, about half a second sooner on a 4G connection. The site fetches the Symbols view's code with the page and its engines' manifests while VS Code's workbench starts, instead of one after the other once the workbench is up. It also doesn't fetch the 2 color themes for the symbol icons, because their colors come with the code.
 - A .NET file's symbols list about a sixth faster, because the engine writes most names of the Symbols view's rows itself. Before, the decompiler built a syntax tree for each name. Newtonsoft.Json, for example, lists in 2.4 seconds instead of 2.9.
 - A Java archive opens about a quarter faster, because the engine doesn't decode each method's instructions to list the archive's classes. It only decodes them for the few methods whose listing needs them, like a record's accessors.
+- The first method bodies of an IL2CPP game without an `Assembly-CSharp.dll` come sooner, because the engine fetches the native engine and opens the game's binary as soon as the binary is paired. Before, it only did that for a game with scripts of its own.
 
 ## [1.4.3] - 2026-11-30
 

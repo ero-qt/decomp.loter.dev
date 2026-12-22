@@ -4,8 +4,9 @@ import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
+import { zipFile } from '../shared/zip-testing';
 import { fixture } from './fixture';
-import { classFile, useJavaEngine, zipFile } from './testing';
+import { classFile, useJavaEngine } from './testing';
 
 const connect = useJavaEngine();
 

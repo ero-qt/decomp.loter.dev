@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
+import { zipFile } from '../shared/zip-testing';
 import { createJavaHandlers } from './handlers';
-import { classFile, zipFile } from './testing';
+import { classFile } from './testing';
 
 const jar = new File([zipFile([{ name: 'a/B.class', bytes: classFile({ name: 'a/B' }) }])], 'app.jar');
 

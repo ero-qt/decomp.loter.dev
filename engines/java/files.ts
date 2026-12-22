@@ -1,7 +1,7 @@
 import { failed, ok, type Reply } from '#contract/reply';
+import { openZip, type Zip, ZipError } from '../shared/zip';
 import { type ClassSymbols, type ClassUses, readDeclarations, readSymbols, readUses } from './classfile';
 import { type MemberSymbols, readMembers } from './members';
-import { openZip, type Zip, ZipError } from './zip';
 
 /** A class of an open file with the entry that has its bytes. */
 export interface JavaClass {

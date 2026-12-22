@@ -1,9 +1,9 @@
 import type { CodeAttribute } from '@katana-project/asm/attr';
 import { expect, mock, test } from 'bun:test';
+import { openZip } from '../shared/zip';
 import { findAttribute, readClass, readDeclarations, readStrings, readSymbols, readUses } from './classfile';
 import { fixture } from './fixture';
 import { readMembers } from './members';
-import { openZip } from './zip';
 
 // reads the bytes of each class in the fixture's 2 JARs
 async function readFixtureClasses(): Promise<Uint8Array[]> {

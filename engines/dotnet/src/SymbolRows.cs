@@ -6,6 +6,7 @@ using ICSharpCode.Decompiler.TypeSystem;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Threading.Tasks;
 
@@ -67,6 +68,7 @@ internal sealed record Rows(
 /// </summary>
 internal sealed class SymbolRows(
     MetadataFile file,
+    HashSet<TypeDefinitionHandle> unreadableTypes,
     DecompilerSettings settings)
 {
     private readonly List<int> _values = [];
@@ -92,9 +94,14 @@ internal sealed class SymbolRows(
     /// <summary>
     ///     Lists the rows of a module, with a check of the cancellation before each top-level type.
     /// </summary>
-    public static async ValueTask<Rows> ListAsync(MetadataFile file, IModule module, DecompilerSettings settings, Cancellation? cancellation)
+    public static async ValueTask<Rows> ListAsync(
+        MetadataFile file,
+        IModule module,
+        HashSet<TypeDefinitionHandle> unreadableTypes,
+        DecompilerSettings settings,
+        Cancellation? cancellation)
     {
-        SymbolRows rows = new(file, settings);
+        SymbolRows rows = new(file, unreadableTypes, settings);
 
         foreach (Section section in FileSections.List(file))
         {
@@ -121,6 +128,11 @@ internal sealed class SymbolRows(
         }
 
         return new([.. rows._values], rows._names, rows._details, rows._skippedCount);
+    }
+
+    private static int CountWithNestedTypes(ITypeDefinition type)
+    {
+        return 1 + type.NestedTypes.Sum(CountWithNestedTypes);
     }
 
     // writes the value of an enum member and of a constant because the tree shows it beside the name
@@ -153,6 +165,13 @@ internal sealed class SymbolRows(
     // the view il declares them
     private void AddType(ITypeDefinition type, int parent, SymbolModifiers document, int parentHiddenViews)
     {
+        if (unreadableTypes.Contains((TypeDefinitionHandle)type.MetadataToken))
+        {
+            _skippedCount += CountWithNestedTypes(type);
+
+            return;
+        }
+
         int key = MetadataTokens.GetToken(type.MetadataToken);
         int hiddenViews = 0;
         int? typeRow = AddReadable(() =>

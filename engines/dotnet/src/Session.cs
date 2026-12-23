@@ -30,6 +30,9 @@ internal sealed partial class Session
 
     private readonly Dictionary<int, PEFile> _files = [];
 
+    // file id -> the types whose name or namespace the engine can't read
+    private readonly Dictionary<int, HashSet<TypeDefinitionHandle>> _unreadableTypes = [];
+
     // file id -> the type system of the file with the other open files that it references, built on the first call that
     // needs it
     private readonly Dictionary<int, DecompilerTypeSystem> _typeSystems = [];
@@ -60,6 +63,7 @@ internal sealed partial class Session
         }
 
         PEFile file = ReadFile(name, bytes);
+        _unreadableTypes.Add(fileId, UnreadableTypes.FindAndEmptyNames(file.Metadata));
         _files.Add(fileId, file);
 
         // drops the type systems of the files that reference the new one because they then read its types from it
@@ -75,6 +79,7 @@ internal sealed partial class Session
         DropUsersState(file);
         _cuts.Remove(fileId);
         _files.Remove(fileId);
+        _unreadableTypes.Remove(fileId);
         file.Dispose();
     }
 
@@ -97,6 +102,7 @@ internal sealed partial class Session
         }
 
         _files.Clear();
+        _unreadableTypes.Clear();
         _typeSystems.Clear();
         _rows.Clear();
         _missingFiles.Clear();
@@ -143,8 +149,18 @@ internal sealed partial class Session
         // wraps the decompiler's exception because it throws many types for metadata and IL that it can't read
         try
         {
-            CSharpDecompiler decompiler = new(GetTypeSystem(fileId, file), _settings);
-            SyntaxTree syntaxTree = decompiler.DecompileTypes([(TypeDefinitionHandle)MetadataTokens.EntityHandle(key)]);
+            DecompilerTypeSystem typeSystem = GetTypeSystem(fileId, file);
+            TypeDefinitionHandle handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(key);
+            SyntaxTree syntaxTree = new CSharpDecompiler(typeSystem, _settings).DecompileTypes([handle]);
+
+            // decompiles the type again without inline arrays because the decompiler leaves out the expression after an
+            // `in` or `ref` when the open files don't have the inline array's type
+            if (syntaxTree.Descendants.OfType<DirectionExpression>().Any(direction => direction.Expression is null))
+            {
+                DecompilerSettings settings = _settings.Clone();
+                settings.InlineArrays = false;
+                syntaxTree = new CSharpDecompiler(typeSystem, settings).DecompileTypes([handle]);
+            }
 
             return CSharpOutput.Write(syntaxTree, _settings, new Targets(file, FindFileId, HasRow, FindHiddenViews));
         }
@@ -279,7 +295,8 @@ internal sealed partial class Session
 
         try
         {
-            fileRows = await SymbolRows.ListAsync(file, GetTypeSystem(fileId, file).MainModule, _settings, listingCancellation);
+            MetadataModule module = GetTypeSystem(fileId, file).MainModule;
+            fileRows = await SymbolRows.ListAsync(file, module, _unreadableTypes[fileId], _settings, listingCancellation);
         }
         catch (Exception exception) when (exception is not CanceledCallException)
         {

@@ -24,11 +24,3 @@ export function scoreMatches<Item extends { text: string }>(items: Item[], query
 export function sortMatches<Item>(matches: ScoredMatch<Item>[]): ScoredMatch<Item>[] {
     return matches.sort((first, second) => second.score - first.score);
 }
-
-/**
- * Picks at most `count` items whose text matches the query like `scoreMatches`. The items with the best scores come
- * first, items with the same score in the items' order.
- */
-export function pickMatches<Item extends { text: string }>(items: Item[], query: string, count: number): Item[] {
-    return sortMatches(scoreMatches(items, query)).slice(0, count).map(({ item }) => item);
-}

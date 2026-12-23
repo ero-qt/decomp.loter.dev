@@ -35,11 +35,9 @@ async function startRuntime(dotnetUrl: string): Promise<AssemblyRuntime> {
     return { exports, readMemoryBytes: () => Module.HEAPU8.length };
 }
 
-/**
- * Loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same runtime after that.
- * Forgets a failed load, so the next call loads again, because the connection can come back.
- */
-export function loadAssemblyRuntime(dotnetUrl: string): Promise<AssemblyRuntime> {
+// loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same runtime after that.
+// Forgets a failed load, so the next call loads again, because the connection can come back.
+function loadAssemblyRuntime(dotnetUrl: string): Promise<AssemblyRuntime> {
     let runtime = runtimes.get(dotnetUrl);
     if (!runtime) {
         runtime = startRuntime(dotnetUrl).catch((error: unknown) => {

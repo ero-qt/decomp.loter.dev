@@ -83,13 +83,12 @@ export async function dropAndWait(page: Page, files: Record<string, string | Uin
 /**
  * Serves an engine for tests in a worker. The engine claims each file, lists the class `Listed`, which has its own
  * document, for a file and doesn't list any strings. The engine crashes on `open` of a file whose name starts with
- * `crash`, doesn't reply to `open` of a file whose name starts with `slow`, replies to `open` of a file whose name
- * starts with `delayed` after 1 second, refuses the first `list` of a file whose name starts with `flaky` and every
- * `list` of a file whose name starts with `unlisted`. The first
- * line of `Listed`'s document has the file's name and the number of the engine's `read` calls. The engine refuses the
- * first `read` of a file whose name starts with `refusing`, replies to `read` of a file whose name starts with `late`
- * after 1 second and doesn't reply to a `read` after the engine's first `read` of a file whose name starts with
- * `stuck`.
+ * `crash`, doesn't reply to `open` of a file whose name starts with `slow`, replies to `open` and `close` of a file
+ * whose name starts with `delayed` after 1 second, refuses the first `list` of a file whose name starts with `flaky`
+ * and every `list` of a closed file or of a file whose name starts with `unlisted`. The first line of `Listed`'s
+ * document has the file's name and the number of the engine's `read` calls. The engine refuses the first `read` of a
+ * file whose name starts with `refusing`, replies to `read` of a file whose name starts with `late` after 1 second and
+ * doesn't reply to a `read` after the engine's first `read` of a file whose name starts with `stuck`.
  */
 export function serveTestEngine() {
     // file's id -> the file's name
@@ -124,17 +123,17 @@ export function serveTestEngine() {
         const name = method === 'open' ? String(args[1]) : names.get(args[0]) ?? '';
         // the class `Listed` with the modifier `document`
         const listing = { values: new Int32Array([1, 32, -1, 1, 0]), names: ['Listed'], details: [''], note: '', missingFiles: [] };
-        names.set(args[0], name);
+        names.set(args[0], method === 'close' ? '' : name);
         if (method === 'open' && name.startsWith('crash')) {
             postMessage({ fatal: 'the test engine crashed' });
-        } else if (method === 'list' && name.startsWith('unlisted')) {
+        } else if (method === 'list' && (name === '' || name.startsWith('unlisted'))) {
             postMessage({ reply: { error: `The test engine can't list ${name}.` } });
         } else if (method === 'list' && name.startsWith('flaky') && !hasRefused) {
             hasRefused = true;
             postMessage({ reply: { error: `The test engine can't list ${name}.` } });
         } else if (method === 'read') {
             read(args[0], name);
-        } else if (method === 'open' && name.startsWith('delayed')) {
+        } else if ((method === 'open' || method === 'close') && name.startsWith('delayed')) {
             setTimeout(() => postMessage({ reply: { value: undefined } }), 1000);
         } else if (method !== 'open' || !name.startsWith('slow')) {
             // method -> the method's value

@@ -16,6 +16,7 @@ import {
     readSelectedRows,
     serveTestEngine,
     startWithEngines,
+    testEngine,
     writeFiles,
 } from './tree-testing';
 
@@ -284,6 +285,57 @@ test('file opened again from the same path replaces the open file', async () => 
 
     expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Shapes']);
     await closeLastFile(page, 'drawing.fake');
+}, testTimeoutMs);
+
+// collects each different list of rows that the Symbols view shows in a frame of the page, because a wait would miss a
+// row that is gone for a short time
+async function watchRowTexts(page: Page): Promise<() => Promise<string[]>> {
+    const shown = await page.evaluateHandle(() => {
+        const texts = new Set<string>();
+        function readFrame() {
+            const rows = [...document.querySelectorAll<HTMLElement>('[role=tree][aria-label=Symbols] [role=treeitem]')];
+            const sorted = rows.sort((first, second) => Number(first.dataset.index) - Number(second.dataset.index));
+            texts.add(sorted.map(row => row.querySelector('.label-name')?.textContent).join(', '));
+            requestAnimationFrame(readFrame);
+        }
+        readFrame();
+
+        return texts;
+    });
+
+    return () => shown.evaluate(texts => [...texts]);
+}
+
+test("file's row stays expanded while the file opens again from the same path", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { test: testEngine });
+    await chooseFiles(page, 'Open Files', { 'delayed.test': '' });
+    await expandRows(page, 'delayed.test');
+    const readShownTexts = await watchRowTexts(page);
+
+    await chooseFiles(page, 'Open Files', { 'delayed.test': '' });
+    await waitForEngineReplies(page, 'open', 2);
+    await expandRows(page, 'delayed.test');
+    // waits for the new file's listing because the old file's rows show until then
+    await waitForEngineReplies(page, 'list', 2);
+
+    expect(await readShownTexts()).toEqual(['delayed.test, Listed']);
+}, testTimeoutMs);
+
+test("file's row stays expanded while the file opens again after another file of the same pick", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { test: testEngine });
+    const files = { 'another.test': '', 'delayed.test': '' };
+    await chooseFiles(page, 'Open Files', files);
+    await findRow(page, 'delayed.test').waitFor();
+    await expandRows(page, 'delayed.test');
+    const readShownTexts = await watchRowTexts(page);
+
+    await chooseFiles(page, 'Open Files', files);
+    await waitForEngineReplies(page, 'open', 4);
+    await expandRows(page, 'delayed.test');
+
+    expect(await readShownTexts()).toEqual(['another.test, delayed.test, Listed']);
 }, testTimeoutMs);
 
 test('file dropped twice back to back has 1 row and 1 open file in the engine', async () => {

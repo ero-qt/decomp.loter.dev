@@ -156,14 +156,19 @@ export class OpenFiles {
             }
 
             warmLanguages(file.siteEngine);
-            await this.close(this.filesByPath.get(picked.path));
             file.fileId = await file.siteEngine.engine.open(picked.file.name, picked.file);
         } catch (error) {
-            await this.close(this.filesByPath.get(picked.path));
             file.errorText = readErrorText(error, 'The engine crashed while it opened the file.');
         }
 
+        // closes the open file from the same path after the new file opened because the Symbols view would otherwise
+        // drop the file's row in the meantime and add it again as a collapsed row
+        const replaced = this.filesByPath.get(picked.path);
         this.filesByPath.set(picked.path, file);
+        if (replaced) {
+            await this.closeInEngine(replaced);
+        }
+
         this.change(file);
 
         return file;
@@ -310,6 +315,10 @@ export class OpenFiles {
         }
 
         this.filesByPath.delete(file.picked.path);
+        await this.closeInEngine(file);
+    }
+
+    private async closeInEngine(file: OpenFile) {
         // queues the close before the change because the engine would otherwise read a linked file's document again
         // with the closed file still open
         const closed = file.fileId !== undefined && file.siteEngine!.engine.close(file.fileId);

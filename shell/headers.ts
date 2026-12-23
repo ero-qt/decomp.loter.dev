@@ -6,7 +6,7 @@ export const siteHeaders = {
         "style-src 'self' 'unsafe-inline'",
         "font-src 'self'",
         "img-src 'self' data:",
-        "connect-src 'self'",
+        "connect-src 'self' https://api.nuget.org https://azuresearch-usnc.nuget.org https://azuresearch-ussc.nuget.org",
         "worker-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",

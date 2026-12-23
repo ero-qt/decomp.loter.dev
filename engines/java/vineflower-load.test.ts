@@ -1,7 +1,8 @@
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { expect, mock, test } from 'bun:test';
-import { classFile, useJavaEngine, zipFile } from './testing';
+import { zipFile } from '../shared/zip-testing';
+import { classFile, useJavaEngine } from './testing';
 
 const connect = useJavaEngine();
 let imports = 0;

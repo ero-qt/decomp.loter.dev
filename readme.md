@@ -6,7 +6,7 @@
 
 | Format | Files | Views |
 |---|---|---|
-| .NET assemblies | `.dll`, `.exe`, `.winmd` | C#, IL |
+| .NET assemblies | `.dll`, `.exe`, `.winmd`, `.nupkg` packages | C#, IL |
 | Java classes and archives | `.class`, `.jar`, `.war` | Java, Bytecode |
 | Native programs and libraries | `.exe`, `.dll`, `.sys`, `.efi`, `.so`, `.dylib`, `.elf`, files without an extension | C, Assembly |
 | Unity IL2CPP games | `global-metadata.dat` plus `GameAssembly.dll` or `libil2cpp.so` | C# |

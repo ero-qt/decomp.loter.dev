@@ -2,8 +2,9 @@ import { readRows, type Row } from '#contract/rows';
 import { accessibilityOf, modifiersOf } from '#contract/symbols';
 import { Opcode } from '@katana-project/asm/spec';
 import { expect, test } from 'bun:test';
+import { zipFile } from '../shared/zip-testing';
 import { fixture } from './fixture';
-import { classFile, useJavaEngine, zipFile } from './testing';
+import { classFile, useJavaEngine } from './testing';
 
 const connect = useJavaEngine();
 

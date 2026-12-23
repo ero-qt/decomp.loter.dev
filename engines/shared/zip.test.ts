@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { zipFile } from './testing';
 import { findClassEntry, maxEntryBytes, maxFileBytes, openZip } from './zip';
+import { zipFile } from './zip-testing';
 
 const megabyte = 1024 * 1024;
 const manifest = new TextEncoder().encode('Manifest-Version: 1.0\r\n');
@@ -87,6 +87,14 @@ test('read stops an entry that inflates to more than its size or than the limit'
 
     expect(await readError(() => jar.read('bomb'))).toBe(`bomb has more than ${maxEntryBytes / megabyte} MB.`);
     expect(await readError(() => jar.read('lying bomb'))).toBe('The zip file is damaged.');
+});
+
+test('read takes an entry up to the limit that the caller gives, like a large assembly in a package', async () => {
+    const zeros = new Uint8Array(maxEntryBytes + 1);
+    const bytes = zipFile([{ name: 'lib/large.dll', bytes: zeros }]);
+
+    expect((await openZip(bytes, 2 * maxEntryBytes).read('lib/large.dll'))?.length).toBe(zeros.length);
+    expect(await readError(() => openZip(bytes, maxEntryBytes).read('lib/large.dll'))).toBe('lib/large.dll has more than 16 MB.');
 });
 
 test('read stops the entries of a file that inflate to more than the limit of the file in all', async () => {

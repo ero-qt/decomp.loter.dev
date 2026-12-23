@@ -32,7 +32,10 @@ const storedMethod = 0;
 const deflatedMethod = 8;
 const encryptedFlag = 1 << 0;
 
-/** The most bytes that an entry inflates to, because a hostile entry of a few KB can inflate to gigabytes. */
+/**
+ * The most bytes that an entry inflates to when the caller doesn't give a limit, because a hostile entry of a few KB
+ * can inflate to gigabytes.
+ */
 export const maxEntryBytes = 16 * 1024 * 1024;
 
 /**
@@ -156,9 +159,9 @@ function isZip64(view: DataView, end: number, count: number, directoryOffset: nu
 
 /**
  * Reads the entries of a zip file in memory, like a JAR, from its central directory, also after other data like a
- * launch script. Inflates an entry on each read.
+ * launch script. Inflates an entry on each read, up to `entryLimit` bytes.
  */
-export function openZip(bytes: Uint8Array): Zip {
+export function openZip(bytes: Uint8Array, entryLimit = maxEntryBytes): Zip {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const end = findEnd(view);
     if (end < 0) {
@@ -202,8 +205,8 @@ export function openZip(bytes: Uint8Array): Zip {
         if (entry.flags & encryptedFlag) {
             throw new ZipError(`${name} is encrypted.`);
         }
-        if (entry.size > maxEntryBytes) {
-            throw new ZipError(`${name} has more than ${maxEntryBytes / 1024 / 1024} MB.`);
+        if (entry.size > entryLimit) {
+            throw new ZipError(`${name} has more than ${entryLimit / 1024 / 1024} MB.`);
         }
 
         countEntry(name, entry);

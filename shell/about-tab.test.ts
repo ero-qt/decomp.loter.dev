@@ -14,8 +14,8 @@ const pageLines = [
     'decomp.loter.dev',
     'Decompiler that runs entirely in your browser.',
     'How to use',
-    'Drop files or folders anywhere on the page, or use Open Files and Open Folder in the Symbols view. Click a symbol to open it, '
-        + 'and right-click its tab to open its other views to the side.',
+    'Drop files or folders anywhere on the page, or use Open Files, Open Folder and Open NuGet Package in the Symbols view. '
+        + 'Click a symbol to open it, and right-click its tab to open its other views to the side.',
     'Supported files',
     'Missing files',
     'A file can list the files it needs below its row in the Symbols view. Click one to load it. A PDB file adds names and types '
@@ -27,7 +27,7 @@ const pageLines = [
 // has a row for each engine that the site serves, in the order of the format texts, with its manifest's texts
 const formatRows = [
     ['Format', 'Files', 'Views'],
-    ['.NET assemblies', '.dll, .exe, .winmd', 'C#, IL'],
+    ['.NET assemblies', '.dll, .exe, .winmd and .nupkg packages', 'C#, IL'],
     ['Java classes and archives', '.class, .jar, .war', 'Java, Bytecode'],
     ['Native programs and libraries', '.exe, .dll, .sys, .efi, .so, .dylib, .elf and files without an extension', 'C, Assembly'],
     ['Unity IL2CPP games', '.dat files like global-metadata.dat plus GameAssembly.dll or libil2cpp.so', 'C#'],

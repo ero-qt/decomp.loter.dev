@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildStamped } from '../../shared/testing';
-import { zipFile } from '../testing';
+import { zipFile } from '../../shared/zip-testing';
 
 const sourceFolder = fileURLToPath(new URL('src/', import.meta.url));
 // the scripts that build the JARs: this file and the zip writer in the engine's test helpers
-const scripts = [fileURLToPath(import.meta.url), fileURLToPath(new URL('../testing.ts', import.meta.url))];
+const scripts = [fileURLToPath(import.meta.url), fileURLToPath(new URL('../../shared/zip-testing.ts', import.meta.url))];
 const names = ['shapes', 'drawing'];
 const release = '21';
 

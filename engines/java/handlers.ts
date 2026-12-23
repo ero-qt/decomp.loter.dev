@@ -4,6 +4,7 @@ import type { EngineHandlers } from '#contract/serve';
 import { loadOnce } from '../shared/loading';
 import { toHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { findClassEntry } from '../shared/zip';
 import { writeJava } from './decompile';
 import { describeTarget, resolveTarget } from './describe';
 import { type JavaFile, readFile } from './files';
@@ -11,7 +12,6 @@ import manifest from './manifest.json' with { type: 'json' };
 import { findUsers } from './references';
 import { type JavaRows, listRows } from './rows';
 import { listStrings } from './strings';
-import { findClassEntry } from './zip';
 
 /** An open file with its rows. */
 export type OpenFile = JavaFile & JavaRows;

@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openZip } from '../shared/zip';
 import { fixture, fixtureFolder } from './fixture';
 import { buildFixture } from './fixture/build';
-import { openZip } from './zip';
 
 // gives each test that runs javac a minute because javac takes several seconds on a busy machine
 const javacTimeoutMs = 60000;

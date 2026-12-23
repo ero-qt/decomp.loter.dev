@@ -1,7 +1,8 @@
 import { EngineError, failed } from '#contract/reply';
 import { expect, test } from 'bun:test';
+import { zipFile } from '../shared/zip-testing';
 import { createJavaHandlers } from './handlers';
-import { classFile, useJavaEngine, zipFile } from './testing';
+import { classFile, useJavaEngine } from './testing';
 
 const connect = useJavaEngine();
 const manifestEntry = { name: 'META-INF/MANIFEST.MF', bytes: new TextEncoder().encode('Manifest-Version: 1.0\n') };

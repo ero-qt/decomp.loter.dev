@@ -165,6 +165,25 @@ test("C# doesn't point at the symbols of an outside assembly whose name has the 
     expect(findTokens(user, 'Box').map(token => token.target)).toEqual([null, null]);
 });
 
+test("C# of a type that passes [first, second] as a span shows both elements while System.Runtime isn't open", async () => {
+    const engine = connect();
+    const text = `public static class Words {
+        public static int Count(System.ReadOnlySpan<string> words) { return words.Length; }
+        public static int CountBoth(string first, string second) { return Count([first, second]); }
+    }`;
+    const file = await compileAssembly('Spans', text);
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+
+    // checks that the file doesn't declare the inline array type itself, because the decompiler could read it then
+    expect(rows.filter(row => row.name.includes('InlineArray2'))).toEqual([]);
+
+    const words = await engine.read(fileId, findRow(rows, 'Words', file.name).key, 'csharp');
+    const method = words.text.slice(words.text.indexOf('int CountBoth(string first, string second)'));
+
+    expect(method).toMatch(/= first;[^]*= second;[^]*Count\(/);
+});
+
 test('dotnet engine refuses to read a document row in a view that hides it and reads it in the view il', async () => {
     const engine = connect();
     const file = await compileAssembly('Hidden', 'public static class Table { public static int[] Data = { 1, 2, 3, 4, 5, 6, 7, 8 }; }');

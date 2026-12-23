@@ -143,8 +143,18 @@ internal sealed partial class Session
         // wraps the decompiler's exception because it throws many types for metadata and IL that it can't read
         try
         {
-            CSharpDecompiler decompiler = new(GetTypeSystem(fileId, file), _settings);
-            SyntaxTree syntaxTree = decompiler.DecompileTypes([(TypeDefinitionHandle)MetadataTokens.EntityHandle(key)]);
+            DecompilerTypeSystem typeSystem = GetTypeSystem(fileId, file);
+            TypeDefinitionHandle handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(key);
+            SyntaxTree syntaxTree = new CSharpDecompiler(typeSystem, _settings).DecompileTypes([handle]);
+
+            // decompiles the type again without inline arrays because the decompiler leaves out the expression after an
+            // `in` or `ref` when the open files don't have the inline array's type
+            if (syntaxTree.Descendants.OfType<DirectionExpression>().Any(direction => direction.Expression is null))
+            {
+                DecompilerSettings settings = _settings.Clone();
+                settings.InlineArrays = false;
+                syntaxTree = new CSharpDecompiler(typeSystem, settings).DecompileTypes([handle]);
+            }
 
             return CSharpOutput.Write(syntaxTree, _settings, new Targets(file, FindFileId, HasRow, FindHiddenViews));
         }

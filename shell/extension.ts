@@ -8,6 +8,7 @@ import { listExtensions } from './engines';
 import { OpenFiles } from './files';
 import { findMissingFileExtensions, loadMissingFileCommand } from './missing-files';
 import { isPackage, readPackage } from './nuget-package';
+import { NuGetPicker } from './nuget-picker';
 import { formatUnopenedText, listenForDrops, type PickedFile, pickFiles } from './picking';
 import { addSymbolsWelcome, registerViews } from './registration';
 import { SymbolSearch } from './search';
@@ -94,6 +95,8 @@ vscode.window.onDidChangeActiveTextEditor(async editor => {
 
 vscode.commands.registerCommand('decomp.openFiles', async () => open(await pickFiles(listExtensions(engines))));
 vscode.commands.registerCommand('decomp.openFolder', async () => open(await pickFiles([], 'folder')));
+const nugetPicker = new NuGetPicker(open);
+vscode.commands.registerCommand('decomp.openNuGetPackage', () => nugetPicker.show());
 // takes the open file's path because a command link in a hover only takes JSON arguments
 vscode.commands.registerCommand(loadMissingFileCommand, async (name: string, path: string) => {
     const [picked] = await pickFiles(findMissingFileExtensions(name), 'file');

@@ -19,6 +19,7 @@ const manifest: IExtensionManifest = {
         commands: [
             { command: 'decomp.openFiles', title: 'Open Files...', category: 'File', icon: '$(go-to-file)' },
             { command: 'decomp.openFolder', title: 'Open Folder...', category: 'File', icon: '$(folder-opened)' },
+            { command: 'decomp.openNuGetPackage', title: 'Open NuGet Package...', category: 'File', icon: '$(package)' },
             { command: 'decomp.close', title: 'Close' },
             { command: 'decomp.findSymbol', title: 'Search Symbols and Strings...', category: 'Go', icon: '$(search)' },
         ],
@@ -29,7 +30,8 @@ const manifest: IExtensionManifest = {
             'view/title': [
                 { command: 'decomp.openFiles', when: `view == ${symbolsViewId}`, group: 'navigation@1' },
                 { command: 'decomp.openFolder', when: `view == ${symbolsViewId}`, group: 'navigation@2' },
-                { command: 'decomp.findSymbol', when: `view == ${symbolsViewId}`, group: 'navigation@3' },
+                { command: 'decomp.openNuGetPackage', when: `view == ${symbolsViewId}`, group: 'navigation@3' },
+                { command: 'decomp.findSymbol', when: `view == ${symbolsViewId}`, group: 'navigation@4' },
             ],
             'view/item/context': [{ command: 'decomp.close', when: `view == ${symbolsViewId} && viewItem == file` }],
             commandPalette: [{ command: 'decomp.close', when: 'false' }],
@@ -71,6 +73,7 @@ export function addSymbolsWelcome(errorTexts: string[]) {
         'Open or drop files to list their symbols.',
         '[Open Files](command:decomp.openFiles)',
         '[Open Folder](command:decomp.openFolder)',
+        '[Open NuGet Package](command:decomp.openNuGetPackage)',
         ...errorTexts,
     ];
     viewsRegistry.registerViewWelcomeContent(symbolsViewId, { content: lines.join('\n') });

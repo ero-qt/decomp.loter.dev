@@ -10,6 +10,7 @@ const noticeLines = [
     'Privacy',
     "Website doesn't use any cookies.",
     'Provided files are read in the browser and never uploaded.',
+    'Opening a NuGet package sends your search and the picked package to nuget.org.',
     'Access and error logs are off on the host (Uberspace).',
 ];
 

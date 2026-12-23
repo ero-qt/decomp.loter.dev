@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Added
 
 - The site opens the .NET assemblies in a NuGet package when you drop or pick its `.nupkg` file. It asks for the target framework when the package has assemblies for more than one.
+- You can search nuget.org with Open NuGet Package in the Symbols view and open a package without downloading its file yourself. The site asks for the version. Your browser downloads the package directly from nuget.org.
 
 ## [1.5.0] - 2026-12-03
 

@@ -150,18 +150,10 @@ internal sealed class SymbolRows(
     }
 
     // hides a type or a member that C# doesn't declare in the view csharp, and the rows in a hidden type, because only
-    // the view il declares them, and skips a type that a crafted NestedClass table nests in a second type, because each
-    // row needs a key of its own
+    // the view il declares them
     private void AddType(ITypeDefinition type, int parent, SymbolModifiers document, int parentHiddenViews)
     {
         int key = MetadataTokens.GetToken(type.MetadataToken);
-        if (!_keys.Add(key))
-        {
-            _skippedCount++;
-
-            return;
-        }
-
         int hiddenViews = 0;
         int? typeRow = AddReadable(() =>
         {

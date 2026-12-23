@@ -73,8 +73,7 @@ internal static class Limits
                     throw new BadImageFormatException();
                 }
 
-                // refuses a cycle because the decompiler builds a nested type's name from its enclosing type's name and
-                // overflows the stack on a cycle
+                // refuses a cycle because this loop would never end on it
                 if (!enclosingTypes.Add(enclosing))
                 {
                     return CycleError;

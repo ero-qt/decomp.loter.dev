@@ -20,7 +20,7 @@ The Java engine reads class files and writes their bytecode with [@katana-projec
 
 ## ICSharpCode.Decompiler
 
-The .NET engine decompiles assemblies with [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) 11.2.0.10050, the decompiler of ILSpy. Its copyright line is "Copyright 2011-2026 AlphaSierraPapa". It's under the MIT License, whose text is at the end of this file.
+The .NET engine decompiles assemblies with [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) 11.3.0.10298, the decompiler of ILSpy. Its copyright line is "Copyright 2011-2026 AlphaSierraPapa". It's under the MIT License, whose text is at the end of this file.
 
 ## Humanizer
 

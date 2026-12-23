@@ -1,11 +1,12 @@
 import { formatTarget } from '#contract/document';
+import type { Row } from '#contract/rows';
 import type { Uri } from 'vscode';
 import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { parseDocumentPath } from './document-paths';
 import { RowDocuments } from './documents';
 import { listExtensions } from './engines';
-import { OpenFiles } from './files';
+import { type OpenFile, OpenFiles } from './files';
 import { findMissingFileExtensions, loadMissingFileCommand } from './missing-files';
 import { isPackage, readPackage } from './nuget-package';
 import { NuGetPicker } from './nuget-picker';
@@ -83,11 +84,20 @@ async function open(pickedFiles: PickedFile[]) {
     }
 }
 
+// keeps the clicked row until its document's editor is active, because the view's selection is empty after a click
+// while the tree lists its rows again
+let clickedRow: Pick<ViewRow, 'file' | 'row'> | undefined;
+
 // selects the row of the active editor's document while the Symbols view shows, like the Explorer selects the active
 // file, with the focus still in the editor, and skips a listing that fails because the file's row then shows why
 vscode.window.onDidChangeActiveTextEditor(async editor => {
     const found = editor && view.visible ? documents.findDocument(editor.document.uri) : undefined;
-    const viewRow = found && (await tree.findDocumentViewRow(found.file, found.key, view.selection[0]).catch(() => undefined));
+    const selected = view.selection[0] ?? clickedRow;
+    if (editor) {
+        clickedRow = undefined;
+    }
+
+    const viewRow = found && (await tree.findDocumentViewRow(found.file, found.key, selected).catch(() => undefined));
     if (viewRow && vscode.window.activeTextEditor === editor) {
         await view.reveal(viewRow, { select: true, focus: false });
     }
@@ -114,7 +124,11 @@ vscode.commands.registerCommand(loadMissingFileCommand, async (name: string, pat
 vscode.commands.registerCommand('decomp.close', (viewRow: ViewRow | undefined = view.selection[0]) => {
     return viewRow?.contextValue === 'file' && openFiles.close(viewRow.file);
 });
-vscode.commands.registerCommand('decomp.showRow', documents.show, documents);
+vscode.commands.registerCommand('decomp.showRow', (file: OpenFile, row: Row) => {
+    clickedRow = { file, row };
+
+    return documents.show(file, row);
+});
 for (const siteEngine of engines) {
     for (const { id } of siteEngine.manifest.views) {
         vscode.commands.registerCommand(formatShowBesideCommand(siteEngine.manifest.id, id), (source?: ViewRow | Uri) => {

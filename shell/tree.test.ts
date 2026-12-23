@@ -2,7 +2,15 @@ import { sampleFiles } from '#contract/fake';
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import { aboutTab, findTab, findWord, openCircle, readActiveTab, readTabs, readUntil, readWarnings, waitForTabs } from './editor-testing';
-import { collectErrors, findOpenFilesButton, listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from './page-testing';
+import {
+    collectErrors,
+    findOpenFilesButton,
+    listOtherHostRequests,
+    startWorkbench,
+    testTimeoutMs,
+    waitForEngineCalls,
+    waitForEngineReplies,
+} from './page-testing';
 import {
     dropAndWait,
     dropFiles,
@@ -181,6 +189,36 @@ test("a click on a member's row keeps the member's row selected while its class'
     expect(await readSelectedRows(page)).toEqual(['Draw']);
 }, testTimeoutMs);
 
+test("a member's row stays selected when another file opens right after the click on the row", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'drawing.fake': drawing });
+    await expandRows(page, 'drawing.fake', 'Drawing', 'Circle');
+    const [worker] = page.workers();
+    // replies to `open` after the click and to each `list` a bit late, because the view's selection is empty while the
+    // tree lists its rows again
+    await worker.evaluate(() => {
+        const handle = self.onmessage!.bind(self);
+        self.onmessage = event => {
+            if (event.data.method === 'open') {
+                Object.assign(self, { finishOpen: () => handle(event) });
+            } else {
+                setTimeout(() => handle(event), event.data.method === 'list' ? 200 : 0);
+            }
+        };
+    });
+    await dropFiles(page, { 'shapes.fake': shapes });
+    await waitForEngineCalls(page, 'open', 2);
+
+    await findRow(page, 'Draw').click();
+    await worker.evaluate(() => (self as unknown as { finishOpen: () => void }).finishOpen());
+    await waitForTabs(page, 'About', 'Circle.code');
+    await waitForEngineReplies(page, 'list', 3);
+    // waits for a reveal of the class's row, which would come after the listings
+    await Bun.sleep(1000);
+
+    expect(await readSelectedRows(page)).toEqual(['Draw']);
+}, testTimeoutMs);
+
 test("a switch to another document's tab selects that document's row in the Symbols view", async () => {
     const { page } = await openWorkbench();
     await dropAndWait(page, { 'shapes.fake': shapes });
@@ -194,6 +232,33 @@ test("a switch to another document's tab selects that document's row in the Symb
     await findTab(page, 'Shape.code').click();
 
     expect(await readUntil(() => readSelectedRows(page), ['Shape'])).toEqual(['Shape']);
+
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
+}, testTimeoutMs);
+
+test("a switch back to a clicked member's document selects its class while the tree lists its rows again", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await expandRows(page, 'shapes.fake', 'Shapes');
+    await findRow(page, 'Shape').dblclick();
+    await dropFiles(page, { 'drawing.fake': drawing });
+    await expandRows(page, 'drawing.fake', 'Drawing', 'Circle');
+    await findRow(page, 'Draw').click();
+    await waitForTabs(page, 'About', 'Shape.code', 'Circle.code');
+    await findTab(page, 'Shape.code').click();
+    await readUntil(() => readSelectedRows(page), ['Shape']);
+    // replies to each `list` late, because the view's selection is empty while the tree lists its rows again
+    await page.workers()[0].evaluate(() => {
+        const handle = self.onmessage!.bind(self);
+        self.onmessage = event => void setTimeout(() => handle(event), event.data.method === 'list' ? 1000 : 0);
+    });
+    await dropFiles(page, { 'other.fake': shapes });
+
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
 }, testTimeoutMs);
 
 test("file's row shows the listing's note, with each missing file below the row until the missing file opens", async () => {

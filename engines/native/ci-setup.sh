@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# installs clang, lld and LLVM's tools for the native fixture, which the native tests and the shared claims test read,
-# because Emscripten's LLVM only builds WebAssembly, and points NATIVE_LLVM at the newest LLVM folder that has them,
-# because the runner has more than one
+# installs clang, lld and LLVM's tools for the native and the IL2CPP fixture, because Emscripten's LLVM only builds
+# WebAssembly, and points NATIVE_LLVM at the newest LLVM folder that has them, because the runner has more than one
 set -euo pipefail
 
 sudo apt-get update

@@ -131,7 +131,7 @@ function writeGlobals(game: Game, structs: ClassStructs): Omit<ScriptNames, 'Scr
 }
 
 /** Names a method's function like Il2CppDumper, like `Shapes.Circle$$Area`, without control characters. */
-export function nameMethod(typeName: string, methodName: string): string {
+function nameMethod(typeName: string, methodName: string): string {
     return `${typeName}$$${methodName}`.replace(eachControlCharacter, '');
 }
 

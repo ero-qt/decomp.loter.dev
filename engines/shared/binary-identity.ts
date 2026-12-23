@@ -11,11 +11,7 @@ export interface BinaryIdentity {
 
 /** Reads a binary's size and SHA-256 hash. */
 export async function readBinaryIdentity(binary: Blob): Promise<BinaryIdentity> {
-    return hashBinary(await binary.bytes());
-}
-
-/** Returns the size and SHA-256 hash of a binary's bytes, which the caller read already. */
-export async function hashBinary(bytes: Uint8Array<ArrayBuffer>): Promise<BinaryIdentity> {
+    const bytes = await binary.bytes();
     const hash = await crypto.subtle.digest('SHA-256', bytes);
 
     return { Size: bytes.length, Sha256: toHex(new Uint8Array(hash)) };

@@ -25,8 +25,8 @@ export interface JavaFile {
 
 const listFormat = new Intl.ListFormat('en');
 
-/** Checks whether bytes start like a class file. */
-export function isClassFile(bytes: Uint8Array): boolean {
+// checks whether bytes start like a class file
+function isClassFile(bytes: Uint8Array): boolean {
     return bytes.length >= 4 && new DataView(bytes.buffer, bytes.byteOffset).getUint32(0) === 0xcafebabe;
 }
 

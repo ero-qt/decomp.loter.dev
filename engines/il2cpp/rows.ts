@@ -101,7 +101,7 @@ export function indexCodeMethods(game: Game, starts: MemberStarts, findCode: (rv
 }
 
 /** Returns a type's name with its generic parameters in place of the backtick and count, like `List<T>`. */
-export function formatTypeName(type: GameType): string {
+function formatTypeName(type: GameType): string {
     const name = stripArity(type.name);
 
     return type.genericParameters.length > 0 ? `${name}<${type.genericParameters.join(', ')}>` : name;

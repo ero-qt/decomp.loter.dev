@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - The site opens the .NET assemblies in a NuGet package when you drop or pick its `.nupkg` file. It asks for the target framework when the package has assemblies for more than one.
 - You can search nuget.org with Open NuGet Package in the Symbols view and open a package without downloading its file yourself. The site asks for the version. Your browser downloads the package directly from nuget.org.
 
+### Fixed
+
+- A file's row in the Symbols view stays in its place and stays expanded when you open the file again from the same path. Before, the row was gone until the file opened and came back collapsed.
+- A member's row stays selected after you click it in the Symbols view. Before, the selection sometimes jumped to the row of its class.
+- A menu that you open while a document loads stays open. Another tab that you switch to in the meantime stays in front. Before, the document came back to the front once its text arrived, which closed the menu.
+
 ## [1.5.0] - 2026-12-03
 
 ### Changed

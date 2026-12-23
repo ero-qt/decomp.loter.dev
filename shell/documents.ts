@@ -469,7 +469,8 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     /**
      * Opens the document that shows a row, in the first view of the file's engine, with the cursor at the row's
      * declaration. The document opens in the preview tab, or in a kept tab after a double-click on the row. The tab
-     * opens before a long read of the document ends. The cursor moves once the tab has the read's text.
+     * opens before a long read of the document ends. The cursor moves once the tab has the read's text, unless
+     * another tab is in front by then.
      */
     async show(file: OpenFile, row: Row) {
         const click = ++this.clickCount;
@@ -493,7 +494,6 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         }
 
         const document = this.start(uri);
-        const hasTab = () => listTabs().some(tab => readTabUri(tab)?.toString() === uri.toString());
         const { promise: delay, resolve } = Promise.withResolvers<void>();
         const timer = setTimeout(resolve, emptyDocumentDelayMs);
         await Promise.race([document.read.catch(() => undefined), delay]);
@@ -518,12 +518,17 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
 
         // leaves a tab that closed during the read closed
         const located = await this.locateIn(siteEngine, target, uri);
-        if (located && isShown() && hasTab()) {
+        if (located && isShown() && listTabs().some(tab => readTabUri(tab)?.toString() === uri.toString())) {
             await this.untilFilled(uri);
         }
-        if (located && isShown() && hasTab()) {
+
+        // looks at the active editor first because 2 editor groups can show the document
+        const editors = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors];
+        const editor = editors.find(editor => editor?.document.uri.toString() === uri.toString());
+        if (located && isShown() && editor) {
             const selection = new vscode.Range(located.position, located.position);
-            await vscode.window.showTextDocument(uri, { selection, preview });
+            // leaves the focus alone because an open menu closes when the focus moves
+            await vscode.window.showTextDocument(uri, { viewColumn: editor.viewColumn, preserveFocus: true, selection, preview });
         }
     }
 

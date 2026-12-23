@@ -2,7 +2,15 @@ import { sampleFiles } from '#contract/fake';
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import { aboutTab, findTab, findWord, openCircle, readActiveTab, readTabs, readUntil, readWarnings, waitForTabs } from './editor-testing';
-import { collectErrors, findOpenFilesButton, listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from './page-testing';
+import {
+    collectErrors,
+    findOpenFilesButton,
+    listOtherHostRequests,
+    startWorkbench,
+    testTimeoutMs,
+    waitForEngineCalls,
+    waitForEngineReplies,
+} from './page-testing';
 import {
     dropAndWait,
     dropFiles,
@@ -16,6 +24,7 @@ import {
     readSelectedRows,
     serveTestEngine,
     startWithEngines,
+    testEngine,
     writeFiles,
 } from './tree-testing';
 
@@ -180,6 +189,36 @@ test("a click on a member's row keeps the member's row selected while its class'
     expect(await readSelectedRows(page)).toEqual(['Draw']);
 }, testTimeoutMs);
 
+test("a member's row stays selected when another file opens right after the click on the row", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'drawing.fake': drawing });
+    await expandRows(page, 'drawing.fake', 'Drawing', 'Circle');
+    const [worker] = page.workers();
+    // replies to `open` after the click and to each `list` a bit late, because the view's selection is empty while the
+    // tree lists its rows again
+    await worker.evaluate(() => {
+        const handle = self.onmessage!.bind(self);
+        self.onmessage = event => {
+            if (event.data.method === 'open') {
+                Object.assign(self, { finishOpen: () => handle(event) });
+            } else {
+                setTimeout(() => handle(event), event.data.method === 'list' ? 200 : 0);
+            }
+        };
+    });
+    await dropFiles(page, { 'shapes.fake': shapes });
+    await waitForEngineCalls(page, 'open', 2);
+
+    await findRow(page, 'Draw').click();
+    await worker.evaluate(() => (self as unknown as { finishOpen: () => void }).finishOpen());
+    await waitForTabs(page, 'About', 'Circle.code');
+    await waitForEngineReplies(page, 'list', 3);
+    // waits for a reveal of the class's row, which would come after the listings
+    await Bun.sleep(1000);
+
+    expect(await readSelectedRows(page)).toEqual(['Draw']);
+}, testTimeoutMs);
+
 test("a switch to another document's tab selects that document's row in the Symbols view", async () => {
     const { page } = await openWorkbench();
     await dropAndWait(page, { 'shapes.fake': shapes });
@@ -193,6 +232,33 @@ test("a switch to another document's tab selects that document's row in the Symb
     await findTab(page, 'Shape.code').click();
 
     expect(await readUntil(() => readSelectedRows(page), ['Shape'])).toEqual(['Shape']);
+
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
+}, testTimeoutMs);
+
+test("a switch back to a clicked member's document selects its class while the tree lists its rows again", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await expandRows(page, 'shapes.fake', 'Shapes');
+    await findRow(page, 'Shape').dblclick();
+    await dropFiles(page, { 'drawing.fake': drawing });
+    await expandRows(page, 'drawing.fake', 'Drawing', 'Circle');
+    await findRow(page, 'Draw').click();
+    await waitForTabs(page, 'About', 'Shape.code', 'Circle.code');
+    await findTab(page, 'Shape.code').click();
+    await readUntil(() => readSelectedRows(page), ['Shape']);
+    // replies to each `list` late, because the view's selection is empty while the tree lists its rows again
+    await page.workers()[0].evaluate(() => {
+        const handle = self.onmessage!.bind(self);
+        self.onmessage = event => void setTimeout(() => handle(event), event.data.method === 'list' ? 1000 : 0);
+    });
+    await dropFiles(page, { 'other.fake': shapes });
+
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
 }, testTimeoutMs);
 
 test("file's row shows the listing's note, with each missing file below the row until the missing file opens", async () => {
@@ -284,6 +350,57 @@ test('file opened again from the same path replaces the open file', async () => 
 
     expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Shapes']);
     await closeLastFile(page, 'drawing.fake');
+}, testTimeoutMs);
+
+// collects each different list of rows that the Symbols view shows in a frame of the page, because a wait would miss a
+// row that is gone for a short time
+async function watchRowTexts(page: Page): Promise<() => Promise<string[]>> {
+    const shown = await page.evaluateHandle(() => {
+        const texts = new Set<string>();
+        function readFrame() {
+            const rows = [...document.querySelectorAll<HTMLElement>('[role=tree][aria-label=Symbols] [role=treeitem]')];
+            const sorted = rows.sort((first, second) => Number(first.dataset.index) - Number(second.dataset.index));
+            texts.add(sorted.map(row => row.querySelector('.label-name')?.textContent).join(', '));
+            requestAnimationFrame(readFrame);
+        }
+        readFrame();
+
+        return texts;
+    });
+
+    return () => shown.evaluate(texts => [...texts]);
+}
+
+test("file's row stays expanded while the file opens again from the same path", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { test: testEngine });
+    await chooseFiles(page, 'Open Files', { 'delayed.test': '' });
+    await expandRows(page, 'delayed.test');
+    const readShownTexts = await watchRowTexts(page);
+
+    await chooseFiles(page, 'Open Files', { 'delayed.test': '' });
+    await waitForEngineReplies(page, 'open', 2);
+    await expandRows(page, 'delayed.test');
+    // waits for the new file's listing because the old file's rows show until then
+    await waitForEngineReplies(page, 'list', 2);
+
+    expect(await readShownTexts()).toEqual(['delayed.test, Listed']);
+}, testTimeoutMs);
+
+test("file's row stays expanded while the file opens again after another file of the same pick", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { test: testEngine });
+    const files = { 'another.test': '', 'delayed.test': '' };
+    await chooseFiles(page, 'Open Files', files);
+    await findRow(page, 'delayed.test').waitFor();
+    await expandRows(page, 'delayed.test');
+    const readShownTexts = await watchRowTexts(page);
+
+    await chooseFiles(page, 'Open Files', files);
+    await waitForEngineReplies(page, 'open', 4);
+    await expandRows(page, 'delayed.test');
+
+    expect(await readShownTexts()).toEqual(['another.test, delayed.test, Listed']);
 }, testTimeoutMs);
 
 test('file dropped twice back to back has 1 row and 1 open file in the engine', async () => {
@@ -393,7 +510,8 @@ test("expand lists a file again after the engine refused the file's first listin
     await twistie.click();
     await expandRows(page, 'flaky.test');
 
-    expect(await readRowTexts(page)).toEqual(['flaky.test', 'Listed']);
+    const rowTexts = ['flaky.test', 'Listed'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("file opens in the first engine of the site's index that claims the file", async () => {

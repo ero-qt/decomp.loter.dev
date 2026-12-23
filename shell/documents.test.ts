@@ -1,11 +1,24 @@
 import { fakeManifest, sampleFiles } from '#contract/fake';
 import { expect, test } from 'bun:test';
 import type { Locator, Page } from 'playwright';
-import { aboutTab, closeTab, openCircle, readCursor, readLines, readTabs, readUntil, readWordColor, waitForTabs } from './editor-testing';
+import {
+    aboutTab,
+    closeTab,
+    findTab,
+    openCircle,
+    readActiveTab,
+    readCursor,
+    readLines,
+    readTabs,
+    readUntil,
+    readWordColor,
+    waitForTabs,
+} from './editor-testing';
 import {
     countEngineCancels,
     findOpenFilesButton,
     listOtherHostRequests,
+    runCommand,
     startWorkbench,
     testTimeoutMs,
     waitForEngineCalls,
@@ -20,7 +33,7 @@ const user = 'fake\nnamespace N\n public class User\n  public interface Inner\n 
 
 async function startTestEngine(page: Page, files: Record<string, string>) {
     await startWithEngines(page, { test: testEngine });
-    await dropFiles(page, files);
+    await dropAndWait(page, files);
     for (const name of Object.keys(files)) {
         await expandRows(page, name);
     }
@@ -217,6 +230,61 @@ test("tab that closes before the engine wrote its document stays closed", async 
     await Bun.sleep(500);
 
     expect(await readTabs(page)).toEqual([aboutTab]);
+}, testTimeoutMs);
+
+test("row's menu stays open when the clicked document's text arrives", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+    const menuItem = page.getByRole('menuitem', { name: 'Show Ops to the Side' });
+
+    await findRow(page, 'Listed').click();
+    await waitForTabs(page, 'About', 'Listed.code');
+    await findRow(page, 'Listed').click({ button: 'right' });
+    await menuItem.waitFor();
+
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 7')).toBe('Ln 2, Col 7');
+    expect(await menuItem.isVisible()).toBe(true);
+}, testTimeoutMs);
+
+test("another tab stays in front when the clicked document's text arrives", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+
+    await findRow(page, 'Listed').click();
+    await waitForTabs(page, 'About', 'Listed.code');
+    await findTab(page, 'About').click();
+    await waitForEngineReplies(page, 'read');
+    // waits because a tab that comes to the front only does so after the engine's reply
+    await Bun.sleep(500);
+
+    expect(await readActiveTab(page)).toBe('About');
+}, testTimeoutMs);
+
+test("clicked document's text only arrives in the editor group of the document's tab", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'late.test': '' });
+    await runCommand(page, 'View: Split Editor Right');
+    await waitForTabs(page, 'About', 'About');
+
+    await findRow(page, 'Listed').click();
+    await waitForTabs(page, 'About', 'About', 'Listed.code');
+    await findTab(page, 'About').first().click();
+    await waitForEngineReplies(page, 'read');
+    // waits because a second tab would only open after the engine's reply
+    await Bun.sleep(500);
+
+    expect((await readTabs(page)).map(({ label }) => label)).toEqual(['About', 'About', 'Listed.code']);
+}, testTimeoutMs);
+
+test("click on a row moves the cursor in the active editor group when another group shows the same document", async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await runCommand(page, 'View: Split Editor Right');
+    await waitForTabs(page, 'About', 'Circle.code', 'Circle.code');
+
+    await findRow(page, 'Color').click();
+
+    expect(await readUntil(() => readCursor(page), 'Ln 9, Col 18')).toBe('Ln 9, Col 18');
 }, testTimeoutMs);
 
 test("double-click on a row opens the document's kept tab before the engine wrote the document", async () => {

@@ -196,15 +196,20 @@ jobs:
         with:
           name: native
           path: artifacts/native/out
+      # only runs the shell's files in parallel, because the engines' tests build their fixtures into shared folders
       - name: run the tests
         env:
           FOLDER: ${{ matrix.folder }}
           NATIVE_MODULE: ${{ matrix.folder == 'engines/il2cpp' && 'artifacts/native/out' || '' }}
         run: |
-          shopt -s globstar
-          for file in "$FOLDER"/**/*.test.ts; do
-            bun test "./$file"
-          done
+          if [ "$FOLDER" = shell ]; then
+            bun test --parallel=4 ./shell/
+          else
+            shopt -s globstar
+            for file in "$FOLDER"/**/*.test.ts; do
+              bun test "./$file"
+            done
+          fi
 
   # sets up the tools of every engine's fixture by the same markers, because the claims test reads every fixture, and
   # skips the site and the browser, which its tests don't use

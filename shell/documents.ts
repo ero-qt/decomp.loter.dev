@@ -16,15 +16,13 @@ import type {
 import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { formatDocumentPath, parseDocumentPath } from './document-paths';
+import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-reads';
 import type { SiteEngine } from './engines';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
 import { createPositionFinder } from './lines';
 import { findRowIndex } from './rows';
 import { findDeclarations, readTokenModifiers } from './tokens';
 
-// waits before it reads a document that the engine wrote in part again, because the workbench drops a change of a
-// document that it still opens
-const readAgainDelayMs = 100;
 // opens a clicked row's tab empty when the document's read takes longer than this, because a longer wait without a
 // tab looks like a click that didn't work
 const emptyDocumentDelayMs = 150;
@@ -42,16 +40,6 @@ function readTabUri(tab: Tab): Uri | undefined {
     return tab.input instanceof vscode.TabInputText ? tab.input.uri : undefined;
 }
 
-// rejects at once when the signal aborts because a caller that gives up doesn't wait for the end of a read that others
-// share
-function untilAborted<Value>(promise: Promise<Value>, signal?: AbortSignal): Promise<Value> {
-    return new Promise((resolve, reject) => {
-        const abort = () => reject(new CanceledError('The read was canceled.'));
-        signal?.addEventListener('abort', abort, { once: true });
-        promise.then(resolve, reject).finally(() => signal?.removeEventListener('abort', abort));
-    });
-}
-
 // finds the document that the workbench has for a URI, which it keeps for a while after the document's tab closes
 function findOpenDocument(uri: Uri): TextDocument | undefined {
     return vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
@@ -61,43 +49,36 @@ function listTabs(): Tab[] {
     return vscode.window.tabGroups.all.flatMap(group => group.tabs);
 }
 
-interface DocumentRead {
-    read: Promise<ReadDocument>;
-    controller: AbortController;
-    /** The count of callers that wait for the read and that `forget` doesn't cancel the read for. */
-    waiters: number;
-    /** Whether the document closed, so nobody shows the read's text. */
-    isClosed: boolean;
-    /** Whether the read ended, with a document or an error. */
-    isSettled: boolean;
-}
-
 /**
  * Serves each row's document to the workbench as a read-only document, colors the document with the engine's tokens and
  * closes a file's tabs after the file closes.
  */
 export class RowDocuments implements TextDocumentContentProvider, DocumentSemanticTokensProvider {
-    // document's URI -> the document's read
-    private readonly documents = new Map<string, DocumentRead>();
     private readonly changedDocument = new vscode.EventEmitter<Uri>();
+    private readonly reads = new DocumentReads(this.changedDocument, async (uri, signal) => {
+        const found = this.findDocument(uri);
+        if (!found) {
+            throw new Error(`the page doesn't have an open file for '${uri.path}'`);
+        }
+
+        return this.openFiles.read(found.file, found.key, found.viewId, signal);
+    });
     private readonly changedTokens = new vscode.EventEmitter<void>();
     // the URIs of the documents that `show` opens before their reads ended
     private readonly emptyOpens = new Set<string>();
     private clickCount = 0;
     private isDoubleClick = false;
-    private pendingReads = 0;
-    private endProgress = () => {};
     readonly onDidChange = this.changedDocument.event;
     readonly onDidChangeSemanticTokens = this.changedTokens.event;
 
     constructor(private readonly openFiles: OpenFiles) {
         openFiles.onDidChange(file => this.dropDocuments(file));
-        vscode.workspace.onDidCloseTextDocument(document => this.forget(document.uri.toString(), true));
+        vscode.workspace.onDidCloseTextDocument(document => this.reads.forget(document.uri.toString(), true));
         vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
             const shownUris = new Set(listTabs().map(tab => readTabUri(tab)?.toString()));
             for (const uri of closed.map(readTabUri)) {
                 if (uri && !shownUris.has(uri.toString())) {
-                    this.forget(uri.toString(), true);
+                    this.reads.forget(uri.toString(), true);
                 }
             }
         });
@@ -121,106 +102,6 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         return file && path && { file, viewId: path.viewId, key: path.key };
     }
 
-    private start(uri: Uri): DocumentRead {
-        let document = this.documents.get(uri.toString());
-        if (!document) {
-            const found = this.findDocument(uri);
-            const controller = new AbortController();
-            const read = found
-                ? this.openFiles.read(found.file, found.key, found.viewId, controller.signal)
-                : Promise.reject(new Error(`the page doesn't have an open file for '${uri.path}'`));
-            const started: DocumentRead = { read, controller, waiters: 0, isClosed: false, isSettled: false };
-            this.documents.set(uri.toString(), started);
-            this.followRead(read, uri, started);
-            document = started;
-        }
-
-        return document;
-    }
-
-    // reads a document that the engine wrote in part again, because the engine writes the rest meanwhile, unless the
-    // document closed or changed, with the read started before the workbench asks for the document, so the progress
-    // strip runs on from read to read
-    private readAgain(uri: Uri, document: DocumentRead) {
-        if (this.documents.get(uri.toString()) === document && !document.isClosed) {
-            this.forget(uri.toString());
-            this.start(uri);
-            this.changedDocument.fire(uri);
-        }
-    }
-
-    // runs the Symbols view's progress strip while any read is pending, because a document's tab is empty or shows the
-    // text of the read before until the document's read ends, and until the next read of a document that the engine
-    // wrote in part starts
-    private followRead(read: Promise<ReadDocument>, uri: Uri, document: DocumentRead) {
-        if (this.pendingReads++ === 0) {
-            const { promise, resolve } = Promise.withResolvers<void>();
-            this.endProgress = resolve;
-            void vscode.window.withProgress({ location: { viewId: symbolsViewId } }, () => promise);
-        }
-
-        const settle = () => (document.isSettled = true);
-        void read.then(settle, settle);
-
-        const end = () => {
-            if (--this.pendingReads === 0) {
-                this.endProgress();
-            }
-        };
-        void read.then(({ isPartial }) => {
-            if (!isPartial) {
-                end();
-                return;
-            }
-
-            setTimeout(() => {
-                this.readAgain(uri, document);
-                end();
-            }, readAgainDelayMs);
-        }, end);
-    }
-
-    // drops a document's read, so the next caller reads the document again
-    private forget(uri: string, isClosed = false) {
-        const document = this.documents.get(uri);
-        if (document) {
-            this.documents.delete(uri);
-            document.isClosed = isClosed;
-            this.cancelUnwaited(uri, document);
-        }
-    }
-
-    // cancels a dropped read that no caller waits for because the engine would otherwise keep writing a document that
-    // nobody shows
-    private cancelUnwaited(uri: string, document: DocumentRead) {
-        if (document.waiters === 0 && this.documents.get(uri) !== document) {
-            document.controller.abort();
-        }
-    }
-
-    // waits for a document's read until the signal aborts, and reads the document again when a dropped read got
-    // canceled because the caller still needs the document
-    private async wait(uri: Uri, signal?: AbortSignal): Promise<ReadDocument> {
-        for (;;) {
-            if (signal?.aborted) {
-                throw new CanceledError('The read was canceled.');
-            }
-
-            const document = this.start(uri);
-            document.waiters++;
-            try {
-                return await untilAborted(document.read, signal);
-            } catch (error) {
-                if (!(error instanceof CanceledError) || signal?.aborted) {
-                    throw error;
-                }
-            } finally {
-                document.waiters--;
-                this.cancelUnwaited(uri.toString(), document);
-            }
-        }
-    }
-
     /**
      * Reads a document with the document's open file, view id and document row's key until the signal aborts, or
      * returns `undefined` for a document without an open file or with a failed read, whose error goes to
@@ -233,19 +114,9 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         signal?: AbortSignal,
     ): Promise<{ file: OpenFile; viewId: string; key: number; read: ReadDocument } | undefined> {
         const found = this.findDocument(uri);
-        const read = found && (await this.wait(uri, signal).catch(handleFailure));
+        const read = found && (await this.reads.wait(uri, signal).catch(handleFailure));
 
         return found && read ? { ...found, read } : undefined;
-    }
-
-    // drops a failed document and refreshes a document without a read because the workbench keeps a document's text
-    // after its tab closes
-    private async refreshDocument(uri: Uri) {
-        const document = this.documents.get(uri.toString());
-        if (!document || !(await document.read.then(() => true, () => false))) {
-            this.forget(uri.toString());
-            this.changedDocument.fire(uri);
-        }
     }
 
     // drops the closed files' documents and refreshes the documents of the changed file and of a linked engine's files
@@ -258,14 +129,13 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             return uri?.scheme === documentScheme && !this.findDocument(uri);
         });
         void vscode.window.tabGroups.close(closedFileTabs);
-        // copies the keys because a fired change reads the document again at once and puts its key back into the map
-        for (const key of [...this.documents.keys()]) {
+        for (const key of this.reads.uris) {
             const uri = vscode.Uri.parse(key);
             const found = this.findDocument(uri);
             if (!found) {
-                this.forget(key);
+                this.reads.forget(key);
             } else if (found.file === changed || (siteEngine?.manifest.hasLinkedFiles && found.file.siteEngine === siteEngine)) {
-                this.forget(key);
+                this.reads.forget(key);
                 this.changedDocument.fire(uri);
             }
         }
@@ -278,7 +148,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     // change for the read's text after the read
     async provideTextDocumentContent(uri: Uri): Promise<string> {
         for (;;) {
-            const document = this.start(uri);
+            const document = this.reads.start(uri);
             if (this.emptyOpens.delete(uri.toString()) && !document.isSettled) {
                 this.fillLater(uri, document);
 
@@ -316,7 +186,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     // part, because the read's tokens only fit its own text and the workbench requests the tokens again with that text
     async provideDocumentSemanticTokens(document: TextDocument) {
         const builder = new vscode.SemanticTokensBuilder();
-        const documentRead = this.start(document.uri);
+        const documentRead = this.reads.start(document.uri);
         const { text, tokens } = await documentRead.read.catch((error: unknown) => {
             if (error instanceof CanceledError && !documentRead.isClosed) {
                 this.changedTokens.fire();
@@ -394,7 +264,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
      * succeed.
      */
     async readAgainIfFailed(uri: Uri, handleFailure?: (error: unknown) => void, signal?: AbortSignal) {
-        await this.refreshDocument(uri);
+        await this.reads.refresh(uri);
 
         return this.readOpenDocument(uri, handleFailure, signal);
     }
@@ -408,7 +278,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     async locate(siteEngine: SiteEngine, target: string, viewId?: string): Promise<{ uri: Uri; position: Position; range: Range } | undefined> {
         const uri = await this.findShownUri(siteEngine, target, viewId);
         if (uri) {
-            await this.refreshDocument(uri);
+            await this.reads.refresh(uri);
         }
 
         return uri && this.locateIn(siteEngine, target, uri);
@@ -430,7 +300,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             return undefined;
         }
 
-        const document = await this.wait(uri).catch(() => undefined);
+        const document = await this.reads.wait(uri).catch(() => undefined);
         const declarations = findDeclarations(document?.tokens ?? []);
         let declaration = declarations.get(target);
         for (let above = row.parent; !declaration && above >= 0; above = found.rows[above].parent) {
@@ -448,12 +318,12 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
      * at once when the workbench cancels the search, which cancels the reads that still run.
      */
     async searchDocuments<Result>(search: () => Promise<Result>, cancellation: CancellationToken): Promise<Result> {
-        const keptUris = new Set(this.documents.keys());
+        const keptUris = new Set(this.reads.uris);
         const dropAddedReads = () => {
             const shownUris = new Set(listTabs().map(tab => readTabUri(tab)?.toString()));
-            for (const uri of this.documents.keys()) {
+            for (const uri of this.reads.uris) {
                 if (!keptUris.has(uri) && !shownUris.has(uri)) {
-                    this.forget(uri);
+                    this.reads.forget(uri);
                 }
             }
         };
@@ -489,11 +359,11 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
 
         // leaves a read that still runs alone because the refresh would wait for it, like after a click on another row
         // of the same document
-        if (this.documents.get(uri.toString())?.isSettled !== false) {
-            await this.refreshDocument(uri);
+        if (!this.reads.isRunning(uri)) {
+            await this.reads.refresh(uri);
         }
 
-        const document = this.start(uri);
+        const document = this.reads.start(uri);
         const { promise: delay, resolve } = Promise.withResolvers<void>();
         const timer = setTimeout(resolve, emptyDocumentDelayMs);
         await Promise.race([document.read.catch(() => undefined), delay]);

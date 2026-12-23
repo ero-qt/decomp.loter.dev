@@ -46,8 +46,9 @@ test('dotnet engine lists a type that a crafted file nests in 2 types once and k
     const { listing, rows, paths } = await listPaths(engine, 'TwiceNested.dll', bytes);
 
     expect(paths.filter(path => /^[AB]\b/.test(path) && !path.endsWith(')'))).toEqual(['A', 'A.N', 'B']);
+    expect(paths).toContain('M');
     expect(new Set(rows.map(row => row.key)).size).toBe(rows.length);
-    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+    expect(listing.note).toBe('');
     expect((await engine.read(1, rows[paths.indexOf('B')].key, 'csharp')).text).toContain('class B');
 });
 

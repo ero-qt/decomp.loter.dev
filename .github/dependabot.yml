@@ -23,3 +23,11 @@ updates:
     groups:
       packages:
         patterns: ['*']
+
+  - package-ecosystem: nuget
+    directory: /engines/dotnet/src
+    schedule:
+      interval: weekly
+    groups:
+      dotnet:
+        patterns: ['*']

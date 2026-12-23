@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readUntil } from './editor-testing';
-import { pickMatches } from './matches';
+import { scoreMatches, sortMatches } from './matches';
 import { startWorkbench, testTimeoutMs } from './page-testing';
 import { dropAndWait } from './tree-testing';
 
@@ -10,12 +10,12 @@ function writeClasses(count: number): string {
     return `fake\n${Array.from({ length: count }, (_, index) => `public class Class${index}\n`).join('')}`;
 }
 
-test('pickMatches picks 500 of 100,000 texts', () => {
+test('scoreMatches and sortMatches score and sort 100,000 texts', () => {
     const items = Array.from({ length: 100_000 }, (_, index) => ({ text: `Class${index}` }));
     const start = performance.now();
 
-    expect(pickMatches(items, 'class', 500)).toHaveLength(500);
-    console.log(`pickMatches took ${Math.round(performance.now() - start)} ms`);
+    expect(sortMatches(scoreMatches(items, 'class'))).toHaveLength(100_000);
+    console.log(`scoring and sorting took ${Math.round(performance.now() - start)} ms`);
 });
 
 test('Ctrl+T finds a class in each of 2 files with 100,000 classes', async () => {

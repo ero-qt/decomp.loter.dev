@@ -20,7 +20,7 @@ const user = 'fake\nnamespace N\n public class User\n  public interface Inner\n 
 
 async function startTestEngine(page: Page, files: Record<string, string>) {
     await startWithEngines(page, { test: testEngine });
-    await dropFiles(page, files);
+    await dropAndWait(page, files);
     for (const name of Object.keys(files)) {
         await expandRows(page, name);
     }

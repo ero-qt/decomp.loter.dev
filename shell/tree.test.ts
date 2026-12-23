@@ -510,7 +510,8 @@ test("expand lists a file again after the engine refused the file's first listin
     await twistie.click();
     await expandRows(page, 'flaky.test');
 
-    expect(await readRowTexts(page)).toEqual(['flaky.test', 'Listed']);
+    const rowTexts = ['flaky.test', 'Listed'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("file opens in the first engine of the site's index that claims the file", async () => {

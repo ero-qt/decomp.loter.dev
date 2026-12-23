@@ -27,7 +27,7 @@ const pageLines = [
 // has a row for each engine that the site serves, in the order of the format texts, with its manifest's texts
 const formatRows = [
     ['Format', 'Files', 'Views'],
-    ['.NET assemblies', '.dll, .exe, .winmd', 'C#, IL'],
+    ['.NET assemblies', '.dll, .exe, .winmd and .nupkg packages', 'C#, IL'],
     ['Java classes and archives', '.class, .jar, .war', 'Java, Bytecode'],
     ['Native programs and libraries', '.exe, .dll, .sys, .efi, .so, .dylib, .elf and files without an extension', 'C, Assembly'],
     ['Unity IL2CPP games', '.dat files like global-metadata.dat plus GameAssembly.dll or libil2cpp.so', 'C#'],

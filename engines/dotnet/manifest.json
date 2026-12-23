@@ -11,5 +11,6 @@
   "memoryLimitBytes": 536870912,
   "cancelLimitMs": 10000,
   "priority": 10,
-  "formats": ".NET assemblies"
+  "formats": ".NET assemblies",
+  "fileNote": "and .nupkg packages"
 }

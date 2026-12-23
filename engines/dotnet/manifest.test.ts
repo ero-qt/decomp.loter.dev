@@ -17,5 +17,6 @@ test("dotnet engine's JSON manifest names the C# and IL views, PE files and limi
         cancelLimitMs: 10000,
         priority: 10,
         formats: '.NET assemblies',
+        fileNote: 'and .nupkg packages',
     });
 });

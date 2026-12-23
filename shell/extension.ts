@@ -7,6 +7,7 @@ import { RowDocuments } from './documents';
 import { listExtensions } from './engines';
 import { OpenFiles } from './files';
 import { findMissingFileExtensions, loadMissingFileCommand } from './missing-files';
+import { isPackage, readPackage } from './nuget-package';
 import { formatUnopenedText, listenForDrops, type PickedFile, pickFiles } from './picking';
 import { addSymbolsWelcome, registerViews } from './registration';
 import { SymbolSearch } from './search';
@@ -36,11 +37,48 @@ function readTarget(engineId: string, source: ViewRow | Uri | undefined = vscode
     return path?.engineId === engineId ? formatTarget(path) : undefined;
 }
 
-async function open(pickedFiles: PickedFile[]) {
-    const unopened = await vscode.window.withProgress({ location: { viewId: symbolsViewId } }, () => openFiles.open(pickedFiles));
-    const warning = formatUnopenedText(pickedFiles, unopened);
+// reads the assemblies of a package's only folder or of the target framework that the user picks, and shows a warning
+// for a package that can't be read or that doesn't have assemblies
+async function readAssemblies(file: File): Promise<PickedFile[]> {
+    const folders = await readPackage(file).catch(() => []);
+    const items = folders.map(folder => ({ label: folder.framework || 'lib', folder }));
+    const picked = items.length > 1
+        ? await vscode.window.showQuickPick(items, { placeHolder: `Select the target framework of ${file.name}` })
+        : items[0];
+
+    const assemblies = await picked?.folder.read();
+    if (items.length === 0 || assemblies?.length === 0) {
+        void vscode.window.showWarningMessage(`No file in '${file.name}' can be opened.`);
+    }
+
+    return assemblies ?? [];
+}
+
+async function openInEngines(files: PickedFile[]) {
+    const unopened = await vscode.window.withProgress({ location: { viewId: symbolsViewId } }, () => openFiles.open(files));
+    const warning = formatUnopenedText(files, unopened);
     if (warning) {
         void vscode.window.showWarningMessage(warning);
+    }
+}
+
+// settles once the user answered the last package's quick pick
+let packagesRead: Promise<unknown> = Promise.resolve();
+
+async function open(pickedFiles: PickedFile[]) {
+    // only reads a package outside a folder so the user doesn't get a quick pick for each package in a folder
+    const { packages = [], files = [] } = Object.groupBy(pickedFiles, ({ file, path }) => {
+        return isPackage(file) && !path.includes('/') ? 'packages' : 'files';
+    });
+    if (files.length > 0) {
+        await openInEngines(files);
+    }
+
+    for (const { file } of packages) {
+        // reads 1 package at a time, also across calls, because a second quick pick would close the first one
+        const read = packagesRead.then(() => readAssemblies(file));
+        packagesRead = read.catch(() => undefined);
+        await openInEngines(await read);
     }
 }
 

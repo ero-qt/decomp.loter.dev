@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The site opens the .NET assemblies in a NuGet package when you drop or pick its `.nupkg` file. It asks for the target framework when the package has assemblies for more than one.
+
 ## [1.5.0] - 2026-12-03
 
 ### Changed

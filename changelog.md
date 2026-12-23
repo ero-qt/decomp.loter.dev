@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A member's row stays selected after you click it in the Symbols view. Before, the selection sometimes jumped to the row of its class.
 - A menu that you open while a document loads stays open. Another tab that you switch to in the meantime stays in front. Before, the document came back to the front once its text arrived, which closed the menu.
 - C# shows up for more .NET types, like `Enumerable` in `System.Linq.dll`. Before, a type that passes a list like `[a, b]` as a span only showed an error, unless .NET's core library was open too.
+- A .NET file with a damaged type name, like some obfuscators write it, opens and shows its other types. Before, it didn't show any.
 
 ## [1.5.0] - 2026-12-03
 

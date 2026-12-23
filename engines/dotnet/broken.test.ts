@@ -1,3 +1,4 @@
+import { formatTarget } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
@@ -11,6 +12,21 @@ const baseCallBody = [0x1e, 0x02, 0x28, undefined, undefined, undefined, 0x0a, 0
 
 async function compileBytes(name: string, text: string, references: string[] = []): Promise<Uint8Array<ArrayBuffer>> {
     return (await compileAssembly(name, text, references)).bytes();
+}
+
+// points the name of a type without a namespace past the end of the #Strings heap, like some obfuscators write it
+function damageTypeName(bytes: Uint8Array<ArrayBuffer>, typeName: string) {
+    const strings = findMetadataStream(bytes, '#Strings');
+    const heap = Buffer.from(bytes.subarray(strings.start, strings.end));
+    const name = heap.indexOf(`\0${typeName}\0`) + 1;
+    const nameIndex = [name & 0xff, (name >> 8) & 0xff];
+    // an index into a heap of 64 KB or more has 4 bytes (ECMA-335 II.24.2.6)
+    if (heap.length >= 0x10000) {
+        nameIndex.push((name >> 16) & 0xff, name >> 24);
+    }
+
+    const noNamespace = nameIndex.map(() => 0);
+    patchBytes(bytes, [...nameIndex, ...noNamespace], nameIndex.map(() => 0xff), findMetadataStream(bytes, '#~'));
 }
 
 // lists a file with the path of each row, like `Kept.Run()`
@@ -34,6 +50,100 @@ test("dotnet engine skips a constructor whose body it can't read and counts it i
 
     expect(paths.filter(path => /^(Broken|Kept)/.test(path))).toEqual(['Broken', 'Broken.Value', 'Kept', 'Kept.Run()']);
     expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+});
+
+test("dotnet engine skips a type whose name it can't read and keeps listing and reading the other types", async () => {
+    const engine = connect();
+    const text = `
+        public class Wobble { public int Value; }
+        public static class Kept { public static int Read() => 42; public static Wobble Make() => new Wobble(); }`;
+    const bytes = await compileBytes('BrokenName', text);
+    damageTypeName(bytes, 'Wobble');
+
+    const { listing, rows, paths } = await listPaths(engine, 'BrokenName.dll', bytes);
+    const { key } = rows[paths.indexOf('Kept')];
+
+    expect(paths.filter(path => !path.startsWith('References'))).toEqual(['Kept', 'Kept.Read()', 'Kept.Make()']);
+    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+    expect((await engine.read(1, key, 'csharp')).text).toContain('return 42;');
+    expect((await engine.read(1, key, 'il')).text).toContain('ldc.i4.s 42');
+});
+
+test("dotnet engine skips a nested type whose name it can't read and keeps listing and reading the outer type", async () => {
+    const engine = connect();
+    const text = 'public class Outer { public int Value; public class Wobble { } public class Kept { } }';
+    const bytes = await compileBytes('BrokenNestedName', text);
+    damageTypeName(bytes, 'Wobble');
+
+    const { listing, rows, paths } = await listPaths(engine, 'BrokenNestedName.dll', bytes);
+
+    expect(paths.filter(path => path.startsWith('Outer') && !path.endsWith('()'))).toEqual(['Outer', 'Outer.Value', 'Outer.Kept']);
+    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+    expect((await engine.read(1, rows[paths.indexOf('Outer')].key, 'csharp')).text).toContain('public int Value;');
+});
+
+test("dotnet engine skips a type whose name it can't read in a file with more than 64 KB of names", async () => {
+    const engine = connect();
+    const methods = Array.from({ length: 300 }, (_, index) => `public void ${'Long'.repeat(60)}${index}() { }`);
+    const text = `public class Wobble { } public class Kept { public Wobble Value; public int Read() => 42; } public class Large { ${methods.join(' ')} }`;
+    const bytes = await compileBytes('BrokenLargeName', text);
+    damageTypeName(bytes, 'Wobble');
+
+    const { listing, rows, paths } = await listPaths(engine, 'BrokenLargeName.dll', bytes);
+
+    expect(paths).toContain('Kept.Value');
+    expect(paths.filter(path => path.startsWith('Large.Long'))).toHaveLength(300);
+    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+    expect((await engine.read(1, rows[paths.indexOf('Kept')].key, 'csharp')).text).toContain('return 42;');
+});
+
+test("dotnet engine also counts the types nested in a type whose name it can't read", async () => {
+    const text = 'public class Wobble { public class Inner { } } public class Kept { }';
+    const bytes = await compileBytes('BrokenOuterName', text);
+    damageTypeName(bytes, 'Wobble');
+
+    const { listing, paths } = await listPaths(connect(), 'BrokenOuterName.dll', bytes);
+
+    expect(paths).toContain('Kept');
+    expect(paths).not.toContain('Inner');
+    expect(listing.note).toBe("2 symbols that the engine can't read not shown");
+});
+
+test("dotnet engine skips a type whose namespace it can't read and keeps listing the other types", async () => {
+    const bytes = await compileBytes('BrokenNamespace', 'namespace Lib { public class Wobble { } public class Kept { } }');
+    const strings = findMetadataStream(bytes, '#Strings');
+    const heap = Buffer.from(bytes.subarray(strings.start, strings.end));
+    const [name, space] = ['Wobble', 'Lib'].map(text => heap.indexOf(`\0${text}\0`) + 1);
+    const row = [name & 0xff, name >> 8, space & 0xff, space >> 8];
+    patchBytes(bytes, row, [name & 0xff, name >> 8, 0xff, 0xff], findMetadataStream(bytes, '#~'));
+
+    const { listing, paths } = await listPaths(connect(), 'BrokenNamespace.dll', bytes);
+
+    expect(paths.filter(path => !path.startsWith('References') && !path.endsWith('()'))).toEqual(['Lib', 'Lib.Kept']);
+    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+});
+
+test("dotnet engine finds the users of a type in a file whose types use, extend and return a type whose name it can't read", async () => {
+    const engine = connect();
+    const text = `
+        public class Shape { }
+        public class Wobble { public System.Func<object> Make() => () => new Shape(); }
+        public class Sub : Wobble { }
+        public class Kept
+        {
+            public object Create() => new Wobble();
+            public object Make() => new Shape();
+            public Shape Value;
+            public Wobble Find(Shape shape) => null;
+        }`;
+    const bytes = await compileBytes('BrokenUser', text);
+    damageTypeName(bytes, 'Wobble');
+
+    const { rows, paths } = await listPaths(engine, 'BrokenUser.dll', bytes);
+    const targetOf = (path: string) => formatTarget({ fileId: 1, key: rows[paths.indexOf(path)].key });
+    const references = await engine.findReferences(targetOf('Shape'), 'csharp');
+
+    expect(references.map(reference => reference.user)).toEqual(['Kept.Make()', 'Kept.Value', 'Kept.Find(Shape)'].map(targetOf));
 });
 
 test('dotnet engine lists a type that a crafted file nests in 2 types once and keeps reading the file', async () => {

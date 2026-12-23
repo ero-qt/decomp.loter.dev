@@ -30,6 +30,9 @@ internal sealed partial class Session
 
     private readonly Dictionary<int, PEFile> _files = [];
 
+    // file id -> the types whose name or namespace the engine can't read
+    private readonly Dictionary<int, HashSet<TypeDefinitionHandle>> _unreadableTypes = [];
+
     // file id -> the type system of the file with the other open files that it references, built on the first call that
     // needs it
     private readonly Dictionary<int, DecompilerTypeSystem> _typeSystems = [];
@@ -60,6 +63,7 @@ internal sealed partial class Session
         }
 
         PEFile file = ReadFile(name, bytes);
+        _unreadableTypes.Add(fileId, UnreadableTypes.FindAndEmptyNames(file.Metadata));
         _files.Add(fileId, file);
 
         // drops the type systems of the files that reference the new one because they then read its types from it
@@ -75,6 +79,7 @@ internal sealed partial class Session
         DropUsersState(file);
         _cuts.Remove(fileId);
         _files.Remove(fileId);
+        _unreadableTypes.Remove(fileId);
         file.Dispose();
     }
 
@@ -97,6 +102,7 @@ internal sealed partial class Session
         }
 
         _files.Clear();
+        _unreadableTypes.Clear();
         _typeSystems.Clear();
         _rows.Clear();
         _missingFiles.Clear();
@@ -289,7 +295,8 @@ internal sealed partial class Session
 
         try
         {
-            fileRows = await SymbolRows.ListAsync(file, GetTypeSystem(fileId, file).MainModule, _settings, listingCancellation);
+            MetadataModule module = GetTypeSystem(fileId, file).MainModule;
+            fileRows = await SymbolRows.ListAsync(file, module, _unreadableTypes[fileId], _settings, listingCancellation);
         }
         catch (Exception exception) when (exception is not CanceledCallException)
         {

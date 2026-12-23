@@ -4,11 +4,11 @@ The site ships these parts of other projects. Each keeps its own license.
 
 ## Vineflower
 
-The Java engine decompiles classes with [Vineflower](https://github.com/Vineflower/vineflower) 1.12.0, which grew out of JetBrains' Fernflower. It's under the Apache License 2.0, whose text is at the end of this file.
+The Java engine decompiles classes with [Vineflower](https://github.com/Vineflower/vineflower), which grew out of JetBrains' Fernflower. It's under the Apache License 2.0, whose text is at the end of this file.
 
 ## @run-slicer/vf
 
-[@run-slicer/vf](https://github.com/run-slicer/vf) 0.6.4-1.12.0 builds Vineflower for JavaScript. Its copyright line is "Copyright (c) 2024 Matouš Kučera". Its own code is under the MIT License, whose text is at the end of this file.
+[@run-slicer/vf](https://github.com/run-slicer/vf) builds Vineflower for JavaScript. Its copyright line is "Copyright (c) 2024 Matouš Kučera". Its own code is under the MIT License, whose text is at the end of this file.
 
 ## TeaVM
 
@@ -16,11 +16,11 @@ The Java engine decompiles classes with [Vineflower](https://github.com/Vineflow
 
 ## @katana-project/asm
 
-The Java engine reads class files and writes their bytecode with [@katana-project/asm](https://github.com/katana-project/asm) 0.25.4. Its copyright line is "Copyright (c) 2024 Matouš Kučera". It's under the MIT License, whose text is at the end of this file.
+The Java engine reads class files and writes their bytecode with [@katana-project/asm](https://github.com/katana-project/asm). Its copyright line is "Copyright (c) 2024 Matouš Kučera". It's under the MIT License, whose text is at the end of this file.
 
 ## ICSharpCode.Decompiler
 
-The .NET engine decompiles assemblies with [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy) 11.3.0.10298, the decompiler of ILSpy. Its copyright line is "Copyright 2011-2026 AlphaSierraPapa". It's under the MIT License, whose text is at the end of this file.
+The .NET engine decompiles assemblies with [ICSharpCode.Decompiler](https://github.com/icsharpcode/ILSpy), the decompiler of ILSpy. Its copyright line is "Copyright 2011-2026 AlphaSierraPapa". It's under the MIT License, whose text is at the end of this file.
 
 ## Humanizer
 
@@ -28,19 +28,19 @@ ICSharpCode.Decompiler includes the code of [Humanizer](https://github.com/Human
 
 ## LibCpp2IL
 
-The IL2CPP engine reads a game's metadata and binary with [LibCpp2IL](https://github.com/SamboyCoding/Cpp2IL) 2022.1.0-pre-release.21, the library part of Cpp2IL. Its copyright line is "Copyright © Samboy063 2019-2023". It's under the MIT License, whose text is at the end of this file.
+The IL2CPP engine reads a game's metadata and binary with [LibCpp2IL](https://github.com/SamboyCoding/Cpp2IL), the library part of Cpp2IL. Its copyright line is "Copyright © Samboy063 2019-2023". It's under the MIT License, whose text is at the end of this file.
 
 ## WasmDisassembler
 
-LibCpp2IL uses [WasmDisassembler](https://github.com/SamboyCoding/Cpp2IL) 2022.1.0-pre-release.21 from the same repository. It's under the MIT License, whose text is at the end of this file.
+LibCpp2IL uses [WasmDisassembler](https://github.com/SamboyCoding/Cpp2IL) from the same repository. It's under the MIT License, whose text is at the end of this file.
 
 ## AssetRipper.Primitives
 
-LibCpp2IL reads Unity versions with [AssetRipper.Primitives](https://github.com/AssetRipper/AssetRipper.Primitives) 3.2.0. Its copyright line is "Copyright (c) 2022-2025 ds5678". It's under the MIT License, whose text is at the end of this file.
+LibCpp2IL reads Unity versions with [AssetRipper.Primitives](https://github.com/AssetRipper/AssetRipper.Primitives). Its copyright line is "Copyright (c) 2022-2025 ds5678". It's under the MIT License, whose text is at the end of this file.
 
 ## .NET runtime
 
-The .NET and IL2CPP engines run in the .NET runtime 11.0.0 for WebAssembly, with the parts of the .NET libraries that their build keeps. It's under the MIT License with this copyright line, "Copyright (c) .NET Foundation and Contributors". The runtime ships code of other projects too. Their notices are in `engines/dotnet/THIRD-PARTY-NOTICES.TXT` on the site, which the build copies from the runtime's package.
+The .NET and IL2CPP engines run in the .NET runtime for WebAssembly, with the parts of the .NET libraries that their build keeps. It's under the MIT License with this copyright line, "Copyright (c) .NET Foundation and Contributors". The runtime ships code of other projects too. Their notices are in `engines/dotnet/THIRD-PARTY-NOTICES.TXT` on the site, which the build copies from the runtime's package.
 
 ## Rizin
 
@@ -729,7 +729,7 @@ Software.
 
 ## VS Code
 
-The site's workbench and editor are VS Code's, built for the browser by [@codingame/monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api) 39.0.4 and its service override packages. These packages bundle VS Code's [vscode-textmate](https://github.com/microsoft/vscode-textmate) and [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma), which color code with TextMate grammars. Their package files list the MIT License, whose text is at the end of this file. VS Code's files start with this copyright line, "Copyright (c) Microsoft Corporation. All rights reserved."
+The site's workbench and editor are VS Code's, built for the browser by [@codingame/monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api) and its service override packages. These packages bundle VS Code's [vscode-textmate](https://github.com/microsoft/vscode-textmate) and [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma), which color code with TextMate grammars. Their package files list the MIT License, whose text is at the end of this file. VS Code's files start with this copyright line, "Copyright (c) Microsoft Corporation. All rights reserved."
 
 ## Oniguruma
 
@@ -737,11 +737,11 @@ vscode-oniguruma's `onig.wasm` is [Oniguruma](https://github.com/kkos/oniguruma)
 
 ## Java grammar
 
-Java code and the declarations in bytecode get their colors from the Java grammar of VS Code's Java extension, which the site takes from [@codingame/monaco-vscode-java-default-extension](https://github.com/CodinGame/monaco-vscode-api) 39.0.4. The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [redhat-developer/vscode-java](https://github.com/redhat-developer/vscode-java), as a note in the grammar's file tells.
+Java code and the declarations in bytecode get their colors from the Java grammar of VS Code's Java extension, which the site takes from [@codingame/monaco-vscode-java-default-extension](https://github.com/CodinGame/monaco-vscode-api). The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [redhat-developer/vscode-java](https://github.com/redhat-developer/vscode-java), as a note in the grammar's file tells.
 
 ## C# grammar
 
-C# code gets its colors from the C# grammar of VS Code's C# extension, which the site takes from [@codingame/monaco-vscode-csharp-default-extension](https://github.com/CodinGame/monaco-vscode-api) 39.0.4. The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [dotnet/csharp-tmLanguage](https://github.com/dotnet/csharp-tmLanguage), a project under the MIT License, as a note in the grammar's file tells.
+C# code gets its colors from the C# grammar of VS Code's C# extension, which the site takes from [@codingame/monaco-vscode-csharp-default-extension](https://github.com/CodinGame/monaco-vscode-api). The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [dotnet/csharp-tmLanguage](https://github.com/dotnet/csharp-tmLanguage), a project under the MIT License, as a note in the grammar's file tells.
 
 ## IL grammar
 
@@ -749,11 +749,11 @@ IL code gets its colors from a modified copy of the grammar `il-assembly.tmLangu
 
 ## C grammar
 
-C code gets its colors from the C grammar of VS Code's C/C++ extension, which the site takes from [@codingame/monaco-vscode-cpp-default-extension](https://github.com/CodinGame/monaco-vscode-api) 39.0.4. The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [jeff-hykin/better-c-syntax](https://github.com/jeff-hykin/better-c-syntax), as a note in the grammar's file tells.
+C code gets its colors from the C grammar of VS Code's C/C++ extension, which the site takes from [@codingame/monaco-vscode-cpp-default-extension](https://github.com/CodinGame/monaco-vscode-api). The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [jeff-hykin/better-c-syntax](https://github.com/jeff-hykin/better-c-syntax), as a note in the grammar's file tells.
 
 ## Codicons
 
-The tree's icons and the workbench's icon font are [Codicons](https://github.com/microsoft/vscode-codicons) 0.0.46-24. The icons are under the Creative Commons Attribution 4.0 International license:
+The tree's icons and the workbench's icon font are [Codicons](https://github.com/microsoft/vscode-codicons). The icons are under the Creative Commons Attribution 4.0 International license:
 
 ```
 Attribution 4.0 International
@@ -1161,15 +1161,15 @@ Their code is under the MIT License, whose text is at the end of this file. Its 
 
 ## @vscode/diff
 
-The editor compares texts with [@vscode/diff](https://github.com/microsoft/vscode-diff) 0.0.2-7. Its copyright line is "Copyright (c) Microsoft Corporation." It's under the MIT License, whose text is at the end of this file.
+The editor compares texts with [@vscode/diff](https://github.com/microsoft/vscode-diff). Its copyright line is "Copyright (c) Microsoft Corporation." It's under the MIT License, whose text is at the end of this file.
 
 ## @vscode/iconv-lite-umd
 
-The workbench decodes texts with [@vscode/iconv-lite-umd](https://github.com/microsoft/vscode-iconv-lite-umd) 0.7.1. Its copyright line is "Copyright (c) Microsoft Corporation." It's under the MIT License, whose text is at the end of this file.
+The workbench decodes texts with [@vscode/iconv-lite-umd](https://github.com/microsoft/vscode-iconv-lite-umd). Its copyright line is "Copyright (c) Microsoft Corporation." It's under the MIT License, whose text is at the end of this file.
 
 ## jschardet
 
-The workbench guesses the encoding of texts with [jschardet](https://github.com/aadsm/jschardet) 3.1.4, under the GNU Lesser General Public License 2.1 or later:
+The workbench guesses the encoding of texts with [jschardet](https://github.com/aadsm/jschardet), under the GNU Lesser General Public License 2.1 or later:
 
 ```
                   GNU LESSER GENERAL PUBLIC LICENSE
@@ -1680,11 +1680,11 @@ That's all there is to it!
 
 ## DOMPurify
 
-The workbench cleans HTML with [DOMPurify](https://github.com/cure53/DOMPurify) 3.4.17, (c) Cure53 and other contributors. It's under the Apache License 2.0 or the Mozilla Public License 2.0. The site uses it under the Apache License 2.0, whose text is at the end of this file.
+The workbench cleans HTML with [DOMPurify](https://github.com/cure53/DOMPurify), (c) Cure53 and other contributors. It's under the Apache License 2.0 or the Mozilla Public License 2.0. The site uses it under the Apache License 2.0, whose text is at the end of this file.
 
 ## marked
 
-The workbench writes Markdown with [marked](https://github.com/markedjs/marked) 14.0.0:
+The workbench writes Markdown with [marked](https://github.com/markedjs/marked):
 
 ```
 # License information
@@ -1735,7 +1735,7 @@ This software is provided by the copyright holders and contributors “as is” 
 
 ## KaTeX
 
-The workbench writes math in Markdown with [KaTeX](https://github.com/KaTeX/KaTeX) 0.16.47. Its copyright line is "Copyright (c) 2013-2020 Khan Academy and other contributors". It's under the MIT License, whose text is at the end of this file.
+The workbench writes math in Markdown with [KaTeX](https://github.com/KaTeX/KaTeX). Its copyright line is "Copyright (c) 2013-2020 Khan Academy and other contributors". It's under the MIT License, whose text is at the end of this file.
 
 ## Apache License 2.0
 

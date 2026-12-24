@@ -4,6 +4,7 @@ import type { Uri } from 'vscode';
 import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { parseDocumentPath } from './document-paths';
+import { DocumentTabs } from './document-tabs';
 import { RowDocuments } from './documents';
 import { listExtensions } from './engines';
 import { type OpenFile, OpenFiles } from './files';
@@ -23,6 +24,7 @@ import { formatShowBesideCommand } from './view-menus';
 const { engines, errorTexts } = await siteEngines;
 const openFiles = new OpenFiles(engines);
 const documents = new RowDocuments(openFiles);
+const tabs = new DocumentTabs(openFiles, documents);
 const features = new SymbolFeatures(openFiles, documents);
 const tree = new SymbolsTree(openFiles);
 const view = vscode.window.createTreeView(symbolsViewId, { treeDataProvider: tree, showCollapseAll: true });
@@ -127,14 +129,14 @@ vscode.commands.registerCommand('decomp.close', (viewRow: ViewRow | undefined = 
 vscode.commands.registerCommand('decomp.showRow', (file: OpenFile, row: Row) => {
     clickedRow = { file, row };
 
-    return documents.show(file, row);
+    return tabs.show(file, row);
 });
 for (const siteEngine of engines) {
     for (const { id } of siteEngine.manifest.views) {
         vscode.commands.registerCommand(formatShowBesideCommand(siteEngine.manifest.id, id), (source?: ViewRow | Uri) => {
             const target = readTarget(siteEngine.manifest.id, source);
 
-            return target && documents.showBeside(siteEngine, target, id);
+            return target && tabs.showBeside(siteEngine, target, id);
         });
     }
 }

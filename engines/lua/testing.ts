@@ -1,5 +1,6 @@
 import type { Engine } from '#contract/engine';
 import { useEngine } from '../shared/testing';
+import { zipFile } from '../shared/zip-testing';
 import { findCompileCommand } from './fixture/build';
 import { createLuaHandlers } from './handlers';
 
@@ -33,4 +34,14 @@ export async function replaceSourceName(file: File, name: string): Promise<File>
     const text = Buffer.from(await file.bytes()).toString('latin1');
 
     return new File([Buffer.from(text.replaceAll('@shapes.lua', name), 'latin1')], 'compiled.luac');
+}
+
+/** Packs a text or bytes for each path into `game.love`, which is a zip file like any LÖVE game. */
+export function packGame(entries: Record<string, string | Uint8Array>): File {
+    const encoder = new TextEncoder();
+    const packed = Object.entries(entries).map(([name, content]) => {
+        return { name, bytes: typeof content === 'string' ? encoder.encode(content) : content };
+    });
+
+    return new File([zipFile(packed)], 'game.love');
 }

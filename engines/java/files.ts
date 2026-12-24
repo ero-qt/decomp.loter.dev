@@ -1,4 +1,5 @@
 import { failed, ok, type Reply } from '#contract/reply';
+import { writeNotShown } from '../shared/notes';
 import { openZip, type Zip, ZipError } from '../shared/zip';
 import { type ClassSymbols, type ClassUses, readDeclarations, readSymbols, readUses } from './classfile';
 import { type MemberSymbols, readMembers } from './members';
@@ -22,8 +23,6 @@ export interface JavaFile {
     /** The text on the file's row, which counts the classes that the engine leaves out. */
     note: string;
 }
-
-const listFormat = new Intl.ListFormat('en');
 
 // checks whether bytes start like a class file
 function isClassFile(bytes: Uint8Array): boolean {
@@ -82,10 +81,6 @@ export function isShown({ classes, outers }: Pick<JavaFile, 'classes' | 'outers'
     }
 
     return true;
-}
-
-function countText(count: number, one: string, many: string): string[] {
-    return count === 0 ? [] : [count === 1 ? `1 ${one}` : `${count} ${many}`];
 }
 
 // checks whether an entry's path fits its class's name, like `a/B.class` for `a/B`, also below a folder like
@@ -151,14 +146,13 @@ export async function readFile(name: string, bytes: Uint8Array, signal: AbortSig
     const nested = zip.names.filter(entry => /\.jar$/i.test(entry)).length;
     const unshown = [...classes.keys()].filter(className => !isShown({ classes, outers }, findTop({ outers }, className))).length;
 
-    const notes = [
-        ...countText(misplaced, "class whose name doesn't match its path", "classes whose names don't match their paths"),
-        ...countText(unreadable, "class that the engine can't read", "classes that the engine can't read"),
-        ...countText(versioned, 'class for newer Java versions', 'classes for newer Java versions'),
-        ...countText(nested, 'nested JAR', 'nested JARs'),
-        ...countText(unshown, 'local or anonymous class without its outer class', 'local or anonymous classes without their outer classes'),
-    ];
-    const note = notes.length > 0 ? `${listFormat.format(notes)} not shown` : '';
+    const note = writeNotShown(
+        [misplaced, "class whose name doesn't match its path", "classes whose names don't match their paths"],
+        [unreadable, "class that the engine can't read", "classes that the engine can't read"],
+        [versioned, 'class for newer Java versions', 'classes for newer Java versions'],
+        [nested, 'nested JAR', 'nested JARs'],
+        [unshown, 'local or anonymous class without its outer class', 'local or anonymous classes without their outer classes'],
+    );
 
     if (classes.size === 0 && firstError !== undefined) {
         return failed(`The engine can't read ${name}: ${firstError instanceof Error ? firstError.message : String(firstError)}`);

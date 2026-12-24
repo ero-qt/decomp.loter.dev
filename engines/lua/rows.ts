@@ -1,45 +1,44 @@
 import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
+import { type Declaration, findDeclarations } from './document';
+import type { Script } from './files';
 
-/** The rows of an open file with the function of each row. */
+/** A script with its row, which the rows of the script's functions follow in the order of the text. */
+export interface ListedScript extends Omit<Script, 'functions'> {
+    /** The index of the script's row. */
+    firstRow: number;
+    /** The function of each row after the script's row. */
+    rowFunctions: UnluacProtoMeta[];
+    /** The declaration of each row from the script's row on. */
+    declarations: Declaration[];
+}
+
+/** The rows of an open file with the file's scripts in the order of their rows. */
 export interface LuaRows {
     rows: Row[];
-    /** Row index -> the row's function, which is the main function for the script's row. */
-    rowFunctions: UnluacProtoMeta[];
+    scripts: ListedScript[];
+}
+
+/** Finds the script of a script's or a function's row, or returns `undefined` for a folder's row. */
+export function findRowScript({ scripts }: LuaRows, index: number): ListedScript | undefined {
+    return scripts.findLast(({ firstRow }) => firstRow <= index);
 }
 
 /**
- * Returns the source file's path from the debug name of a script's main function, or an empty text without one. Only
- * reads a name that starts with `@` as a path because Lua puts `=` before any other label and uses the text of a script
- * from a string as the script's name.
+ * Lists a flat row for each folder with its whole path, then a row for each script, which has its own document, with a
+ * row for each of the script's functions with a name after it. A function is below the nearest function around it that
+ * has a name, else below the script.
  */
-export function findSourcePath(debugName: string | null): string {
-    return debugName?.startsWith('@') ? debugName.slice(1) : '';
-}
-
-// returns the source file's name, or the bytecode file's name with `.lua` in place of `.luac`
-function findScriptName(fileName: string, debugName: string | null): string {
-    return findSourcePath(debugName).split(/[/\\]/).at(-1) || fileName.replace(/\.luac$/i, '.lua');
-}
-
-/**
- * Lists a row for the script, then a row for each function with a name in the order of the decompiled text. A function
- * is below the nearest function around it that has a name, else below the script, which has its own document. The
- * functions are in the order of their ids, which starts with the script's main function.
- */
-export function listRows(fileName: string, functions: UnluacProtoMeta[]): LuaRows {
-    const [main] = functions;
+export function listRows(scripts: Script[]): LuaRows {
     const rows: Row[] = [];
-    const rowFunctions: UnluacProtoMeta[] = [];
 
-    function add(rowFunction: UnluacProtoMeta, row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>): number {
-        rowFunctions.push(rowFunction);
-
+    function add(row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>): number {
         return rows.push({ ...row, key: rows.length, detail: '', hiddenViews: 0 }) - 1;
     }
 
-    function addInnerFunctions({ children }: UnluacProtoMeta, parent: number) {
+    // adds the rows of the functions inside a function, with the function of each row in `rowFunctions`
+    function addInnerFunctions(functions: UnluacProtoMeta[], { children }: UnluacProtoMeta, parent: number, rowFunctions: UnluacProtoMeta[]) {
         // sorts the functions by their lines because LuaJIT stores the functions backwards. A function that the text
         // leaves out doesn't have a line or a name
         const inner = children
@@ -47,12 +46,30 @@ export function listRows(fileName: string, functions: UnluacProtoMeta[]): LuaRow
             .sort((first, second) => (first.generatedLineStart ?? 0) - (second.generatedLineStart ?? 0));
 
         for (const child of inner) {
-            addInnerFunctions(child, child.name ? add(child, { kind: 'function', flags: 0, name: child.name, parent }) : parent);
+            let innerParent = parent;
+            if (child.name) {
+                innerParent = add({ kind: 'function', flags: 0, name: child.name, parent });
+                rowFunctions.push(child);
+            }
+
+            addInnerFunctions(functions, child, innerParent, rowFunctions);
         }
     }
 
-    const script = add(main, { kind: 'resource', flags: flagsOf('', 'document'), name: findScriptName(fileName, main.name), parent: -1 });
-    addInnerFunctions(main, script);
+    const folders = [...new Set(scripts.map(script => script.folder))].filter(folder => folder !== '').sort();
+    // folder's path -> the index of the folder's row
+    const folderRows = new Map(folders.map(name => [name, add({ kind: 'section', flags: 0, name, parent: -1 })]));
 
-    return { rows, rowFunctions };
+    const listed = scripts.map(({ functions, ...script }) => {
+        const parent = folderRows.get(script.folder) ?? -1;
+        const firstRow = add({ kind: 'resource', flags: flagsOf('', 'document'), name: script.name, parent });
+        const rowFunctions: UnluacProtoMeta[] = [];
+        if (functions.length > 0) {
+            addInnerFunctions(functions, functions[0], firstRow, rowFunctions);
+        }
+
+        return { ...script, firstRow, rowFunctions, declarations: findDeclarations(script.text, rowFunctions) };
+    });
+
+    return { rows, scripts: listed };
 }

@@ -5,7 +5,7 @@ import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { files } from './fixture';
-import { compileSource, replaceSourceName, useLuaEngine } from './testing';
+import { compileSource, packGame, replaceSourceName, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -135,6 +135,21 @@ test("lua engine describes a script with the whole path of its source, and witho
 
     expect(await readSource('@src/ab.lua', 'ab.lua')).toEqual(['source', 'src/ab.lua']);
     expect(await readSource('=src/ab.lua', 'compiled.lua')).toBeUndefined();
+});
+
+test("lua engine describes an archive's folder, scripts and functions and resolves each to itself", async () => {
+    const engine = connect();
+    const bytes = await files.lua51.bytes();
+    const targetOf = await openFile(engine, packGame({ 'main.lua': 'return 1', 'libs/hump/shapes.luac': bytes }));
+    const targets = ['main.lua', 'libs/hump', 'libs/hump.shapes.lua', 'libs/hump.shapes.lua.Shape.area'].map(targetOf);
+
+    expect(await Promise.all(targets.map(target => engine.describe(target, 'lua')))).toEqual([
+        { text: 'main.lua', container: null, facts: [['format', 'Lua source']], missingFile: null },
+        { text: 'libs/hump', container: null, facts: [], missingFile: null },
+        { text: 'shapes.lua', container: 'libs/hump', facts: [['format', 'Lua 5.1'], ['source', 'shapes.lua']], missingFile: null },
+        { text: 'function Shape:area()', container: 'shapes.lua', facts: [['lines', '24-26']], missingFile: null },
+    ]);
+    expect(await Promise.all(targets.map(target => engine.resolve(target)))).toEqual(targets);
 });
 
 test("lua engine doesn't describe or resolve a local, a symbol outside the open files, an unknown row or a closed file's row", async () => {

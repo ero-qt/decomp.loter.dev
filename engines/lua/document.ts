@@ -1,7 +1,8 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
+import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
-import type { OpenFile } from './handlers';
-import type { LuaRows } from './rows';
+import type { UnluacProtoMeta } from 'unluac-js';
+import type { ListedScript } from './rows';
 
 /** The places of a function in the decompiled text, or the whole text with an empty name for the script. */
 export interface Declaration {
@@ -48,24 +49,21 @@ function findName(line: string, name: string): Pick<Declaration, 'start' | 'name
     return { start: lineBeforeParameters.lastIndexOf('function'), nameStart: 0, nameLength: 0 };
 }
 
-/** Finds the declaration of each row's function in the decompiled text, with the whole text for the script. */
-export function findDeclarations(text: string, { rows, rowFunctions }: LuaRows): Declaration[] {
-    const lines = text.split('\n');
+/** Finds the whole text as the script's declaration, then the declaration of each row's function in the text. */
+export function findDeclarations(text: string, rowFunctions: UnluacProtoMeta[]): Declaration[] {
+    // doesn't split the text of a script without functions because plain source can have 16 MB of empty lines
+    const lines = rowFunctions.length > 0 ? text.split('\n') : [];
     const lineStarts = [0];
     for (const line of lines) {
         lineStarts.push(lineStarts.at(-1)! + line.length + 1);
     }
 
-    return rows.map(({ name }, index) => {
-        if (index === 0) {
-            return { start: 0, nameStart: 0, nameLength: 0, parametersStart: 0, end: text.length };
-        }
-
-        // takes the lines without a check because unluac-js reads a function's name from its declaration in the text
-        const { generatedLineStart, generatedLineEnd } = rowFunctions[index];
+    const declarations = rowFunctions.map(({ name, generatedLineStart, generatedLineEnd }) => {
+        // takes the name and the lines without a check because unluac-js reads a function's name from its declaration
+        // in the text
         const firstLine = generatedLineStart! - 1;
         const lastLine = generatedLineEnd! - 1;
-        const { start, nameStart, nameLength } = findName(lines[firstLine], name);
+        const { start, nameStart, nameLength } = findName(lines[firstLine], name!);
 
         return {
             start: lineStarts[firstLine] + start,
@@ -76,15 +74,17 @@ export function findDeclarations(text: string, { rows, rowFunctions }: LuaRows):
             end: lineStarts[lastLine] + lines[lastLine].indexOf('end') + 'end'.length,
         };
     });
+
+    return [{ start: 0, nameStart: 0, nameLength: 0, parametersStart: 0, end: text.length }, ...declarations];
 }
 
 /**
  * Writes the document of a script, whose text declares each function at its name. Declares the script itself with an
  * empty token at the text's start because the text doesn't have the script's name.
  */
-export function writeScript(fileId: number, { text, rows, declarations }: OpenFile): Document {
-    const tokens = rows.map(({ kind, key }, index): Token => {
-        const { nameStart, nameLength } = declarations[index];
+export function writeScript(fileId: number, rows: Row[], { text, firstRow, declarations }: ListedScript): Document {
+    const tokens = declarations.map(({ nameStart, nameLength }, index): Token => {
+        const { kind, key } = rows[firstRow + index];
 
         return { start: nameStart, length: nameLength, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
     });

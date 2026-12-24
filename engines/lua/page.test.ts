@@ -3,6 +3,7 @@ import { readCursor, readHover, readLines, readResults, readUntil, readWordColor
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
+import { packGame } from './testing';
 
 const openWorkbench = startWorkbench();
 // the start of the method codicon's path, which the icon of a function's row draws
@@ -83,6 +84,26 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
     await page.locator('.quick-input-list .monaco-list-row').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(() => readCursor(page), 'Ln 3, Col 19')).toBe('Ln 3, Col 19');
+}, testTimeoutMs);
+
+test('dropped LÖVE game lists its folder and scripts and opens a plain and a compiled script', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({ 'main.lua': '-- starts the game\nlocal title = "Shapes"', 'libs/shapes.lua': await fixture.file.bytes() });
+
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love', 'libs');
+
+    expect(await readRowTexts(page)).toEqual(['game.love', 'libs', 'shapes.lua', 'main.lua']);
+
+    await findRow(page, 'main.lua').click();
+    await waitForTabs(page, 'About', 'main.lua');
+    expect(await readUntil(async () => (await readLines(page))[1], 'local title = "Shapes"')).toBe('local title = "Shapes"');
+    expect(await readUntil(() => readWordColor(page, 'local title', 'local'), '#609fd2')).toBe('#609fd2');
+
+    await findRow(page, 'shapes.lua').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    expect(violations).toEqual([]);
 }, testTimeoutMs);
 
 test("page refuses dropped Lua bytecode when the decompiler's wasm file doesn't load and opens the next file", async () => {

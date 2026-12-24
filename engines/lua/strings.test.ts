@@ -1,9 +1,11 @@
 import { parseTarget } from '#contract/document';
-import { readRows, type Row } from '#contract/rows';
+import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
+import type { Script } from './files';
 import { files } from './fixture';
+import { listRows } from './rows';
 import { listStrings } from './strings';
-import { breakReads, compileSource, useLuaEngine } from './testing';
+import { breakReads, compileSource, packGame, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -184,12 +186,11 @@ test("lua engine lists the strings of functions that the decompiler can't write 
     ]);
 });
 
-// lists the texts of the strings in a decompiled text without functions
+// lists the texts of the strings in a script's text without functions
 function listTexts(text: string): string[] {
-    const rows: Row[] = [{ kind: 'resource', flags: 0, key: 0, name: 'shapes.lua', detail: '', parent: -1, hiddenViews: 0 }];
-    const declarations = [{ start: 0, nameStart: 0, nameLength: 0, parametersStart: 0, end: text.length }];
+    const script: Script = { name: 'shapes.lua', folder: '', text, dialect: 'lua5.1', sourcePath: '', functions: [], incompleteCount: 0 };
 
-    return listStrings(1, { text, rows, declarations }).map(string => string.text);
+    return listStrings(1, listRows([script])).map(string => string.text);
 }
 
 test("lua engine skips the decompiler's comments and the line end after the start of a long string", () => {
@@ -203,4 +204,67 @@ test("lua engine doesn't list the quotes in a comment without an end", () => {
 test('lua engine lists the strings before a quote or a bracket without an end', () => {
     expect(listTexts('return "a" --[[ [[b]] "c ]]\n')).toEqual(['a']);
     expect(listTexts('return "a" --[[ [[b]] [[c\n')).toEqual(['a']);
+});
+
+test('lua engine lists the strings of plain source with every escape of Lua', () => {
+    const literals = {
+        [String.raw`"\a\b\f\v\n\r\t"`]: '\x07\b\f\v\n\r\t',
+        [String.raw`'\'\"\\'`]: `'"\\`,
+        [String.raw`"h\xC3\xa9llo \226\x9C\147"`]: 'héllo ✓',
+        [String.raw`"\xff!"`]: '\ufffd!',
+        [String.raw`"\u{48}\u{e9}\u{1F600}"`]: 'Hé😀',
+        [String.raw`"\u{7FFFFFFF}"`]: '\ufffd',
+        '"first\\\nsecond"': 'first\nsecond',
+        '"first\\z\n    \n    second"': 'firstsecond',
+        '"ends with spaces\\z  "': 'ends with spaces',
+        // spaces outside ASCII, which Lua doesn't skip
+        '"first\\z \u00a0second\\z\u3000third"': 'first\u00a0second\u3000third',
+        // the 2 bytes of `é` on 2 lines
+        '"h\\195\\z\n    \\169llo"': 'héllo',
+        // the 2 surrogates of an emoji, which Lua writes as broken bytes
+        [String.raw`"\u{D83D}\u{DE00}"`]: '\ufffd\ufffd',
+    };
+
+    expect(listTexts(`return ${Object.keys(literals).join(', ')}\n`)).toEqual(Object.values(literals));
+});
+
+test("lua engine skips plain source's comments with equals signs in the brackets and its first line after a `#`", () => {
+    expect(listTexts(`#!/usr/bin/env "lua"\nreturn "a" --[==[ "b" ]] "c"\n"d" ]==], "e" --[=[ "f"\n`)).toEqual(['a', 'e']);
+    expect(listTexts('--[= "a"\nreturn #"b"\n')).toEqual(['b']);
+});
+
+test('lua engine lists the strings of plain source that starts with a byte order mark and a line after a `#`', async () => {
+    const source = `\ufeff#!/usr/bin/env "lua"\r\nprint("a\\\r\nb")`;
+
+    expect(await readStrings(packGame({ 'main.lua': source }))).toEqual([['a\nb', 'main.lua']]);
+});
+
+test('lua engine leaves out a string without its closing quote and lists the strings of the next lines', () => {
+    expect(listTexts(`print("a)\nprint("b", 'c)\nprint('d')\n`)).toEqual(['b', 'd']);
+    expect(listTexts('print("a\\')).toEqual([]);
+});
+
+test("lua engine lists the strings of each of an archive's scripts with the script's own rows", async () => {
+    const game = packGame({
+        'main.lua': '-- "no string"\r\nprint("start", "start")',
+        'libs/first.lua': 'function area() return "start" end',
+        'libs/shapes.lua': await files.lua51.bytes(),
+    });
+
+    expect(await readStrings(game)).toEqual([
+        ['start', 'first.lua'],
+        ['héllo ✓', 'shapes.lua'],
+        ['#', 'sum'],
+        ['half perimeter: ', 'describe'],
+        [': ', 'describe'],
+        ['\n', 'describe'],
+        ['start', 'main.lua'],
+    ]);
+});
+
+test("lua engine lists the first 50,000 strings of an archive's scripts together", async () => {
+    const writeSource = (start: number) => Array.from({ length: 30000 }, (_, index) => `"${start + index}"`).join('\n');
+    const strings = await readStrings(packGame({ 'a.lua': writeSource(0), 'b.lua': writeSource(30000), 'c.lua': writeSource(60000) }));
+
+    expect([strings.length, strings[0], strings.at(-1)]).toEqual([50000, ['0', 'a.lua'], ['49999', 'b.lua']]);
 });

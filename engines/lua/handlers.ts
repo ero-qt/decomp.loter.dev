@@ -1,47 +1,30 @@
 import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { UnluacError, type UnluacRichResult } from 'unluac-js';
 import { loadOnce, refuseLoadErrors } from '../shared/loading';
-import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { describeTarget, findTargetRow } from './describe';
-import { type Declaration, findDeclarations, writeScript } from './document';
+import { writeScript } from './document';
+import { claimsFile, isArchive, maxScriptBytes, readArchive, readBytecode } from './files';
 import manifest from './manifest.json' with { type: 'json' };
-import { listRows, type LuaRows } from './rows';
+import { findRowScript, listRows, type LuaRows } from './rows';
 import { listStrings } from './strings';
 import { loadUnluac } from './unluac';
 
-/** An open file with its decompiled text, its rows and the declaration of each row's function in the text. */
+/** An open file with its rows and scripts. */
 export interface OpenFile extends LuaRows {
     name: string;
-    text: string;
-    declarations: Declaration[];
-    /** The bytecode's format as unluac-js writes it, like `lua5.1` or `luajit`. */
-    dialect: UnluacRichResult['dialect'];
-    /** The text on the file's row, which counts the functions with an error in the decompiled text. */
+    /** The text on the file's row, which counts the scripts and functions with a problem. */
     note: string;
 }
 
-// the length of the longer magic, which is Lua's
-const magicSize = 4;
-// the largest file that the engine opens, because the decompiler needs about 110 MB of memory for each MB of a file and
-// took 80 seconds for a file of 30 MB
-const maxFileBytes = 16 * 1024 * 1024;
+// the largest archive that the engine opens, because the engine reads the whole archive into memory
+const maxArchiveBytes = 512 * 1024 * 1024;
 
 // the views whose documents the engine writes
 const views = manifest.views.map(view => view.id);
 
 const refusals = createRefusals('Lua');
-
-// writes the note of the functions that have an error in the text because Lua can't express their bytecode
-function writeNote({ failedProtos }: UnluacRichResult): string {
-    if (failedProtos.length === 0) {
-        return '';
-    }
-
-    return failedProtos.length === 1 ? "1 function isn't complete." : `${failedProtos.length} functions aren't complete.`;
-}
 
 /** Returns the Lua engine's handlers, which keep the open files in memory. */
 export function createLuaHandlers(): EngineHandlers {
@@ -55,32 +38,24 @@ export function createLuaHandlers(): EngineHandlers {
     }
 
     return refuseLoadErrors({
-        async claims(_, file) {
-            const start = await readStartHex(file, magicSize);
-
-            return ok(manifest.magics.some(magic => start.startsWith(magic)));
+        async claims(name, file) {
+            return ok(await claimsFile(name, file));
         },
-        async open(fileId, name, file) {
+        async open(fileId, name, file, signal) {
+            const isGame = await isArchive(name, file);
+            const maxFileBytes = isGame ? maxArchiveBytes : maxScriptBytes;
             if (file.size > maxFileBytes) {
                 return refusals.largeFile(name, maxFileBytes);
             }
 
-            const decompile = await loadDecompiler();
-            let result: UnluacRichResult;
-            try {
-                result = await decompile(await file.bytes());
-            } catch (error) {
-                // throws any other error because the decompiler's memory stays broken for the next file after a crash
-                if (error instanceof UnluacError) {
-                    return failed(`The engine can't read ${name}: ${error.message}`);
-                }
-
-                throw error;
+            const bytes = await file.bytes();
+            const read = isGame ? await readArchive(name, bytes, loadDecompiler, signal) : await readBytecode(name, bytes, loadDecompiler);
+            if (read.error !== undefined) {
+                return read;
             }
 
-            const { source: text, dialect, protos } = result;
-            const listed = listRows(name, protos);
-            files.set(fileId, { name, text, dialect, note: writeNote(result), ...listed, declarations: findDeclarations(text, listed) });
+            const { scripts, note } = read.value;
+            files.set(fileId, { name, note, ...listRows(scripts) });
 
             return ok(undefined);
         },
@@ -101,7 +76,7 @@ export function createLuaHandlers(): EngineHandlers {
             return handleFile(fileId, file => {
                 const row = findDocumentRowReply(file, key, view, views, refusals);
 
-                return row.error === undefined ? ok(writeScript(fileId, file)) : row;
+                return row.error === undefined ? ok(writeScript(fileId, file.rows, findRowScript(file, key)!)) : row;
             });
         },
         describe(target, view) {

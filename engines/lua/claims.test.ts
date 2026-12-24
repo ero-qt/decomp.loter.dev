@@ -3,7 +3,7 @@ import { expect, spyOn, test } from 'bun:test';
 import * as unluac from 'unluac-js';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
-import { useLuaEngine } from './testing';
+import { packGame, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -34,6 +34,24 @@ test("lua engine doesn't claim a Lua source, an empty file or a file shorter tha
     expect(await engine.claims('short.luac', fixture.file.slice(0, 3))).toBe(false);
 });
 
+test('lua engine claims a zip file with the extension .love in any case and no other zip file', async () => {
+    const engine = connect();
+    const game = packGame({ 'main.lua': 'return 1\n' });
+
+    expect(await engine.claims('game.love', game)).toBe(true);
+    expect(await engine.claims('GAME.Love', game)).toBe(true);
+    expect(await engine.claims('game.zip', game)).toBe(false);
+    expect(await engine.claims('game.love.zip', game)).toBe(false);
+});
+
+test("lua engine doesn't claim a file with the extension .love that isn't a zip file, except for bytecode", async () => {
+    const engine = connect();
+
+    expect(await engine.claims('game.love', fixture.foreign)).toBe(false);
+    expect(await engine.claims('game.love', new File([], 'game.love'))).toBe(false);
+    expect(await engine.claims('game.love', fixture.file)).toBe(true);
+});
+
 test('lua engine refuses a damaged file and opens the next one', async () => {
     const [damaged, next] = await openFiles(fixture.broken, fixture.file);
 
@@ -62,6 +80,14 @@ test('lua engine opens a file of exactly 16 MB', async () => {
     const largest = { name: 'largest.luac', size: 16 * 1024 * 1024, bytes: () => fixture.file.bytes() } as unknown as File;
 
     expect(await openFiles(largest)).toEqual([ok(undefined)]);
+});
+
+test('lua engine refuses an archive over 512 MB before it reads the archive', async () => {
+    const bytes = () => Promise.reject(new Error('The engine read the file.'));
+    const slice = () => new Blob([Uint8Array.from([0x50, 0x4b, 0x03, 0x04])]);
+    const huge = { name: 'huge.love', size: 512 * 1024 * 1024 + 1, slice, bytes } as unknown as File;
+
+    expect(await openFiles(huge)).toEqual([failed("huge.love has more than 512 MB, which the engine can't open.")]);
 });
 
 test("lua engine refuses a file when the decompiler doesn't load and loads the decompiler once for the next files", async () => {

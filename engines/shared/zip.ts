@@ -47,6 +47,9 @@ export const maxFileBytes = 1024 * 1024 * 1024;
 /** The failure to read a zip file or one of its entries, like a file that isn't a zip file. */
 export class ZipError extends Error {}
 
+/** The failure to read an entry that inflates to more bytes than the limit. */
+export class EntryLimitError extends ZipError {}
+
 interface Entry {
     flags: number;
     method: number;
@@ -58,8 +61,11 @@ interface Entry {
 /** The entries of an open zip file. */
 export interface Zip {
     names: string[];
-    /** Reads an entry's bytes, or returns `null` for a name that the zip file doesn't have. */
-    read(name: string): Promise<Uint8Array | null>;
+    /**
+     * Reads an entry's bytes, or returns `null` for a name that the zip file doesn't have. Throws an `EntryLimitError`
+     * for an entry of more than `limit` bytes, which is the zip file's `entryLimit` by default.
+     */
+    read(name: string, limit?: number): Promise<Uint8Array | null>;
 }
 
 function damaged(): ZipError {
@@ -197,7 +203,7 @@ export function openZip(bytes: Uint8Array, entryLimit = maxEntryBytes): Zip {
         fileBytes += size;
     }
 
-    async function read(name: string): Promise<Uint8Array | null> {
+    async function read(name: string, limit = entryLimit): Promise<Uint8Array | null> {
         const entry = entries.get(name);
         if (!entry) {
             return null;
@@ -205,8 +211,8 @@ export function openZip(bytes: Uint8Array, entryLimit = maxEntryBytes): Zip {
         if (entry.flags & encryptedFlag) {
             throw new ZipError(`${name} is encrypted.`);
         }
-        if (entry.size > entryLimit) {
-            throw new ZipError(`${name} has more than ${entryLimit / 1024 / 1024} MB.`);
+        if (entry.size > limit) {
+            throw new EntryLimitError(`${name} has more than ${limit / 1024 / 1024} MB.`);
         }
 
         countEntry(name, entry);

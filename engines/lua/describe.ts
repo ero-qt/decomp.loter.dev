@@ -5,7 +5,8 @@ import type { OpenFile } from './handlers';
 import { findRowScript, type ListedScript } from './rows';
 
 /** A row of an open file. */
-interface FoundRow {
+export interface FoundRow {
+    fileId: number;
     file: OpenFile;
     index: number;
 }
@@ -13,9 +14,14 @@ interface FoundRow {
 /** Finds the row of a row target, or returns `undefined` for another target or a row that no open file has. */
 export function findTargetRow(files: Map<number, OpenFile>, target: string): FoundRow | undefined {
     const parsed = parseTarget(target);
-    const file = 'fileId' in parsed ? files.get(parsed.fileId) : undefined;
+    if (!('fileId' in parsed)) {
+        return undefined;
+    }
 
-    return file && 'key' in parsed && file.rows[parsed.key] ? { file, index: parsed.key } : undefined;
+    const { fileId, key: index } = parsed;
+    const file = files.get(fileId);
+
+    return file?.rows[index] && { fileId, file, index };
 }
 
 function writeFormat(dialect: ListedScript['dialect']): string {

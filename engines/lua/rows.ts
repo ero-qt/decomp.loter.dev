@@ -24,6 +24,13 @@ export function findRowScript({ scripts }: LuaRows, index: number): ListedScript
     return scripts.findLast(({ firstRow }) => firstRow <= index);
 }
 
+/** Lists the functions of a script by the start of their names, each with the index of its row. */
+export function listFunctionRows({ firstRow, declarations }: ListedScript): Map<number, number> {
+    const rows = declarations.map(({ nameStart, nameLength }, index) => ({ nameStart, nameLength, row: firstRow + index }));
+
+    return new Map(rows.filter(({ nameLength }) => nameLength > 0).map(({ nameStart, row }) => [nameStart, row]));
+}
+
 /**
  * Lists the section `Resources` with a row for each resource when the file has resources, then a flat row for each
  * folder with its whole path, then a row for each script, which has its own document, with a row for each of the

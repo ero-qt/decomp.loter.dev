@@ -322,7 +322,9 @@ for (const { place, source, names } of [
             'f function declares T.f',
             'T local uses local T = {}',
             'g function declares T.g',
+            'f function uses T.f',
             'T local uses local T = {}',
+            'f function uses T.f',
         ],
     },
     {

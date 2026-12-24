@@ -24,8 +24,8 @@ const namePattern =
 // the names of a `local` statement with their attributes, like `local x <const>, y <close>`
 const localNamesPattern = /\blocal(?:[\s,]+[\w\x80-\uffff]+(?:\s*<\s*(?:const|close)\s*>)?)+/g;
 
-// reads a string between its quotes or brackets
-function readString({ raw, range }: StringLiteral): FunctionName {
+/** Reads a string between its quotes or brackets. */
+export function readString({ raw, range }: StringLiteral): FunctionName {
     // the quote or the brackets, which are as long at the end of the string
     const [opening] = /^(?:["']|\[=*\[)/.exec(raw)!;
     const string = raw.slice(opening.length, -opening.length);

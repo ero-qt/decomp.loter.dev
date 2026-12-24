@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { findWord, readCursor, readHover, readLines, readResults, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import {
+    findWord,
+    readCursor,
+    readHover,
+    readLines,
+    readReferences,
+    readResults,
+    readUntil,
+    readWordColor,
+    waitForTabs,
+} from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
@@ -133,6 +143,27 @@ test('dropped LÖVE game lists its folder, resources and scripts and only opens 
     await findRow(page, 'shapes.lua').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test('F12 on a call in a LÖVE game opens the script with the function and Shift+F12 lists the calls', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({
+        'main.lua': 'function love.load()\n    Timer.after(1)\nend',
+        'timer.lua': 'Timer = {}\nfunction Timer.after(delay)\nend',
+    });
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+
+    await findWord(page, 'Timer.after(1)', 'after').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'main.lua', 'timer.lua');
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 16')).toBe('Ln 2, Col 16');
+
+    await page.keyboard.press('Shift+F12');
+    expect((await readReferences(page)).filter(row => row.includes('.lua'))).toEqual(['main.lua 1', 'timer.lua 1']);
     expect(violations).toEqual([]);
 }, testTimeoutMs);
 

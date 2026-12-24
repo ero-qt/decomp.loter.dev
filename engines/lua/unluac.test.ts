@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { decompileRich } from 'unluac-js';
 import { files } from './fixture';
 import { findCompileCommand } from './fixture/build';
+import { loadUnluac } from './unluac';
 
 const cases = [
     { file: files.lua51, dialect: 'lua5.1' },
@@ -64,3 +65,11 @@ for (const file of [files.lua51, files.lua54, files.luajit]) {
         expect(locals.filter(name => !words.has(name))).toEqual([]);
     });
 }
+
+test("decompiled text doesn't show the source's path or any other comment", async () => {
+    const decompile = await loadUnluac();
+    const { source } = await decompile(await files.lua51.bytes());
+
+    expect(source).not.toContain('shapes.lua');
+    expect(source).not.toContain('--');
+});

@@ -30,7 +30,7 @@ const icons: Partial<Record<Kind, [codicon: string, color: string]>> = {
     section: ['folder', 'folder'],
     reference: ['library', 'reference'],
     resource: ['file-binary', 'file'],
-    function: ['symbol-function', 'function'],
+    function: ['symbol-method', 'function'],
     variable: ['symbol-variable', 'variable'],
 };
 

@@ -8,45 +8,26 @@ import type {
     DocumentSemanticTokensProvider,
     Position,
     Range,
-    Tab,
     TextDocument,
     TextDocumentContentProvider,
     Uri,
 } from 'vscode';
 import { vscode } from './api';
-import { documentScheme, symbolsViewId } from './config';
+import { documentScheme } from './config';
 import { formatDocumentPath, parseDocumentPath } from './document-paths';
 import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-reads';
 import type { SiteEngine } from './engines';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
 import { createPositionFinder } from './lines';
 import { findRowIndex } from './rows';
+import { listTabs, readTabUri } from './tabs';
 import { findDeclarations, readTokenModifiers } from './tokens';
-
-// opens a clicked row's tab empty when the document's read takes longer than this, because a longer wait without a
-// tab looks like a click that didn't work
-const emptyDocumentDelayMs = 150;
-// the time that the workbench gets to show a read's text in a tab that opened empty
-const fillLimitMs = 2000;
 
 // falls back to the first view for a row that every view hides
 function pickView(views: View[], { hiddenViews }: Row, viewId?: string): View {
     const shows = (index: number) => (hiddenViews & (1 << index)) === 0;
 
     return views.find((view, index) => view.id === viewId && shows(index)) ?? views.find((_, index) => shows(index)) ?? views[0];
-}
-
-function readTabUri(tab: Tab): Uri | undefined {
-    return tab.input instanceof vscode.TabInputText ? tab.input.uri : undefined;
-}
-
-// finds the document that the workbench has for a URI, which it keeps for a while after the document's tab closes
-function findOpenDocument(uri: Uri): TextDocument | undefined {
-    return vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
-}
-
-function listTabs(): Tab[] {
-    return vscode.window.tabGroups.all.flatMap(group => group.tabs);
 }
 
 /**
@@ -64,10 +45,8 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         return this.openFiles.read(found.file, found.key, found.viewId, signal);
     });
     private readonly changedTokens = new vscode.EventEmitter<void>();
-    // the URIs of the documents that `show` opens before their reads ended
+    // the URIs of the documents that open empty while their reads run
     private readonly emptyOpens = new Set<string>();
-    private clickCount = 0;
-    private isDoubleClick = false;
     readonly onDidChange = this.changedDocument.event;
     readonly onDidChangeSemanticTokens = this.changedTokens.event;
 
@@ -82,14 +61,6 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
                 }
             }
         });
-        // watches the page's double-clicks because the Symbols view runs a row's command alike for a click and a
-        // double-click, and leaves out the twistie because a double-click there doesn't run the command
-        window.addEventListener('dblclick', ({ target }) => {
-            const element = target instanceof Element ? target : undefined;
-            const isOnRow = Boolean(element?.closest('[role=tree][aria-label=Symbols] [role=treeitem]'));
-            this.isDoubleClick = isOnRow && !element?.closest('.monaco-tl-twistie');
-        }, { capture: true });
-        window.addEventListener('pointerdown', () => this.isDoubleClick = false, { capture: true });
     }
 
     /** Finds the open file, the view's id and the document row's key of a document, or `undefined` without an open file. */
@@ -119,6 +90,32 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         return found && read ? { ...found, read } : undefined;
     }
 
+    /** Starts reading a document, again after a failed read, or returns the read that still runs. */
+    async startRead(uri: Uri): Promise<DocumentRead> {
+        // leaves a read that still runs alone because the refresh would wait for it, like after a click on another row
+        // of the same document
+        if (!this.reads.isRunning(uri)) {
+            await this.reads.refresh(uri);
+        }
+
+        return this.reads.start(uri);
+    }
+
+    /** Runs `open`, during which the workbench gets an empty text for the document while the document's read runs. */
+    async openEmpty(uri: Uri, open: () => Thenable<unknown>) {
+        this.emptyOpens.add(uri.toString());
+        try {
+            await open();
+        } finally {
+            this.emptyOpens.delete(uri.toString());
+        }
+    }
+
+    /** Makes the workbench ask for a document's text again. */
+    requestText(uri: Uri) {
+        this.changedDocument.fire(uri);
+    }
+
     // drops the closed files' documents and refreshes the documents of the changed file and of a linked engine's files
     // because a provided file or another open file can change the documents
     private dropDocuments(changed: OpenFile) {
@@ -143,9 +140,9 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         this.changedTokens.fire();
     }
 
+    // returns an empty text for a document in `emptyOpens` while its read runs, so its tab opens at once, and fires a
+    // change for the text after the read
     // reads the document again after a canceled read because the workbench would show an empty text until the next read
-    // gives a document that `show` opens before its read ended an empty text, so its tab opens at once, and fires a
-    // change for the read's text after the read
     async provideTextDocumentContent(uri: Uri): Promise<string> {
         for (;;) {
             const document = this.reads.start(uri);
@@ -284,16 +281,16 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         return uri && this.locateIn(siteEngine, target, uri);
     }
 
-    // finds the URI like `locate`, which is `undefined` for a target without a row
-    private async findShownUri(siteEngine: SiteEngine, target: string, viewId?: string): Promise<Uri | undefined> {
+    /** Finds the URI of the document that `locate` finds a row target's row in, without reading the document. */
+    async findShownUri(siteEngine: SiteEngine, target: string, viewId?: string): Promise<Uri | undefined> {
         const found = await this.findTargetRow(siteEngine, target);
         const row = found?.rows[found.index];
 
         return row && this.findDocumentUri(siteEngine, target, pickView(siteEngine.manifest.views, row, viewId).id);
     }
 
-    // finds the position and the range like `locate` in the document's read
-    private async locateIn(siteEngine: SiteEngine, target: string, uri: Uri): Promise<{ uri: Uri; position: Position; range: Range } | undefined> {
+    /** Finds a row target's row like `locate` in the document with the URI, without reading a failed document again. */
+    async locateIn(siteEngine: SiteEngine, target: string, uri: Uri): Promise<{ uri: Uri; position: Position; range: Range } | undefined> {
         const found = await this.findTargetRow(siteEngine, target);
         const row = found?.rows[found.index];
         if (!found || !row) {
@@ -333,110 +330,6 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         } finally {
             listener.dispose();
             dropAddedReads();
-        }
-    }
-
-    /**
-     * Opens the document that shows a row, in the first view of the file's engine, with the cursor at the row's
-     * declaration. The document opens in the preview tab, or in a kept tab after a double-click on the row. The tab
-     * opens before a long read of the document ends. The cursor moves once the tab has the read's text, unless
-     * another tab is in front by then.
-     */
-    async show(file: OpenFile, row: Row) {
-        const click = ++this.clickCount;
-        const preview = !this.isDoubleClick;
-        this.isDoubleClick = false;
-        const siteEngine = file.siteEngine!;
-        const target = formatTarget({ fileId: file.fileId!, key: row.key });
-        // shows nothing after a later click or after the file's close because the tab then belongs to the later click
-        // or to no document
-        const isShown = () => click === this.clickCount && this.openFiles.files.includes(file);
-
-        const uri = await this.findShownUri(siteEngine, target);
-        if (!uri) {
-            return;
-        }
-
-        // leaves a read that still runs alone because the refresh would wait for it, like after a click on another row
-        // of the same document
-        if (!this.reads.isRunning(uri)) {
-            await this.reads.refresh(uri);
-        }
-
-        const document = this.reads.start(uri);
-        const { promise: delay, resolve } = Promise.withResolvers<void>();
-        const timer = setTimeout(resolve, emptyDocumentDelayMs);
-        await Promise.race([document.read.catch(() => undefined), delay]);
-        clearTimeout(timer);
-
-        if (isShown()) {
-            if (!document.isSettled && !findOpenDocument(uri)) {
-                this.emptyOpens.add(uri.toString());
-            }
-
-            try {
-                await vscode.window.showTextDocument(uri, { preview });
-            } finally {
-                this.emptyOpens.delete(uri.toString());
-            }
-        }
-        // closes the tab of a file that closed while the tab opened, because the file's close only closes the tabs
-        // that are open by then
-        if (!this.openFiles.files.includes(file)) {
-            await vscode.window.tabGroups.close(listTabs().filter(tab => readTabUri(tab)?.toString() === uri.toString()));
-        }
-
-        // leaves a tab that closed during the read closed
-        const located = await this.locateIn(siteEngine, target, uri);
-        if (located && isShown() && listTabs().some(tab => readTabUri(tab)?.toString() === uri.toString())) {
-            await this.untilFilled(uri);
-        }
-
-        // looks at the active editor first because 2 editor groups can show the document
-        const editors = [vscode.window.activeTextEditor, ...vscode.window.visibleTextEditors];
-        const editor = editors.find(editor => editor?.document.uri.toString() === uri.toString());
-        if (located && isShown() && editor) {
-            const selection = new vscode.Range(located.position, located.position);
-            // leaves the focus alone because an open menu closes when the focus moves
-            await vscode.window.showTextDocument(uri, { viewColumn: editor.viewColumn, preserveFocus: true, selection, preview });
-        }
-    }
-
-    // waits until the workbench has a text for a document that it opened empty, because a position in the read's text
-    // doesn't exist in the empty text, and fires the document's change after `fillLimitMs` because the workbench then
-    // lost the change or kept the empty text of a closed tab
-    private async untilFilled(uri: Uri) {
-        const isFilled = () => Boolean(findOpenDocument(uri)?.getText());
-        if (isFilled()) {
-            return;
-        }
-
-        const { promise, resolve } = Promise.withResolvers<void>();
-        const listener = vscode.workspace.onDidChangeTextDocument(() => isFilled() && resolve());
-        const timer = setTimeout(() => {
-            this.changedDocument.fire(uri);
-            resolve();
-        }, fillLimitMs);
-        await promise;
-        listener.dispose();
-        clearTimeout(timer);
-    }
-
-    /**
-     * Opens the document that shows a row target's row in a view, in another editor group that already has the document
-     * or else in the group beside the active group, with the cursor at the row's declaration and the focus in the
-     * active group.
-     */
-    async showBeside(siteEngine: SiteEngine, target: string, viewId: string) {
-        const located = await this.locate(siteEngine, target, viewId);
-        // shows nothing after the file's close because the tab then belongs to no document
-        if (located && this.findDocument(located.uri)) {
-            const group = vscode.window.tabGroups.all.find(group => {
-                return !group.isActive && group.tabs.some(tab => readTabUri(tab)?.toString() === located.uri.toString());
-            });
-            const selection = new vscode.Range(located.position, located.position);
-            const viewColumn = group?.viewColumn ?? vscode.ViewColumn.Beside;
-            await vscode.window.showTextDocument(located.uri, { viewColumn, preserveFocus: true, selection });
         }
     }
 }

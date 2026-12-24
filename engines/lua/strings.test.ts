@@ -188,7 +188,16 @@ test("lua engine lists the strings of functions that the decompiler can't write 
 
 // lists the texts of the strings in a script's text without functions
 function listTexts(text: string): string[] {
-    const script: Script = { name: 'shapes.lua', folder: '', text, dialect: 'lua5.1', sourcePath: '', functions: [], incompleteCount: 0 };
+    const script: Script = {
+        name: 'shapes.lua',
+        folder: '',
+        path: 'shapes.lua',
+        text,
+        dialect: 'lua5.1',
+        sourcePath: '',
+        functions: [],
+        incompleteCount: 0,
+    };
 
     return listStrings(1, listRows([script], [])).map(string => string.text);
 }

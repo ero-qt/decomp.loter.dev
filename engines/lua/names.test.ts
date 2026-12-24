@@ -4,10 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { type Local, readNames } from './names';
 import { compileSource } from './testing';
 
+function readLocals(text: string): Local[] {
+    return readNames(text, new Map()).locals;
+}
+
 // writes the number of each local after its names, like `local x1 = 1 print(x1)`, counted in the order of the
 // declarations
 function numberLocals(text: string): string {
-    const locals = readNames(text).locals.sort((first, second) => first.start - second.start);
+    const locals = readLocals(text).sort((first, second) => first.start - second.start);
     const ends = locals.flatMap(({ name, start, uses }, index) => [start, ...uses].map(place => ({ end: place + name.length, number: index + 1 })));
 
     return ends
@@ -16,7 +20,7 @@ function numberLocals(text: string): string {
 }
 
 function findLocals(text: string, name: string): Local[] {
-    return readNames(text).locals.filter(local => local.name === name);
+    return readLocals(text).filter(local => local.name === name);
 }
 
 for (const { rule, source, expected } of [
@@ -174,7 +178,7 @@ for g = 1, 2 do end
 for h, i in pairs(a) do end
 `;
 
-    expect(readNames(source).locals.map(({ name, kind, hasValue }) => `${name} ${kind} ${hasValue}`).sort()).toEqual([
+    expect(readLocals(source).map(({ name, kind, hasValue }) => `${name} ${kind} ${hasValue}`).sort()).toEqual([
         'a local false',
         'b local false',
         'c local true',
@@ -231,15 +235,15 @@ test('lua engine leaves a value or a head over 100 UTF-16 units out of a declara
 test("lua engine doesn't link the names in a script that doesn't parse or is longer than 2 MB", () => {
     const limit = 2 * 1024 * 1024;
 
-    expect(readNames('local x = 1 print(x').locals).toEqual([]);
-    expect(readNames('local x = 1 --'.padEnd(limit, ' ')).locals).toHaveLength(1);
-    expect(readNames('local x = 1 --'.padEnd(limit + 1, ' ')).locals).toEqual([]);
+    expect(readLocals('local x = 1 print(x')).toEqual([]);
+    expect(readLocals('local x = 1 --'.padEnd(limit, ' '))).toHaveLength(1);
+    expect(readLocals('local x = 1 --'.padEnd(limit + 1, ' '))).toEqual([]);
 });
 
 test("lua engine doesn't link the names in a script whose syntax tree is too deep for the stack", () => {
-    expect(readNames(`local x = 1 x = ${'x + '.repeat(100)}x`).locals).toHaveLength(1);
-    expect(readNames(`local x = 1 x = ${'x + '.repeat(200000)}x`).locals).toEqual([]);
-    expect(readNames(`local x = 1 x = ${'{'.repeat(200000)}`).locals).toEqual([]);
+    expect(readLocals(`local x = 1 x = ${'x + '.repeat(100)}x`)).toHaveLength(1);
+    expect(readLocals(`local x = 1 x = ${'x + '.repeat(200000)}x`)).toEqual([]);
+    expect(readLocals(`local x = 1 x = ${'{'.repeat(200000)}`)).toEqual([]);
 });
 
 test("lua engine doesn't hide an error that isn't about the script", () => {
@@ -248,7 +252,7 @@ test("lua engine doesn't hide an error that isn't about the script", () => {
     });
 
     try {
-        expect(() => readNames('local x = 1')).toThrow('The parser is broken.');
+        expect(() => readLocals('local x = 1')).toThrow('The parser is broken.');
     } finally {
         mock.restore();
     }

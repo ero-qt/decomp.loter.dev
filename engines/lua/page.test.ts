@@ -167,6 +167,24 @@ test('F12 on a call in a LÖVE game opens the script with the function and Shift
     expect(violations).toEqual([]);
 }, testTimeoutMs);
 
+test('F12 on a function of a required script in a LÖVE game opens the script with the function', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({
+        'main.lua': "local Timer = require 'hump.timer'\nTimer.after(1)",
+        'hump/timer.lua': 'local Timer = {}\nfunction Timer.after(delay)\nend\nreturn Timer',
+    });
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+
+    await findWord(page, 'Timer.after(1)', 'after').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'main.lua', 'timer.lua');
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 16')).toBe('Ln 2, Col 16');
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
 test("page refuses dropped Lua bytecode when the decompiler's wasm file doesn't load and opens the next file", async () => {
     const { page } = await openWorkbench();
     // fails the first request like a server that is down for a moment

@@ -24,11 +24,11 @@ export function findRowScript({ scripts }: LuaRows, index: number): ListedScript
     return scripts.findLast(({ firstRow }) => firstRow <= index);
 }
 
-/** Lists the functions of a script by the start of their names, each with the index of its row. */
+/** Lists the functions of a script by the end of their parameters, each with the index of its row. */
 export function listFunctionRows({ firstRow, declarations }: ListedScript): Map<number, number> {
-    const rows = declarations.map(({ nameStart, nameLength }, index) => ({ nameStart, nameLength, row: firstRow + index }));
+    const rows = declarations.map(({ nameLength, parametersEnd }, index) => ({ nameLength, parametersEnd, row: firstRow + index }));
 
-    return new Map(rows.filter(({ nameLength }) => nameLength > 0).map(({ nameStart, row }) => [nameStart, row]));
+    return new Map(rows.filter(({ nameLength }) => nameLength > 0).map(({ parametersEnd, row }) => [parametersEnd, row]));
 }
 
 /**

@@ -61,6 +61,29 @@ test('lua engine finds the scripts that write the name of a function with other 
     }
 });
 
+test('lua engine finds the scripts that require a script', async () => {
+    const findUsers = await openFile(packGame({
+        'a.lua': "require 'libs.timer'",
+        'b.lua': await compileSource('shapes-jit.luac', "local Timer = require 'libs/timer'").bytes(),
+        'c.lua': 'require "libs.\\116imer"',
+        'd.lua': 'print("libs.timer") require "timer"',
+        'libs/timer.lua': 'return {}',
+    }));
+
+    expect(await findUsers('timer.lua')).toEqual(['a.lua', 'b.lua', 'c.lua']);
+    expect(await findUsers('a.lua')).toEqual([]);
+});
+
+test('lua engine finds the scripts that use a function under another name', async () => {
+    const findUsers = await openFile(packGame({
+        'main.lua': "local M = require 'math2' M.limit(1)",
+        'math2.lua': 'local function clamp() end return { limit = clamp }',
+        'other.lua': 'limit() M.limit()',
+    }));
+
+    expect(await findUsers('clamp')).toEqual(['main.lua', 'math2.lua']);
+});
+
 test('lua engine finds the users of a function again after a cancel', async () => {
     const handlers = createLuaHandlers();
     const { signal } = new AbortController();
@@ -93,7 +116,7 @@ test('lua engine finds the script of a file with 1 script as the user of its fun
     expect(await findUsers('makeCounter')).toEqual([]);
 });
 
-test('lua engine finds no user of a script, a folder, a resource, a local and an unknown row', async () => {
+test('lua engine finds no user of a script that no script requires, a folder, a resource, a local and an unknown row', async () => {
     const engine = connect();
     const game = packGame({ 'libs/a.lua': 'function f() end f()', 'image.png': 'an image' });
     const fileId = await engine.open(game.name, game);
@@ -105,7 +128,7 @@ test('lua engine finds no user of a script, a folder, a resource, a local and an
     expect(await Promise.all(targets.map(target => engine.findReferences(target, 'lua')))).toEqual(targets.map(() => []));
 });
 
-test('lua engine parses no script to find the users of a row other than a function', async () => {
+test('lua engine parses no script to find the users of a folder or a resource', async () => {
     const handlers = createLuaHandlers();
     const { signal } = new AbortController();
     const game = packGame({ 'libs/a.lua': 'function f() end', 'main.lua': 'f()', 'image.png': 'an image' });
@@ -114,7 +137,7 @@ test('lua engine parses no script to find the users of a row other than a functi
     const parse = spyOn(luaparse, 'parse');
 
     try {
-        for (const { key, kind } of rows.filter(row => row.kind !== 'function')) {
+        for (const { key, kind } of rows.filter(row => row.flags === 0 && row.kind !== 'function')) {
             await handlers.findReferences(formatTarget({ fileId: 1, key }), 'lua', signal);
             expect(parse, kind).not.toHaveBeenCalled();
         }

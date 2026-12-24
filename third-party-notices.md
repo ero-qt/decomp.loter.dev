@@ -733,7 +733,7 @@ The Lua engine decompiles scripts with [unluac-js](https://github.com/x3zvawq/un
 
 ## luaparse
 
-The Lua engine finds the functions of plain scripts with [luaparse](https://github.com/fstirlitz/luaparse). Its copyright line is "Copyright (c) Oskar Schöldström 2012-2014". It's under the MIT License, whose text is at the end of this file.
+The Lua engine finds the functions of plain scripts and the names in all scripts with [luaparse](https://github.com/fstirlitz/luaparse). Its copyright line is "Copyright (c) Oskar Schöldström 2012-2014". It's under the MIT License, whose text is at the end of this file.
 
 ## VS Code
 

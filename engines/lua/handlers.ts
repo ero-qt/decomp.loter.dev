@@ -6,7 +6,7 @@ import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { describeTarget, findTargetRow } from './describe';
 import { writeScript } from './document';
 import { claimsFile, isArchive, maxScriptBytes, readArchive, readBytecode } from './files';
-import { type GlobalFunctions, listGlobalFunctions } from './globals';
+import { readSharedNames, type SharedNames } from './links';
 import manifest from './manifest.json' with { type: 'json' };
 import { findUsers } from './references';
 import { findRowScript, listRows, type LuaRows } from './rows';
@@ -18,8 +18,8 @@ export interface OpenFile extends LuaRows {
     name: string;
     /** The text on the file's row, which counts the scripts and functions with a problem. */
     note: string;
-    /** The global functions of the file's scripts, or `undefined` before the first document or search for users. */
-    globals?: GlobalFunctions;
+    /** The names that the file's scripts share, or `undefined` before the first document or search for users. */
+    sharedNames?: SharedNames;
 }
 
 // the largest archive that the engine opens, because the engine reads the whole archive into memory
@@ -44,10 +44,10 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
         return file ? handle(file) : refusals.file(fileId);
     }
 
-    async function readGlobals(file: OpenFile, signal: AbortSignal): Promise<GlobalFunctions> {
-        file.globals ??= file.scripts.length > 1 ? await listGlobalFunctions(file.scripts, signal) : new Map();
+    async function readNamesOnce(file: OpenFile, signal: AbortSignal): Promise<SharedNames> {
+        file.sharedNames ??= await readSharedNames(file.scripts, signal);
 
-        return file.globals;
+        return file.sharedNames;
     }
 
     return refuseLoadErrors({
@@ -92,7 +92,7 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
                     return row;
                 }
 
-                return ok(writeScript(fileId, file.rows, findRowScript(file, key)!, await readGlobals(file, signal)));
+                return ok(writeScript(fileId, file.rows, findRowScript(file, key)!, await readNamesOnce(file, signal)));
             });
         },
         describe(target, view) {
@@ -108,7 +108,7 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
 
             const found = findTargetRow(files, target);
 
-            return ok(found ? await findUsers(found, readGlobals, signal) : []);
+            return ok(found ? await findUsers(found, readNamesOnce, signal) : []);
         },
         listStrings(fileId) {
             return handleFile(fileId, file => ok(listStrings(fileId, file)));

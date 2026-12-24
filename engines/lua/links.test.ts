@@ -1,36 +1,9 @@
-import { formatTarget, readTokens } from '#contract/document';
-import { findDocumentRow, readRows } from '#contract/rows';
-import { flagsOf } from '#contract/symbols';
 import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { createLuaHandlers } from './handlers';
-import { compileSource, packGame, useLuaEngine } from './testing';
+import { compileSource, packGame, readLinks, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
-
-// reads the text of each script and writes the function that each linked name points at after the name, like
-// `f<f>()`, with the script before a function of another script, like `f<main.lua f>()`
-async function readLinks(entries: Record<string, string | Uint8Array>): Promise<Record<string, string>> {
-    const engine = connect();
-    const fileId = await engine.open('game.love', packGame(entries));
-    const rows = readRows(await engine.list(fileId));
-    const links: Record<string, string> = {};
-
-    for (const script of rows.filter(({ flags }) => flags === flagsOf('', 'document'))) {
-        const document = await engine.read(fileId, script.key, 'lua');
-        const uses = readTokens(document).filter(({ kind, flags }) => kind === 'function' && flags === 0);
-
-        links[script.name] = uses.reduceRight((text, { start, length, target }) => {
-            const index = rows.findIndex(({ key }) => formatTarget({ fileId, key }) === target);
-            const owner = rows[findDocumentRow(rows, index)!];
-            const shown = owner === script ? rows[index].name : `${owner.name} ${rows[index].name}`;
-
-            return `${text.slice(0, start + length)}<${shown}>${text.slice(start + length)}`;
-        }, document.text.trimEnd());
-    }
-
-    return links;
-}
 
 for (const { place, source, expected } of [
     {
@@ -120,7 +93,7 @@ for (const { place, source, expected } of [
     },
 ]) {
     test(`lua engine links ${place}`, async () => {
-        expect(await readLinks({ 'main.lua': source })).toEqual({ 'main.lua': expected });
+        expect(await readLinks(connect(), { 'main.lua': source })).toEqual({ 'main.lua': expected });
     });
 }
 
@@ -151,21 +124,21 @@ for (const { place, source } of [
     },
 ]) {
     test(`lua engine doesn't link ${place}`, async () => {
-        expect(await readLinks({ 'main.lua': source })).toEqual({ 'main.lua': source });
+        expect(await readLinks(connect(), { 'main.lua': source })).toEqual({ 'main.lua': source });
     });
 }
 
 for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
     test(`lua engine links the calls in bytecode like ${name}`, async () => {
         const source = 'local T = {} function T.new() end function T:f() self:g() end function T:g() end function draw() T.new() end draw()';
-        const { 'main.lua': text } = await readLinks({ 'main.lua': await compileSource(name, source).bytes() });
+        const { 'main.lua': text } = await readLinks(connect(), { 'main.lua': await compileSource(name, source).bytes() });
 
         expect(text.match(/\S+<[^>]*>/g)).toEqual(['self:g<T.g>', 'T.new<T.new>', 'draw<draw>']);
     });
 }
 
 test('lua engine links global functions in the other scripts of a game', async () => {
-    expect(await readLinks({
+    expect(await readLinks(connect(), {
         'a.lua': 'update() Timer.after() Timer.util.clamp() local Timer Timer.after()',
         'b.lua': 'function update() end Timer = { after = function() end, util = { clamp = function() end } }',
         'c.lua': await compileSource('shapes-jit.luac', 'update()').bytes(),
@@ -177,7 +150,7 @@ test('lua engine links global functions in the other scripts of a game', async (
 });
 
 test('lua engine only links a global function that 2 scripts of a game declare inside each of the 2', async () => {
-    expect(await readLinks({ 'a.lua': 'function f() end f()', 'b.lua': 'function f() end f()', 'c.lua': 'f()' })).toEqual({
+    expect(await readLinks(connect(), { 'a.lua': 'function f() end f()', 'b.lua': 'function f() end f()', 'c.lua': 'f()' })).toEqual({
         'a.lua': 'function f() end f<f>()',
         'b.lua': 'function f() end f<f>()',
         'c.lua': 'f()',
@@ -187,14 +160,39 @@ test('lua engine only links a global function that 2 scripts of a game declare i
 test("lua engine doesn't link a function of Lua itself, like `require`, to another script's function of that name", async () => {
     const source = 'function require() end function string.trim() end require()';
 
-    expect(await readLinks({ 'main.lua': 'require("x") string.trim()', 'mock.lua': source })).toEqual({
+    expect(await readLinks(connect(), { 'main.lua': 'require("x") string.trim()', 'mock.lua': source })).toEqual({
         'main.lua': 'require("x") string.trim<mock.lua string.trim>()',
         'mock.lua': 'function require() end function string.trim() end require<require>()',
     });
 });
 
+test('lua engine only links a global function in another script up to a path of 200 UTF-16 units', async () => {
+    // has 200 units with the 2 quotes around each of the 3 names
+    const short = `a.${'b'.repeat(192)}.f`;
+    const long = `a.${'b'.repeat(193)}.f`;
+    const tables = `function ${short}() end function ${long}() end`;
+
+    const { 'main.lua': text } = await readLinks(connect(), { 'main.lua': `${short}() ${long}()`, 'tables.lua': tables });
+
+    expect(text).toBe(`${short}<tables.lua ${short}>() ${long}()`);
+});
+
+test("lua engine doesn't link a global of another script that calls `module` or `setfenv`", async () => {
+    const entries = {
+        'main.lua': "require 'a' f() g() h()",
+        'a.lua': "module('a', package.seeall) function f() end f()",
+        'b.lua': 'setfenv(1, {}) function g() end',
+        'c.lua': 'function h() end',
+    };
+
+    expect(await readLinks(connect(), entries)).toMatchObject({
+        'main.lua': "require 'a<a.lua>' f() g() h<c.lua h>()",
+        'a.lua': "module('a', package.seeall) function f() end f<f>()",
+    });
+});
+
 test("lua engine doesn't link a global that gets another value in its own script or in a third one", async () => {
-    expect(await readLinks({ 'a.lua': 'function f() end function g() end', 'b.lua': 'f = 1 f() g()', 'c.lua': 'f() g()' })).toEqual({
+    expect(await readLinks(connect(), { 'a.lua': 'function f() end function g() end', 'b.lua': 'f = 1 f() g()', 'c.lua': 'f() g()' })).toEqual({
         'a.lua': 'function f() end function g() end',
         'b.lua': 'f = 1 f() g<a.lua g>()',
         'c.lua': 'f() g<a.lua g>()',
@@ -202,7 +200,7 @@ test("lua engine doesn't link a global that gets another value in its own script
 });
 
 test("lua engine links a method's `self` to the functions that another script adds to the method's table", async () => {
-    expect(await readLinks({ 'a.lua': 'T = {} function T:f() self:g() end', 'b.lua': 'function T:g() self:f() self:h() end' })).toEqual({
+    expect(await readLinks(connect(), { 'a.lua': 'T = {} function T:f() self:g() end', 'b.lua': 'function T:g() self:f() self:h() end' })).toEqual({
         'a.lua': 'T = {} function T:f() self:g<b.lua T.g>() end',
         'b.lua': 'function T:g() self:f<a.lua T.f>() self:h() end',
     });
@@ -215,7 +213,7 @@ test("lua engine doesn't link a name with bytes that aren't UTF-8 to a function 
         'c.lua': Buffer.from('T["\\252"]() b\xfcr()', 'latin1'),
     };
 
-    expect(await readLinks(entries)).toEqual({
+    expect(await readLinks(connect(), entries)).toEqual({
         'a.lua': entries['a.lua'],
         'b.lua': 'function b\ufffdr() end b\ufffdr() b\ufffdr.f()',
         'c.lua': 'T["\\252"]() b\ufffdr()',
@@ -225,11 +223,11 @@ test("lua engine doesn't link a name with bytes that aren't UTF-8 to a function 
 test("lua engine doesn't link a function of another script's local table", async () => {
     const entries = { 'a.lua': 'local T = {} function T.f() end local function g() end', 'b.lua': 'T.f() g()' };
 
-    expect(await readLinks(entries)).toEqual(entries);
+    expect(await readLinks(connect(), entries)).toEqual(entries);
 });
 
 test("lua engine links the scripts of a game beside a script that doesn't parse", async () => {
-    expect(await readLinks({ 'a.lua': 'function f( end', 'b.lua': 'f()', 'c.lua': 'function f() end' })).toEqual({
+    expect(await readLinks(connect(), { 'a.lua': 'function f( end', 'b.lua': 'f()', 'c.lua': 'function f() end' })).toEqual({
         'a.lua': 'function f( end',
         'b.lua': 'f<c.lua f>()',
         'c.lua': 'function f() end',

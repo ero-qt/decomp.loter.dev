@@ -2,8 +2,8 @@ import { type Document, formatTarget, type Token, writeTokens } from '#contract/
 import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
-import type { GlobalFunctions } from './globals';
-import { type Local, type NamePath, readNames } from './names';
+import { findFunctionRow, findRequiredScript, type SharedNames } from './links';
+import { type Local, type Names, type Place, readNames } from './names';
 import { type ListedScript, listFunctionRows } from './rows';
 
 /** The places of a function in a script's text, or the whole text with an empty name for the script. */
@@ -142,32 +142,42 @@ function addLocals(tokens: Token[], listed: Local[]): string[] {
     return locals;
 }
 
-// adds a token at each use of a function in a table or of a global function, like `after` in `Timer.after()`
-function addCalls(tokens: Token[], fileId: number, rows: Row[], script: ListedScript, paths: NamePath[], globals: GlobalFunctions) {
-    const functionRows = listFunctionRows(script);
-
-    for (const { globalKey, uses, values } of paths) {
-        // only takes a function of another script for a global path that doesn't get a value in the script
-        const isOutside = globalKey !== null && values.length === 0;
-        const index = isOutside ? globals.get(globalKey) : values.length === 1 ? functionRows.get(values[0]) : undefined;
-        if (index === undefined || index === null) {
-            continue;
+// adds a token at each global and field that leads to a function, like `after` in `Timer.after()`, and at the name of
+// each required script
+function addLinks(tokens: Token[], fileId: number, rows: Row[], { paths, requires }: Names, sharedNames: SharedNames) {
+    function addUses(row: number | undefined, uses: Place[]) {
+        if (row === undefined) {
+            return;
         }
 
-        const { kind, key } = rows[index];
+        const { kind, key } = rows[row];
         const target = formatTarget({ fileId, key });
         for (const { start, length } of uses) {
             tokens.push({ start, length, kind, flags: 0, target });
+        }
+    }
+
+    for (const [path, uses] of paths) {
+        if (uses.length > 0) {
+            addUses(findFunctionRow(path, sharedNames), uses);
+        }
+    }
+
+    for (const required of requires) {
+        // skips a name over more than 1 line because a token can't cover a line end
+        if (required.length > 0) {
+            addUses(findRequiredScript(sharedNames, required.name)?.row, [required]);
         }
     }
 }
 
 /**
  * Lists the tokens of a script in the order of the text, 1 at the name of each function, at each place of a local or a
- * parameter and at each name that leads to a function, with the declarations of the locals. Declares the script itself
- * with an empty token at the text's start because the text doesn't have the script's name.
+ * parameter, at each name that leads to a function and at the name of each required script, with the declarations of
+ * the locals. Declares the script itself with an empty token at the text's start because the text doesn't have the
+ * script's name.
  */
-export function listTokens(fileId: number, rows: Row[], script: ListedScript, globals: GlobalFunctions): { tokens: Token[]; locals: string[] } {
+export function listTokens(fileId: number, rows: Row[], script: ListedScript, sharedNames: SharedNames): { tokens: Token[]; locals: string[] } {
     const { text, firstRow, declarations } = script;
     const tokens = declarations.map(({ nameStart, nameLength }, index): Token => {
         const { kind, key } = rows[firstRow + index];
@@ -175,9 +185,9 @@ export function listTokens(fileId: number, rows: Row[], script: ListedScript, gl
         return { start: nameStart, length: nameLength, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
     });
 
-    const names = readNames(text);
+    const names = readNames(text, listFunctionRows(script));
     const locals = addLocals(tokens, names.locals);
-    addCalls(tokens, fileId, rows, script, names.paths, globals);
+    addLinks(tokens, fileId, rows, names, sharedNames);
     // sorts the tokens because the names of `first, second = function() end, function() end` are before both functions
     tokens.sort((first, second) => first.start - second.start);
 
@@ -185,8 +195,8 @@ export function listTokens(fileId: number, rows: Row[], script: ListedScript, gl
 }
 
 /** Writes the document of a script with the tokens of `listTokens`. */
-export function writeScript(fileId: number, rows: Row[], script: ListedScript, globals: GlobalFunctions): Document {
-    const { tokens, locals } = listTokens(fileId, rows, script, globals);
+export function writeScript(fileId: number, rows: Row[], script: ListedScript, sharedNames: SharedNames): Document {
+    const { tokens, locals } = listTokens(fileId, rows, script, sharedNames);
 
     return writeTokens(script.text, tokens, locals);
 }

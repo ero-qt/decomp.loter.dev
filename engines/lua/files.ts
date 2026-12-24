@@ -14,6 +14,8 @@ export interface Script {
     name: string;
     /** The path of the script's folder in the archive, or an empty text for a script without a folder. */
     folder: string;
+    /** The file's whole path in the archive, like `hump/timer.luac`, or the file's name outside an archive. */
+    path: string;
     /** The plain source, or the decompiled text of bytecode. */
     text: string;
     /** The bytecode's format as unluac-js writes it, like `lua5.1` or `luajit`, or `null` for plain source. */
@@ -91,7 +93,7 @@ function listFilePaths({ names }: Zip): string[] {
     return names.filter(name => !name.endsWith('/') && !name.startsWith('__MACOSX/')).sort();
 }
 
-async function decompileScript(bytes: Uint8Array, loadDecompiler: LoadDecompiler): Promise<Omit<Script, 'name' | 'folder'>> {
+async function decompileScript(bytes: Uint8Array, loadDecompiler: LoadDecompiler): Promise<Omit<Script, 'name' | 'folder' | 'path'>> {
     const decompile = await loadDecompiler();
     const { source: text, dialect, protos, failedProtos } = await decompile(bytes);
     const functions = listCompiledFunctions(text, protos);
@@ -100,7 +102,7 @@ async function decompileScript(bytes: Uint8Array, loadDecompiler: LoadDecompiler
 }
 
 // decodes plain source without a byte order mark and with the line ends that a document needs
-function readSource(bytes: Uint8Array): Omit<Script, 'name' | 'folder'> {
+function readSource(bytes: Uint8Array): Omit<Script, 'name' | 'folder' | 'path'> {
     const source = sourceDecoder.decode(bytes).replace(/\r\n?/g, '\n');
     const text = source === '' || source.endsWith('\n') ? source : `${source}\n`;
 
@@ -123,7 +125,7 @@ function writeIncomplete(scripts: Script[]): string {
 export async function readBytecode(name: string, bytes: Uint8Array, loadDecompiler: LoadDecompiler): Promise<Reply<LuaFile>> {
     try {
         const script = await decompileScript(bytes, loadDecompiler);
-        const scripts = [{ ...script, name: script.sourcePath.split(/[/\\]/).at(-1) || replaceExtension(name), folder: '' }];
+        const scripts = [{ ...script, name: script.sourcePath.split(/[/\\]/).at(-1) || replaceExtension(name), folder: '', path: name }];
 
         return ok({ scripts, resources: [], note: writeIncomplete(scripts) });
     } catch (error) {
@@ -170,7 +172,12 @@ export async function readArchive(name: string, bytes: Uint8Array, loadDecompile
             const isCompiled = isBytecode(toHex(entryBytes.subarray(0, magicSize)));
             const script = isCompiled ? await decompileScript(entryBytes, loadDecompiler) : readSource(entryBytes);
             const nameStart = entry.lastIndexOf('/') + 1;
-            scripts.push({ ...script, name: replaceExtension(entry.slice(nameStart)), folder: entry.slice(0, Math.max(0, nameStart - 1)) });
+            scripts.push({
+                ...script,
+                name: replaceExtension(entry.slice(nameStart)),
+                folder: entry.slice(0, Math.max(0, nameStart - 1)),
+                path: entry,
+            });
             scriptBytes += entryBytes.length;
         } catch (error) {
             // throws any other error like `readBytecode`

@@ -36,6 +36,7 @@ test('kinds, accessibilities and modifiers keep the numbers that the engines wri
         'function',
         'variable',
         'keyword',
+        'folder',
     ]);
     expect(accessibilities).toEqual([
         '',

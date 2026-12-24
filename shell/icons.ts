@@ -30,8 +30,9 @@ const icons: Partial<Record<Kind, [codicon: string, color: string]>> = {
     section: ['folder', 'folder'],
     reference: ['library', 'reference'],
     resource: ['file-binary', 'file'],
-    function: ['symbol-function', 'function'],
+    function: ['symbol-method', 'function'],
     variable: ['symbol-variable', 'variable'],
+    folder: ['folder', 'folder'],
 };
 
 // accessibility -> the codicon and the chart color of the accessibility's badge

@@ -727,6 +727,10 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
 
+## unluac-js
+
+The Lua engine decompiles scripts with [unluac-js](https://github.com/x3zvawq/unluac-rs). Its copyright line is "Copyright (c) 2026 x3zvawq". It's under the MIT License, whose text is at the end of this file.
+
 ## VS Code
 
 The site's workbench and editor are VS Code's, built for the browser by [@codingame/monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api) and its service override packages. These packages bundle VS Code's [vscode-textmate](https://github.com/microsoft/vscode-textmate) and [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma), which color code with TextMate grammars. Their package files list the MIT License, whose text is at the end of this file. VS Code's files start with this copyright line, "Copyright (c) Microsoft Corporation. All rights reserved."
@@ -750,6 +754,10 @@ IL code gets its colors from a modified copy of the grammar `il-assembly.tmLangu
 ## C grammar
 
 C code gets its colors from the C grammar of VS Code's C/C++ extension, which the site takes from [@codingame/monaco-vscode-cpp-default-extension](https://github.com/CodinGame/monaco-vscode-api). The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [jeff-hykin/better-c-syntax](https://github.com/jeff-hykin/better-c-syntax), as a note in the grammar's file tells.
+
+## Lua grammar
+
+Lua code gets its colors from the Lua grammar of VS Code's Lua extension, which the site takes from [@codingame/monaco-vscode-lua-default-extension](https://github.com/CodinGame/monaco-vscode-api). The extension's package file lists the MIT License under VS Code's copyright above. VS Code converted the grammar from the grammar of [sumneko/lua.tmbundle](https://github.com/sumneko/lua.tmbundle), as a note in the grammar's file tells. That project is under the MIT License. Its copyright line is "Copyright (c) 2022 最萌小汐".
 
 ## Codicons
 

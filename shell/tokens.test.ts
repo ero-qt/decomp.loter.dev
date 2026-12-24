@@ -60,6 +60,7 @@ test("token legend has each kind's semantic token type at the kind's index", () 
         function: 'function',
         variable: 'variable',
         keyword: 'keyword',
+        folder: 'namespace',
     });
 });
 

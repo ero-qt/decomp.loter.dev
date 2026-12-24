@@ -1,0 +1,80 @@
+import { parseTarget } from '#contract/document';
+import type { Description } from '#contract/engine';
+import type { UnluacProtoMeta } from 'unluac-js';
+import type { OpenFile } from './handlers';
+import { findRowScript, type ListedScript } from './rows';
+
+/** A row of an open file. */
+interface FoundRow {
+    file: OpenFile;
+    index: number;
+}
+
+/** Finds the row of a row target, or returns `undefined` for another target or a row that no open file has. */
+export function findTargetRow(files: Map<number, OpenFile>, target: string): FoundRow | undefined {
+    const parsed = parseTarget(target);
+    const file = 'fileId' in parsed ? files.get(parsed.fileId) : undefined;
+
+    return file && 'key' in parsed && file.rows[parsed.key] ? { file, index: parsed.key } : undefined;
+}
+
+function writeFormat(dialect: ListedScript['dialect']): string {
+    if (dialect === null) {
+        return 'Lua source';
+    }
+
+    return dialect === 'luajit' ? 'LuaJIT' : dialect.replace('lua', 'Lua ');
+}
+
+function listScriptFacts({ dialect, sourcePath }: ListedScript): Description['facts'] {
+    const facts: Description['facts'] = [['format', writeFormat(dialect)]];
+    if (sourcePath !== '') {
+        facts.push(['source', sourcePath]);
+    }
+
+    return facts;
+}
+
+// lists the function's lines in the source, or nothing for a stripped LuaJIT file because stripping removes the lines
+function listLines({ lineStart, lineEnd }: UnluacProtoMeta, dialect: ListedScript['dialect']): Description['facts'] {
+    if (lineStart === 0) {
+        return [];
+    }
+    if (lineStart === lineEnd) {
+        // only writes the first line for LuaJIT because unluac-js returns equal numbers for a function on 2 lines too
+        return [[dialect === 'luajit' ? 'first line' : 'line', String(lineStart)]];
+    }
+
+    // adds 1 because unluac-js ends a LuaJIT function of more than 2 lines on the line before its last one
+    return [['lines', `${lineStart}-${dialect === 'luajit' ? lineEnd + 1 : lineEnd}`]];
+}
+
+/**
+ * Describes a function with its declaration in the decompiled text, a script with its name and format, a resource with
+ * its path and size, a folder with its path or the section of the resources with its name. Returns `null` for a target
+ * that isn't a row of an open file.
+ */
+export function describeTarget(files: Map<number, OpenFile>, target: string): Description | null {
+    const found = findTargetRow(files, target);
+    if (!found) {
+        return null;
+    }
+
+    const { file, index } = found;
+    const { name, detail, parent } = file.rows[index];
+    const script = findRowScript(file, index);
+    if (!script) {
+        return { text: name, container: null, facts: detail === '' ? [] : [['size', detail]], missingFile: null };
+    }
+
+    const container = file.rows[parent]?.name ?? null;
+    if (index === script.firstRow) {
+        return { text: name, container, facts: listScriptFacts(script), missingFile: null };
+    }
+
+    const { text, dialect, firstRow, rowFunctions, declarations } = script;
+    const { start, parametersStart } = declarations[index - firstRow];
+    const declaration = text.slice(start, text.indexOf(')', parametersStart) + 1);
+
+    return { text: declaration, container, facts: listLines(rowFunctions[index - firstRow - 1], dialect), missingFile: null };
+}

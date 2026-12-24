@@ -10,10 +10,13 @@ export interface DocumentPath {
 
 /**
  * Writes a document's path, like `/fake/code/1:2/Circle.code`, from the engine's id, the view's id, the document row's
- * target and the row's name with the view's extension, which the tab shows.
+ * target and the row's name with the view's extension, which the tab shows. Leaves out the extension after a name that
+ * already ends with it in any case, like a script's file name.
  */
 export function formatDocumentPath({ engineId, viewId, fileId, key }: DocumentPath, name: string, extension: string): string {
-    return `/${engineId}/${viewId}/${formatTarget({ fileId, key })}/${name.replaceAll('/', '%2F')}${extension}`;
+    const fileName = name.toLowerCase().endsWith(extension) ? name : `${name}${extension}`;
+
+    return `/${engineId}/${viewId}/${formatTarget({ fileId, key })}/${fileName.replaceAll('/', '%2F')}`;
 }
 
 /** Reads the parts of a document's path, or returns `undefined` for a path without a row target. */

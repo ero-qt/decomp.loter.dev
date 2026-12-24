@@ -6,6 +6,8 @@ import csharpConfigurationUrl from '@codingame/monaco-vscode-csharp-default-exte
 import csharpManifest from '@codingame/monaco-vscode-csharp-default-extension/resources/package.json';
 import javaGrammarUrl from '@codingame/monaco-vscode-java-default-extension/resources/java.tmLanguage.json?url';
 import javaConfigurationUrl from '@codingame/monaco-vscode-java-default-extension/resources/language-configuration.json?url';
+import luaConfigurationUrl from '@codingame/monaco-vscode-lua-default-extension/resources/language-configuration.json?url';
+import luaGrammarUrl from '@codingame/monaco-vscode-lua-default-extension/resources/lua.tmLanguage.json?url';
 import assemblyConfigurationUrl from './grammars/assembly.language-configuration.json?url';
 import assemblyGrammarUrl from './grammars/assembly.tmLanguage.json?url';
 import bytecodeConfigurationUrl from './grammars/bytecode.language-configuration.json?url';
@@ -42,4 +44,5 @@ export const grammars: Record<string, Grammar> = {
     il: { scopeName: 'source.il', grammarUrl: ilGrammarUrl, configurationUrl: ilConfigurationUrl },
     java: { scopeName: 'source.java', grammarUrl: javaGrammarUrl, configurationUrl: javaConfigurationUrl },
     listing: { scopeName: 'source.listing', grammarUrl: listingGrammarUrl, configurationUrl: listingConfigurationUrl },
+    lua: { scopeName: 'source.lua', grammarUrl: luaGrammarUrl, configurationUrl: luaConfigurationUrl },
 };

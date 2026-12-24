@@ -7,6 +7,11 @@ test("formatDocumentPath writes the engine's id, the view's id, the row target, 
     expect(formatDocumentPath(parts, 'Circle', '.code')).toBe('/fake/code/1:2/Circle.code');
 });
 
+test("formatDocumentPath doesn't add the view's extension to a name that ends with it", () => {
+    expect(formatDocumentPath(parts, 'circle.code', '.code')).toBe('/fake/code/1:2/circle.code');
+    expect(formatDocumentPath(parts, 'CIRCLE.CODE', '.code')).toBe('/fake/code/1:2/CIRCLE.CODE');
+});
+
 test('parseDocumentPath reads back the parts of a path with a negative key and an extension with 2 dots', () => {
     const negative = { ...parts, viewId: 'il', fileId: 12, key: -1 };
 

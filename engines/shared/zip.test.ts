@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { findClassEntry, maxEntryBytes, maxFileBytes, openZip } from './zip';
+import { EntryLimitError, findClassEntry, maxEntryBytes, maxFileBytes, openZip } from './zip';
 import { zipFile } from './zip-testing';
 
 const megabyte = 1024 * 1024;
@@ -95,6 +95,24 @@ test('read takes an entry up to the limit that the caller gives, like a large as
 
     expect((await openZip(bytes, 2 * maxEntryBytes).read('lib/large.dll'))?.length).toBe(zeros.length);
     expect(await readError(() => openZip(bytes, maxEntryBytes).read('lib/large.dll'))).toBe('lib/large.dll has more than 16 MB.');
+});
+
+test('read throws an EntryLimitError for an entry over the limit of the call without inflating the entry', async () => {
+    const zip = openZip(zipFile([{ name: 'damaged', bytes: classBytes, size: 2 * megabyte }]));
+
+    await expect(zip.read('damaged', megabyte)).rejects.toBeInstanceOf(EntryLimitError);
+    expect(await readError(() => zip.read('damaged', megabyte))).toBe('damaged has more than 1 MB.');
+    expect(await readError(() => zip.read('damaged', 2 * megabyte))).toBe('The zip file is damaged.');
+});
+
+test("readSize returns an entry's size without reading the entry, and null for a name that the zip file doesn't have", () => {
+    const zip = openZip(zipFile([
+        { name: 'image.png', bytes: classBytes },
+        { name: 'damaged', bytes: classBytes, size: 0xfffffffe },
+        { name: 'empty', bytes: new Uint8Array() },
+    ]));
+
+    expect(['image.png', 'damaged', 'empty', 'missing'].map(zip.readSize)).toEqual([3000, 0xfffffffe, 0, null]);
 });
 
 test('read stops the entries of a file that inflate to more than the limit of the file in all', async () => {

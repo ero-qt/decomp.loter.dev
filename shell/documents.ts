@@ -195,7 +195,8 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             throw new vscode.CancellationError();
         }
 
-        for (const { start, length, kind, flags } of tokens) {
+        // leaves out empty tokens, like the declaration of a script, because the workbench logs a warning for them
+        for (const { start, length, kind, flags } of tokens.filter(token => token.length > 0)) {
             const { line, character } = document.positionAt(start);
             builder.push(line, character, length, kinds.indexOf(kind), readTokenModifiers(flags));
         }

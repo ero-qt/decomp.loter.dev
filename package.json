@@ -19,6 +19,7 @@
     "@codingame/monaco-vscode-files-service-override": "41.0.0",
     "@codingame/monaco-vscode-java-default-extension": "41.0.0",
     "@codingame/monaco-vscode-languages-service-override": "41.0.0",
+    "@codingame/monaco-vscode-lua-default-extension": "41.0.0",
     "@codingame/monaco-vscode-model-service-override": "41.0.0",
     "@codingame/monaco-vscode-notifications-service-override": "41.0.0",
     "@codingame/monaco-vscode-outline-service-override": "41.0.0",
@@ -27,7 +28,8 @@
     "@codingame/monaco-vscode-theme-service-override": "41.0.0",
     "@codingame/monaco-vscode-workbench-service-override": "41.0.0",
     "@katana-project/asm": "0.25.4",
-    "@run-slicer/vf": "0.6.4-1.12.0"
+    "@run-slicer/vf": "0.6.4-1.12.0",
+    "unluac-js": "2.0.0"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

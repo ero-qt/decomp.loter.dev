@@ -29,7 +29,8 @@ function decodeCodePoint(hex: string): string {
     return codePoint > maxCodePoint ? '\ufffd' : String.fromCodePoint(codePoint).toWellFormed();
 }
 
-function decodeEscapes(literal: string): string {
+/** Decodes the escapes in a string between its quotes. */
+export function decodeEscapes(literal: string): string {
     return literal.replace(escapes, (_, bytes?: string, codePoint?: string, character = '') => {
         if (bytes) {
             return decodeBytes(bytes);
@@ -83,9 +84,9 @@ function addStrings(strings: StringUse[], fileId: number, rows: Row[], { text, f
 
         starts.lastIndex = end + (isLong ? equals.length + 2 : 1);
 
-        // starts at the last function whose parameters start before the string, then goes up past the functions that
-        // end before the string
-        while (next < declarations.length && declarations[next].parametersStart < start) {
+        // starts at the last function whose parameters end before the string, then goes up past the functions that end
+        // before the string
+        while (next < declarations.length && declarations[next].parametersEnd < start) {
             user = next++;
         }
         while (declarations[user].end < start) {

@@ -4,16 +4,28 @@ import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
 import type { ListedScript } from './rows';
 
-/** The places of a function in the decompiled text, or the whole text with an empty name for the script. */
+/** The places of a function in a script's text, or the whole text with an empty name for the script. */
 export interface Declaration {
     /** The start of the function's declaration, like `local function sum(` or `["sum"] = function(`. */
     start: number;
     nameStart: number;
     nameLength: number;
-    /** The place of the parenthesis before the parameters. */
-    parametersStart: number;
+    /** The end of the parenthesis after the parameters. */
+    parametersEnd: number;
     /** The end of the function's `end`. */
     end: number;
+}
+
+/** A function with a name and its declaration in the script's text. */
+export interface ScriptFunction extends Declaration {
+    /** The whole name, like `Shape.area` for `function Shape:area()`. */
+    name: string;
+    /** The index of the nearest function with a name around the function, or -1 without one. */
+    parent: number;
+    /** The function's first line in the bytecode's source, or 0 for a stripped LuaJIT file and for plain source. */
+    sourceStart: number;
+    /** The function's last line in the bytecode's source, or 0 like the first line. */
+    sourceEnd: number;
 }
 
 /**
@@ -49,16 +61,17 @@ function findName(line: string, name: string): Pick<Declaration, 'start' | 'name
     return { start: lineBeforeParameters.lastIndexOf('function'), nameStart: 0, nameLength: 0 };
 }
 
-/** Finds the whole text as the script's declaration, then the declaration of each row's function in the text. */
-export function findDeclarations(text: string, rowFunctions: UnluacProtoMeta[]): Declaration[] {
-    // doesn't split the text of a script without functions because plain source can have 16 MB of empty lines
-    const lines = rowFunctions.length > 0 ? text.split('\n') : [];
+/** Lists the functions with a name in decompiled bytecode in the order of the text, each with its declaration. */
+export function listCompiledFunctions(text: string, protos: UnluacProtoMeta[]): ScriptFunction[] {
+    const lines = text.split('\n');
     const lineStarts = [0];
     for (const line of lines) {
         lineStarts.push(lineStarts.at(-1)! + line.length + 1);
     }
 
-    const declarations = rowFunctions.map(({ name, generatedLineStart, generatedLineEnd }) => {
+    const functions: ScriptFunction[] = [];
+
+    function findDeclaration({ name, generatedLineStart, generatedLineEnd }: UnluacProtoMeta): Declaration {
         // takes the name and the lines without a check because unluac-js reads a function's name from its declaration
         // in the text
         const firstLine = generatedLineStart! - 1;
@@ -69,13 +82,29 @@ export function findDeclarations(text: string, rowFunctions: UnluacProtoMeta[]):
             start: lineStarts[firstLine] + start,
             nameStart: lineStarts[firstLine] + nameStart,
             nameLength,
-            parametersStart: lineStarts[firstLine] + lines[firstLine].lastIndexOf('('),
+            parametersEnd: text.indexOf(')', lineStarts[firstLine] + lines[firstLine].lastIndexOf('(')) + 1,
             // finds the function's own `end` because the text starts a new line for each `end`
             end: lineStarts[lastLine] + lines[lastLine].indexOf('end') + 'end'.length,
         };
-    });
+    }
 
-    return [{ start: 0, nameStart: 0, nameLength: 0, parametersStart: 0, end: text.length }, ...declarations];
+    function addInnerFunctions({ children }: UnluacProtoMeta, parent: number) {
+        // sorts the functions by their lines because LuaJIT stores the functions backwards. A function that the text
+        // leaves out doesn't have a line or a name
+        const inner = children
+            .map(id => protos[id])
+            .sort((first, second) => (first.generatedLineStart ?? 0) - (second.generatedLineStart ?? 0));
+
+        for (const child of inner) {
+            const { name, lineStart: sourceStart, lineEnd: sourceEnd } = child;
+            const innerParent = name ? functions.push({ ...findDeclaration(child), name, parent, sourceStart, sourceEnd }) - 1 : parent;
+            addInnerFunctions(child, innerParent);
+        }
+    }
+
+    addInnerFunctions(protos[0], -1);
+
+    return functions;
 }
 
 /**
@@ -88,6 +117,8 @@ export function writeScript(fileId: number, rows: Row[], { text, firstRow, decla
 
         return { start: nameStart, length: nameLength, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
     });
+    // sorts the tokens because the names of `first, second = function() end, function() end` are before both functions
+    tokens.sort((first, second) => first.start - second.start);
 
     return writeTokens(text, tokens, []);
 }

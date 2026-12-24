@@ -252,7 +252,7 @@ test("lua engine lists the strings of each of an archive's scripts with the scri
     });
 
     expect(await readStrings(game)).toEqual([
-        ['start', 'first.lua'],
+        ['start', 'area'],
         ['héllo ✓', 'shapes.lua'],
         ['#', 'sum'],
         ['half perimeter: ', 'describe'],

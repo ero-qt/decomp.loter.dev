@@ -33,7 +33,7 @@ async function readRefusal(file: File): Promise<string | undefined> {
     return (await createLuaHandlers().open(1, file.name, file, signal)).error;
 }
 
-test("lua engine lists an archive's folders by path, then its scripts by path with the functions of the compiled ones", async () => {
+test("lua engine lists an archive's folders by path, then its scripts by path with their functions", async () => {
     const { rows, note } = await listGame({
         'main.lua': 'function start() end\n',
         'libs/hump/shapes.luac': compiled,
@@ -63,6 +63,7 @@ test("lua engine lists an archive's folders by path, then its scripts by path wi
         ['function', 'makeCounter', 11],
         ['function', 'describe', 11],
         ['resource', 'main.lua', -1],
+        ['function', 'start', 19],
     ]);
     expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
     expect(rows.map(row => modifiersOf(row.flags))).toEqual(rows.map(row => (row.kind === 'resource' ? ['document'] : [])));
@@ -89,7 +90,7 @@ test("lua engine lists an archive's other files by path with their sizes in a se
         ['folder', 'libs', '', -1, []],
         ['resource', 'shapes.lua', '', 4, ['document']],
     ]);
-    expect(rows.at(-1)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
+    expect(rows.at(-2)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
     expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
     expect(note).toBe("1 script that the engine can't read not shown");
 });
@@ -126,7 +127,11 @@ test("lua engine finds an archive's scripts by the extensions .lua and .luac in 
 });
 
 test("lua engine writes the documents of an archive's plain and compiled scripts with each script's own declarations", async () => {
-    const { engine, fileId, rows } = await listGame({ 'a.lua': 'print("a")\n', 'b.lua': compiled, 'c.lua': compiledForLuajit });
+    const { engine, fileId, rows } = await listGame({
+        'a.lua': 'local t = {} function t:area() end\n',
+        'b.lua': compiled,
+        'c.lua': compiledForLuajit,
+    });
 
     for (const [index, { key, kind }] of rows.entries()) {
         if (kind === 'resource') {

@@ -29,6 +29,7 @@
     "@codingame/monaco-vscode-workbench-service-override": "41.0.0",
     "@katana-project/asm": "0.25.4",
     "@run-slicer/vf": "0.6.4-1.12.0",
+    "luaparse": "0.3.1",
     "unluac-js": "2.0.0"
   },
   "devDependencies": {

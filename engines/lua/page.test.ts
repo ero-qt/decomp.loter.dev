@@ -89,7 +89,7 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
 test('dropped LÖVE game lists its folder, resources and scripts and only opens the plain and the compiled script', async () => {
     const { page, violations } = await openWorkbench();
     const game = packGame({
-        'main.lua': '-- starts the game\nlocal title = "Shapes"',
+        'main.lua': '-- starts the game\nlocal title = "Shapes"\nfunction love.draw() end',
         'libs/shapes.lua': await fixture.file.bytes(),
         'images/player.png': 'an image',
     });
@@ -112,6 +112,10 @@ test('dropped LÖVE game lists its folder, resources and scripts and only opens 
     await waitForTabs(page, 'About', 'main.lua');
     expect(await readUntil(async () => (await readLines(page))[1], 'local title = "Shapes"')).toBe('local title = "Shapes"');
     expect(await readUntil(() => readWordColor(page, 'local title', 'local'), '#609fd2')).toBe('#609fd2');
+
+    await expandRows(page, 'main.lua');
+    await findRow(page, 'love.draw').click();
+    expect(await readUntil(() => readCursor(page), 'Ln 3, Col 15')).toBe('Ln 3, Col 15');
 
     await findRow(page, 'shapes.lua').click();
     await waitForTabs(page, 'About', 'shapes.lua');

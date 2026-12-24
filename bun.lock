@@ -21,6 +21,7 @@
         "@codingame/monaco-vscode-workbench-service-override": "41.0.0",
         "@katana-project/asm": "0.25.4",
         "@run-slicer/vf": "0.6.4-1.12.0",
+        "unluac-js": "2.0.0",
       },
       "devDependencies": {
         "@types/bun": "1.5.0",
@@ -252,6 +253,8 @@
     "typescript-6": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
+
+    "unluac-js": ["unluac-js@2.0.0", "", {}, "sha512-8I9I0DWaX6/2384i0i8C+MCnoXZb9R7wiWnYXx85CPpX0t29pQ3xhLQOlTMRAub1qhwRzUdGmbpF8meg6sz0tQ=="],
 
     "uqr": ["uqr@0.1.3", "", {}, "sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA=="],
 

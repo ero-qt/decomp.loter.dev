@@ -1,8 +1,8 @@
 import { readRows, type Row } from '#contract/rows';
+import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { files } from './fixture';
-import { findCompileCommand } from './fixture/build';
-import { useLuaEngine } from './testing';
+import { compileSource, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -30,12 +30,6 @@ function unreachable()
     function inner() end
 end
 `;
-
-function compileSource(name: string, source: string): File {
-    const { stdout } = Bun.spawnSync(findCompileCommand(name, '-', '-'), { stdin: Buffer.from(source) });
-
-    return new File([Uint8Array.from(stdout)], 'compiled.luac');
-}
 
 async function listFile(file: File): Promise<Row[]> {
     const engine = connect();
@@ -78,6 +72,7 @@ for (const file of [files.lua51, files.lua54, files.luajit]) {
             ['function', 'describe', 0],
         ]);
         expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
+        expect(rows.map(row => modifiersOf(row.flags))).toEqual(rows.map((_, index) => (index === 0 ? ['document'] : [])));
     });
 }
 

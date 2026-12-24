@@ -1,5 +1,13 @@
 import type { Row } from '#contract/rows';
+import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
+
+/** The rows of an open file with the function of each row. */
+export interface LuaRows {
+    rows: Row[];
+    /** Row index -> the row's function, which is the main function for the script's row. */
+    rowFunctions: UnluacProtoMeta[];
+}
 
 // returns the source file's name, or the bytecode file's name with `.lua` in place of `.luac`. Only reads a debug name
 // that starts with `@` as a path because Lua puts `=` before any other label and uses the text of a script from a
@@ -12,15 +20,18 @@ function findScriptName(fileName: string, debugName: string | null): string {
 
 /**
  * Lists a row for the script, then a row for each function with a name in the order of the decompiled text. A function
- * is below the nearest function around it that has a name, else below the script. The functions are in the order of
- * their ids, which starts with the script's main function.
+ * is below the nearest function around it that has a name, else below the script, which has its own document. The
+ * functions are in the order of their ids, which starts with the script's main function.
  */
-export function listRows(fileName: string, functions: UnluacProtoMeta[]): Row[] {
+export function listRows(fileName: string, functions: UnluacProtoMeta[]): LuaRows {
     const [main] = functions;
     const rows: Row[] = [];
+    const rowFunctions: UnluacProtoMeta[] = [];
 
-    function add(kind: Row['kind'], name: string, parent: number): number {
-        return rows.push({ kind, flags: 0, parent, key: rows.length, name, detail: '', hiddenViews: 0 }) - 1;
+    function add(rowFunction: UnluacProtoMeta, row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>): number {
+        rowFunctions.push(rowFunction);
+
+        return rows.push({ ...row, key: rows.length, detail: '', hiddenViews: 0 }) - 1;
     }
 
     function addInnerFunctions({ children }: UnluacProtoMeta, parent: number) {
@@ -31,11 +42,12 @@ export function listRows(fileName: string, functions: UnluacProtoMeta[]): Row[] 
             .sort((first, second) => (first.generatedLineStart ?? 0) - (second.generatedLineStart ?? 0));
 
         for (const child of inner) {
-            addInnerFunctions(child, child.name ? add('function', child.name, parent) : parent);
+            addInnerFunctions(child, child.name ? add(child, { kind: 'function', flags: 0, name: child.name, parent }) : parent);
         }
     }
 
-    addInnerFunctions(main, add('resource', findScriptName(fileName, main.name), -1));
+    const script = add(main, { kind: 'resource', flags: flagsOf('', 'document'), name: findScriptName(fileName, main.name), parent: -1 });
+    addInnerFunctions(main, script);
 
-    return rows;
+    return { rows, rowFunctions };
 }

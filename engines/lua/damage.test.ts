@@ -1,3 +1,4 @@
+import { readTokens } from '#contract/document';
 import { ok } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
 import { expect, test } from 'bun:test';
@@ -6,10 +7,12 @@ import { createLuaHandlers } from './handlers';
 
 const signal = new AbortController().signal;
 
-// opens the bytes as `damaged.luac`, closes a file that opens and returns the refusal of any other
+// opens the bytes as `damaged.luac` and returns the refusal, or checks the document's layout and closes the file
 async function openDamaged(handlers: EngineHandlers, bytes: Uint8Array<ArrayBuffer>): Promise<string | undefined> {
     const { error } = await handlers.open(1, 'damaged.luac', new Blob([bytes]), signal);
     if (error === undefined) {
+        const { value } = await handlers.read(1, 0, 'lua', signal);
+        readTokens(value!);
         await handlers.close(1, signal);
     }
 
@@ -31,7 +34,7 @@ for (const file of [files.lua51, files.lua54, files.luajit]) {
         expect(await handlers.open(2, fixture.file.name, fixture.file, signal)).toEqual(ok(undefined));
     }, 60000);
 
-    test(`lua engine opens or refuses ${file.name} with any single byte changed and opens the next file`, async () => {
+    test(`lua engine reads or refuses ${file.name} with any single byte changed and opens the next file`, async () => {
         const handlers = createLuaHandlers();
         const bytes = await file.bytes();
 

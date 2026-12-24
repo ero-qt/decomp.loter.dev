@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { startWorkbench, testTimeoutMs } from '../../shell/page-testing';
-import { dropFiles, expandRows, readRowIcon, readRowTexts } from '../../shell/tree-testing';
+import { readCursor, readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
 
 const openWorkbench = startWorkbench();
@@ -27,6 +28,33 @@ test("dropped Lua bytecode lists its script and the script's functions without a
     ]);
     expect(await readRowIcon(page, 'sum')).toContain(functionIconPath);
     expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test("clicked script opens as Lua with the Lua grammar's colors", async () => {
+    const { page, violations, requests } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+
+    await findRow(page, 'shapes.lua').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    // the script's empty token is at the start of the first line and doesn't change the color of `local`
+    expect(await readUntil(() => readWordColor(page, 'local Shape = {}', 'local'), '#609fd2')).toBe('#609fd2');
+    expect(await readUntil(() => readWordColor(page, 'triangle = 3', '3'), '#deb684')).toBe('#deb684');
+    expect(violations).toEqual([]);
+    expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs);
+
+test("clicked function opens its script with the cursor on the function's name", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+
+    await findRow(page, 'Shape.area').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+
+    expect(await readUntil(() => readCursor(page), 'Ln 22, Col 16')).toBe('Ln 22, Col 16');
 }, testTimeoutMs);
 
 test("page refuses dropped Lua bytecode when the decompiler's wasm file doesn't load and opens the next file", async () => {

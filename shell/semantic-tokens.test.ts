@@ -117,3 +117,23 @@ test("a token request for the text of a partial read gets canceled once the next
     expect(reads).toHaveLength(2);
     await expect(tokens).rejects.toThrow();
 }, 5000);
+
+test("a document's semantic tokens leave out an empty token, which the workbench logs a warning for", async () => {
+    const file = { siteEngine: { manifest: { id: 'test' } }, fileId: 1 } as OpenFile;
+    const tokens: ReadDocument['tokens'] = [
+        { start: 0, length: 0, kind: 'resource', flags: 0, target: '1:0' },
+        { start: 6, length: 6, kind: 'class', flags: 0, target: null },
+    ];
+    const read: ReadDocument = { text: 'class Listed', tokens, locals: [] };
+    const openFiles = { files: [file], onDidChange: () => ({ dispose: () => undefined }), read: async () => read } as unknown as OpenFiles;
+    const path = formatDocumentPath({ engineId: 'test', viewId: 'code', fileId: 1, key: 16 }, 'Listed', '.code');
+    const textDocument = {
+        uri: { path, toString: () => `decomp:${path}` } as Uri,
+        getText: () => read.text,
+        positionAt: (offset: number) => ({ line: 0, character: offset }),
+    } as unknown as TextDocument;
+
+    const written = await new RowDocuments(openFiles).provideDocumentSemanticTokens(textDocument);
+
+    expect((written as unknown as { data: number[][] }).data).toEqual([[0, 6, 6, 1, 0]]);
+});

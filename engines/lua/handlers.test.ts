@@ -27,12 +27,12 @@ test("lua engine keeps each open file's rows apart and refuses a closed file", a
     expect(await readScript(2)).toBe('second.lua');
 });
 
-test("lua engine refuses other files, every row's document, an unknown key and an unknown view", async () => {
+test("lua engine refuses other files, a function's own document, an unknown key and an unknown view", async () => {
     const handlers = createLuaHandlers();
     await handlers.open(1, fixture.file.name, fixture.file, signal);
 
     expect(await handlers.provide(1, 'other.lua', fixture.foreign, signal)).toEqual(failed("The Lua engine doesn't take other files."));
-    expect(await handlers.read(1, 0, 'lua', signal)).toEqual(failed("shapes.lua doesn't have its own document."));
+    expect(await handlers.read(1, 1, 'lua', signal)).toEqual(failed("multiply doesn't have its own document."));
     expect(await handlers.read(1, 8, 'lua', signal)).toEqual(failed("shapes.luac doesn't have a symbol with the key 8."));
     expect(await handlers.read(1, 0, 'bytecode', signal)).toEqual(failed("The Lua engine doesn't have the view bytecode."));
 });

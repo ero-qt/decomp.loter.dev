@@ -19,6 +19,7 @@
     "@codingame/monaco-vscode-files-service-override": "41.0.0",
     "@codingame/monaco-vscode-java-default-extension": "41.0.0",
     "@codingame/monaco-vscode-languages-service-override": "41.0.0",
+    "@codingame/monaco-vscode-lua-default-extension": "41.0.0",
     "@codingame/monaco-vscode-model-service-override": "41.0.0",
     "@codingame/monaco-vscode-notifications-service-override": "41.0.0",
     "@codingame/monaco-vscode-outline-service-override": "41.0.0",

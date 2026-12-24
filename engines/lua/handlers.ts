@@ -1,20 +1,21 @@
 import { failed, ok, type Reply } from '#contract/reply';
-import { type Row, writeRows } from '#contract/rows';
+import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { UnluacError, type UnluacProtoMeta, type UnluacRichResult } from 'unluac-js';
+import { UnluacError, type UnluacRichResult } from 'unluac-js';
 import { loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { writeScript } from './document';
 import manifest from './manifest.json' with { type: 'json' };
-import { listRows } from './rows';
+import { listRows, type LuaRows } from './rows';
 import { loadUnluac } from './unluac';
 
-/** An open file with its decompiled text, its functions by their ids and its rows. */
-interface OpenFile {
+/** An open file with its decompiled text and its rows. */
+interface OpenFile extends LuaRows {
     name: string;
     text: string;
-    functions: UnluacProtoMeta[];
-    rows: Row[];
+    /** The text on the file's row, which counts the functions with an error in the decompiled text. */
+    note: string;
 }
 
 // the length of the longer magic, which is Lua's
@@ -27,6 +28,15 @@ const maxFileBytes = 16 * 1024 * 1024;
 const views = manifest.views.map(view => view.id);
 
 const refusals = createRefusals('Lua');
+
+// writes the note of the functions that have an error in the text because Lua can't express their bytecode
+function writeNote({ failedProtos }: UnluacRichResult): string {
+    if (failedProtos.length === 0) {
+        return '';
+    }
+
+    return failedProtos.length === 1 ? "1 function isn't complete." : `${failedProtos.length} functions aren't complete.`;
+}
 
 /** Returns the Lua engine's handlers, which keep the open files in memory. */
 export function createLuaHandlers(): EngineHandlers {
@@ -63,7 +73,12 @@ export function createLuaHandlers(): EngineHandlers {
                 throw error;
             }
 
-            files.set(fileId, { name, text: result.source, functions: result.protos, rows: listRows(name, result.protos) });
+            files.set(fileId, {
+                name,
+                text: result.source,
+                note: writeNote(result),
+                ...listRows(name, result.protos),
+            });
 
             return ok(undefined);
         },
@@ -78,13 +93,13 @@ export function createLuaHandlers(): EngineHandlers {
             return handleFile(fileId, () => failed("The Lua engine doesn't take other files."));
         },
         list(fileId) {
-            return handleFile(fileId, ({ rows }) => ok({ ...writeRows(rows), note: '', missingFiles: [] }));
+            return handleFile(fileId, ({ rows, note }) => ok({ ...writeRows(rows), note, missingFiles: [] }));
         },
         read(fileId, key, view) {
             return handleFile(fileId, file => {
                 const row = findDocumentRowReply(file, key, view, views, refusals);
 
-                return row.error === undefined ? refusals.noDocument(row.value.name) : row;
+                return row.error === undefined ? ok(writeScript(fileId, file)) : row;
             });
         },
         describe: () => ok(null),

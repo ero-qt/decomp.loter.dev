@@ -105,6 +105,16 @@ test('read throws an EntryLimitError for an entry over the limit of the call wit
     expect(await readError(() => zip.read('damaged', 2 * megabyte))).toBe('The zip file is damaged.');
 });
 
+test("readSize returns an entry's size without reading the entry, and null for a name that the zip file doesn't have", () => {
+    const zip = openZip(zipFile([
+        { name: 'image.png', bytes: classBytes },
+        { name: 'damaged', bytes: classBytes, size: 0xfffffffe },
+        { name: 'empty', bytes: new Uint8Array() },
+    ]));
+
+    expect(['image.png', 'damaged', 'empty', 'missing'].map(zip.readSize)).toEqual([3000, 0xfffffffe, 0, null]);
+});
+
 test('read stops the entries of a file that inflate to more than the limit of the file in all', async () => {
     const count = maxFileBytes / maxEntryBytes + 1;
     const jar = openZip(zipFile(Array.from({ length: count }, (_, index) => ({ name: `${index}`, bytes: classBytes, size: maxEntryBytes }))));

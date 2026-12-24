@@ -33,6 +33,17 @@ test('compareRows puts sections before namespaces and sorts them by name', () =>
     expect(sortNames(...rows)).toEqual(['References', 'Resources', 'Alpha', 'Zeta']);
 });
 
+test('compareRows puts folders after sections and before their files', () => {
+    const rows = [
+        createRow('resource', 'conf.lua', '', ''),
+        createRow('folder', 'libs', '', ''),
+        createRow('section', 'Resources', '', ''),
+        createRow('folder', 'data', '', ''),
+    ];
+
+    expect(sortNames(...rows)).toEqual(['Resources', 'data', 'libs', 'conf.lua']);
+});
+
 test('compareRows sorts the types of every kind together by name', () => {
     const rows = [
         createRow('annotation', 'G'),

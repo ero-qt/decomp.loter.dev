@@ -183,9 +183,9 @@ test("lua engine counts the functions that the decompiler can't write as Lua in 
     const second = 'function second(list, key) return list[key] end\n';
     const { document, note } = await readScript(await breakReads(first));
 
-    expect(note).toBe("1 function isn't complete.");
+    expect(note).toBe("1 function isn't complete");
     expect(document.text).toContain('-- [unluac error] LuaJIT raw table read has no exact Lua source form');
-    expect((await readScript(await breakReads(first + second))).note).toBe("2 functions aren't complete.");
+    expect((await readScript(await breakReads(first + second))).note).toBe("2 functions aren't complete");
     expect((await readScript(files.luajit)).note).toBe('');
 });
 

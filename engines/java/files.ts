@@ -106,7 +106,7 @@ export async function readFile(name: string, bytes: Uint8Array, signal: AbortSig
 
     let zip: Zip;
     try {
-        zip = isArchive ? openZip(bytes) : { names: [name], read: async () => bytes };
+        zip = isArchive ? openZip(bytes) : { names: [name], read: async () => bytes, readSize: () => bytes.length };
     } catch (error) {
         if (error instanceof ZipError) {
             return failed(`${name}: ${error.message}`);

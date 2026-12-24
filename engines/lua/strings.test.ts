@@ -190,7 +190,7 @@ test("lua engine lists the strings of functions that the decompiler can't write 
 function listTexts(text: string): string[] {
     const script: Script = { name: 'shapes.lua', folder: '', text, dialect: 'lua5.1', sourcePath: '', functions: [], incompleteCount: 0 };
 
-    return listStrings(1, listRows([script])).map(string => string.text);
+    return listStrings(1, listRows([script], [])).map(string => string.text);
 }
 
 test("lua engine skips the decompiler's comments and the line end after the start of a long string", () => {

@@ -50,8 +50,9 @@ function listLines({ lineStart, lineEnd }: UnluacProtoMeta, dialect: ListedScrip
 }
 
 /**
- * Describes a function with its declaration in the decompiled text, a script with its name and format or a folder with
- * its path. Returns `null` for a target that isn't a row of an open file.
+ * Describes a function with its declaration in the decompiled text, a script with its name and format, a resource with
+ * its path and size, a folder with its path or the section of the resources with its name. Returns `null` for a target
+ * that isn't a row of an open file.
  */
 export function describeTarget(files: Map<number, OpenFile>, target: string): Description | null {
     const found = findTargetRow(files, target);
@@ -60,11 +61,15 @@ export function describeTarget(files: Map<number, OpenFile>, target: string): De
     }
 
     const { file, index } = found;
-    const { name, parent } = file.rows[index];
-    const container = file.rows[parent]?.name ?? null;
+    const { name, detail, parent } = file.rows[index];
     const script = findRowScript(file, index);
-    if (!script || index === script.firstRow) {
-        return { text: name, container, facts: script ? listScriptFacts(script) : [], missingFile: null };
+    if (!script) {
+        return { text: name, container: null, facts: detail === '' ? [] : [['size', detail]], missingFile: null };
+    }
+
+    const container = file.rows[parent]?.name ?? null;
+    if (index === script.firstRow) {
+        return { text: name, container, facts: listScriptFacts(script), missingFile: null };
     }
 
     const { text, dialect, firstRow, rowFunctions, declarations } = script;

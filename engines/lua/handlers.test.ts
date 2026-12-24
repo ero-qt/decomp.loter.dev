@@ -3,6 +3,7 @@ import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
+import { packGame } from './testing';
 
 const signal = new AbortController().signal;
 
@@ -36,4 +37,14 @@ test("lua engine refuses other files, a function's own document, an unknown key 
     expect(await handlers.read(1, 1, 'lua', signal)).toEqual(failed("multiply doesn't have its own document."));
     expect(await handlers.read(1, 8, 'lua', signal)).toEqual(failed("shapes.luac doesn't have a symbol with the key 8."));
     expect(await handlers.read(1, 0, 'bytecode', signal)).toEqual(failed("The Lua engine doesn't have the view bytecode."));
+});
+
+test("lua engine refuses a document for an archive's section, a file in the section and a folder", async () => {
+    const handlers = createLuaHandlers();
+    const game = packGame({ 'libs/class.lua': 'return 1', 'images/player.png': 'an image' });
+    await handlers.open(1, game.name, game, signal);
+
+    expect(await handlers.read(1, 0, 'lua', signal)).toEqual(failed("Resources doesn't have its own document."));
+    expect(await handlers.read(1, 1, 'lua', signal)).toEqual(failed("images/player.png doesn't have its own document."));
+    expect(await handlers.read(1, 2, 'lua', signal)).toEqual(failed("libs doesn't have its own document."));
 });

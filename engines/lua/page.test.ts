@@ -86,15 +86,28 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
     expect(await readUntil(() => readCursor(page), 'Ln 3, Col 19')).toBe('Ln 3, Col 19');
 }, testTimeoutMs);
 
-test('dropped LÖVE game lists its folder and scripts and opens a plain and a compiled script', async () => {
+test('dropped LÖVE game lists its folder, resources and scripts and only opens the plain and the compiled script', async () => {
     const { page, violations } = await openWorkbench();
-    const game = packGame({ 'main.lua': '-- starts the game\nlocal title = "Shapes"', 'libs/shapes.lua': await fixture.file.bytes() });
+    const game = packGame({
+        'main.lua': '-- starts the game\nlocal title = "Shapes"',
+        'libs/shapes.lua': await fixture.file.bytes(),
+        'images/player.png': 'an image',
+    });
 
     await dropFiles(page, { 'game.love': await game.bytes() });
-    await expandRows(page, 'game.love', 'libs');
+    await expandRows(page, 'game.love', 'libs', 'Resources');
 
-    expect(await readRowTexts(page)).toEqual(['game.love', 'libs', 'shapes.lua', 'main.lua']);
+    expect(await readRowTexts(page)).toEqual([
+        'game.love',
+        'Resources',
+        'images/player.png 8 bytes',
+        'libs',
+        'shapes.lua',
+        'main.lua',
+    ]);
 
+    // double-clicks the resource because the next click would replace the preview tab of a single click
+    await findRow(page, 'images/player.png').dblclick();
     await findRow(page, 'main.lua').click();
     await waitForTabs(page, 'About', 'main.lua');
     expect(await readUntil(async () => (await readLines(page))[1], 'local title = "Shapes"')).toBe('local title = "Shapes"');

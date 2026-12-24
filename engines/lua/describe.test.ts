@@ -152,6 +152,20 @@ test("lua engine describes an archive's folder, scripts and functions and resolv
     expect(await Promise.all(targets.map(target => engine.resolve(target)))).toEqual(targets);
 });
 
+test("lua engine describes an archive's section of other files and a file in it and resolves each to itself", async () => {
+    const engine = connect();
+    const game = packGame({ 'main.lua': await files.lua51.bytes(), 'sounds/jump.ogg': new Uint8Array(12345) });
+    const targetOf = await openFile(engine, game);
+    const targets = ['Resources', 'Resources.sounds/jump.ogg', 'main.lua.Shape.area'].map(targetOf);
+
+    expect(await Promise.all(targets.map(target => engine.describe(target, 'lua')))).toEqual([
+        { text: 'Resources', container: null, facts: [], missingFile: null },
+        { text: 'sounds/jump.ogg', container: null, facts: [['size', '12,345 bytes']], missingFile: null },
+        { text: 'function Shape:area()', container: 'main.lua', facts: [['lines', '24-26']], missingFile: null },
+    ]);
+    expect(await Promise.all(targets.map(target => engine.resolve(target)))).toEqual(targets);
+});
+
 test("lua engine doesn't describe or resolve a local, a symbol outside the open files, an unknown row or a closed file's row", async () => {
     const engine = connect();
     const targetOf = await openFile(engine, files.lua51);

@@ -27,6 +27,7 @@ export const kinds = [
     'function',
     'variable',
     'keyword',
+    'folder',
 ] as const;
 
 /**

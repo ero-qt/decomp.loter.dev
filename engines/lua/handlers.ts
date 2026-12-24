@@ -54,8 +54,8 @@ export function createLuaHandlers(): EngineHandlers {
                 return read;
             }
 
-            const { scripts, note } = read.value;
-            files.set(fileId, { name, note, ...listRows(scripts) });
+            const { scripts, resources, note } = read.value;
+            files.set(fileId, { name, note, ...listRows(scripts, resources) });
 
             return ok(undefined);
         },

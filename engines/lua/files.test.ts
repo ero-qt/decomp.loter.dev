@@ -23,7 +23,7 @@ async function listGame(entries: Record<string, string | Uint8Array>) {
     return { engine, fileId, note, rows: readRows(rows) };
 }
 
-// returns the names of the folders and scripts in an archive without the functions
+// returns the names of the resources, folders and scripts in an archive without the functions
 async function listNames(entries: Record<string, string | Uint8Array>): Promise<string[]> {
     return (await listGame(entries)).rows.filter(row => row.kind !== 'function').map(row => row.name);
 }
@@ -39,14 +39,12 @@ test("lua engine lists an archive's folders by path, then its scripts by path wi
         'libs/hump/shapes.luac': compiled,
         'libs/hump/': '',
         'conf.lua': '',
-        'assets/image.png': 'an image',
         'libs/class.lua': compiledForLuajit,
-        'readme.md': 'A text file.',
     });
 
     expect(rows.map(({ kind, name, parent }) => [kind, name, parent])).toEqual([
-        ['section', 'libs', -1],
-        ['section', 'libs/hump', -1],
+        ['folder', 'libs', -1],
+        ['folder', 'libs/hump', -1],
         ['resource', 'conf.lua', -1],
         ['resource', 'class.lua', 0],
         ['function', 'fn', 3],
@@ -71,6 +69,42 @@ test("lua engine lists an archive's folders by path, then its scripts by path wi
     expect(note).toBe('');
 });
 
+test("lua engine lists an archive's other files by path with their sizes in a section before the folders and scripts", async () => {
+    const { rows, note } = await listGame({
+        'main.lua': 'function start() end\n',
+        'sounds/': '',
+        'sounds/jump.ogg': new Uint8Array(12345),
+        'libs/shapes.luac': compiled,
+        'images/player.png': 'an image',
+        '__MACOSX/images/._player.png': 'attributes',
+        'broken.lua': broken,
+        'data/levels': '',
+    });
+
+    expect(rows.slice(0, 6).map(({ kind, name, detail, parent, flags }) => [kind, name, detail, parent, modifiersOf(flags)])).toEqual([
+        ['section', 'Resources', '', -1, []],
+        ['resource', 'data/levels', '0 bytes', 0, []],
+        ['resource', 'images/player.png', '8 bytes', 0, []],
+        ['resource', 'sounds/jump.ogg', '12,345 bytes', 0, []],
+        ['folder', 'libs', '', -1, []],
+        ['resource', 'shapes.lua', '', 4, ['document']],
+    ]);
+    expect(rows.at(-1)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
+    expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
+    expect(note).toBe("1 script that the engine can't read not shown");
+});
+
+test("lua engine keeps an archive's folder with the name Resources apart from the section of the other files", async () => {
+    const { rows } = await listGame({ 'Resources/theme.lua': '', 'Resources/theme.png': 'an image' });
+
+    expect(rows.map(({ kind, name, parent }) => [kind, name, parent])).toEqual([
+        ['section', 'Resources', -1],
+        ['resource', 'Resources/theme.png', 0],
+        ['folder', 'Resources', -1],
+        ['resource', 'theme.lua', 2],
+    ]);
+});
+
 test('lua engine leaves out the files that macOS adds to an archive', async () => {
     const attributes = Uint8Array.of(0, 5, 0x16, 7, 0, 2, 0, 0);
 
@@ -81,8 +115,14 @@ test("lua engine shows an archive's script under the entry's file name instead o
     expect(await listNames({ 'main.luac': compiled, 'other.lua': compiled })).toEqual(['main.lua', 'other.lua']);
 });
 
-test("lua engine finds an archive's scripts by the extensions .lua and .luac in any case", async () => {
-    expect(await listNames({ 'MAIN.LUA': '', 'shapes.LuaC': compiled, 'main.lua.bak': '', 'lua': '' })).toEqual(['MAIN.LUA', 'shapes.lua']);
+test("lua engine finds an archive's scripts by the extensions .lua and .luac in any case and lists any other file as a resource", async () => {
+    expect(await listNames({ 'MAIN.LUA': '', 'shapes.LuaC': compiled, 'main.lua.bak': '', 'lua': '' })).toEqual([
+        'Resources',
+        'lua',
+        'main.lua.bak',
+        'MAIN.LUA',
+        'shapes.lua',
+    ]);
 });
 
 test("lua engine writes the documents of an archive's plain and compiled scripts with each script's own declarations", async () => {
@@ -135,7 +175,7 @@ test("lua engine writes the scripts that it can't read before the functions with
     const damaged = await (await breakReads('function first(list, key) return list[key] end')).bytes();
     const { note } = await listGame({ 'a.lua': damaged, 'b.lua': damaged, 'broken.lua': broken });
 
-    expect(note).toBe("1 script that the engine can't read not shown. 2 functions aren't complete.");
+    expect(note).toBe("1 script that the engine can't read not shown; 2 functions aren't complete");
 });
 
 test("lua engine leaves out an archive's scripts over 16 MB in all and counts them in the note", async () => {

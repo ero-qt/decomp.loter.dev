@@ -146,10 +146,10 @@ function parseFile(name: string, fileText: string): Reply<FakeFile> {
     return ok(file);
 }
 
-// gives a row at the top or below a namespace its own document, except a namespace or a section, because a nested type
-// is in the outer type's document
+// gives a row at the top or below a namespace its own document, except a namespace, a folder or a section, because a
+// nested type is in the outer type's document
 function hasDocument({ rows }: FakeFile, { kind, parent }: Row): boolean {
-    return kind !== 'namespace' && kind !== 'section' && (parent < 0 || rows[parent].kind === 'namespace');
+    return !['namespace', 'folder', 'section'].includes(kind) && (parent < 0 || rows[parent].kind === 'namespace');
 }
 
 function hasView(view: string): boolean {

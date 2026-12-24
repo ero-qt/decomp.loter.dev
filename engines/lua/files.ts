@@ -24,9 +24,20 @@ export interface Script {
     incompleteCount: number;
 }
 
-/** The scripts of a file with the text on the file's row, which counts the scripts and functions with a problem. */
+/** A file of an archive that isn't a script, like an image or a sound. */
+export interface Resource {
+    /** The file's whole path in the archive. */
+    name: string;
+    size: number;
+}
+
+/**
+ * The scripts of a file and the other files of an archive with the text on the file's row, which counts the scripts and
+ * functions with a problem.
+ */
 export interface LuaFile {
     scripts: Script[];
+    resources: Resource[];
     note: string;
 }
 
@@ -68,9 +79,14 @@ function replaceExtension(fileName: string): string {
     return fileName.replace(/\.luac$/i, '.lua');
 }
 
-// leaves out the files with a file's attributes that macOS adds below `__MACOSX/` when it zips a folder
 function isScriptEntry(path: string): boolean {
-    return /\.luac?$/i.test(path) && !path.startsWith('__MACOSX/');
+    return /\.luac?$/i.test(path);
+}
+
+// lists the paths of an archive's files without the entries of folders and without the files with a file's attributes
+// that macOS adds below `__MACOSX/` when it zips a folder
+function listFilePaths({ names }: Zip): string[] {
+    return names.filter(name => !name.endsWith('/') && !name.startsWith('__MACOSX/')).sort();
 }
 
 async function decompileScript(bytes: Uint8Array, loadDecompiler: LoadDecompiler): Promise<Omit<Script, 'name' | 'folder'>> {
@@ -94,7 +110,7 @@ function writeIncomplete(scripts: Script[]): string {
         return '';
     }
 
-    return count === 1 ? "1 function isn't complete." : `${count} functions aren't complete.`;
+    return count === 1 ? "1 function isn't complete" : `${count} functions aren't complete`;
 }
 
 /**
@@ -106,7 +122,7 @@ export async function readBytecode(name: string, bytes: Uint8Array, loadDecompil
         const script = await decompileScript(bytes, loadDecompiler);
         const scripts = [{ ...script, name: script.sourcePath.split(/[/\\]/).at(-1) || replaceExtension(name), folder: '' }];
 
-        return ok({ scripts, note: writeIncomplete(scripts) });
+        return ok({ scripts, resources: [], note: writeIncomplete(scripts) });
     } catch (error) {
         // throws any other error because the decompiler's memory stays broken for the next file after a crash
         if (error instanceof UnluacError) {
@@ -120,8 +136,8 @@ export async function readBytecode(name: string, bytes: Uint8Array, loadDecompil
 /**
  * Reads the compiled and plain scripts of an archive in the order of their paths. Skips a script that the engine can't
  * read or that would put the scripts over `maxScriptBytes`, so 1 broken script doesn't hide the others, and counts the
- * skipped scripts in the note. Gives the worker's message loop a turn between scripts and throws once the signal
- * aborts.
+ * skipped scripts in the note. Lists the archive's other files without reading them. Gives the worker's message loop a
+ * turn between scripts and throws once the signal aborts.
  */
 export async function readArchive(name: string, bytes: Uint8Array, loadDecompiler: LoadDecompiler, signal: AbortSignal): Promise<Reply<LuaFile>> {
     let zip: Zip;
@@ -135,6 +151,7 @@ export async function readArchive(name: string, bytes: Uint8Array, loadDecompile
         throw error;
     }
 
+    const paths = listFilePaths(zip);
     const yieldTurn = createYielder(signal);
     const scripts: Script[] = [];
     let firstError: Error | undefined;
@@ -142,7 +159,7 @@ export async function readArchive(name: string, bytes: Uint8Array, loadDecompile
     let oversized = 0;
     let unreadable = 0;
 
-    for (const entry of zip.names.filter(isScriptEntry).sort()) {
+    for (const entry of paths.filter(isScriptEntry)) {
         await yieldTurn();
 
         try {
@@ -171,11 +188,12 @@ export async function readArchive(name: string, bytes: Uint8Array, loadDecompile
         return failed(firstError ? `The engine can't read ${name}: ${firstError.message}` : `${name} doesn't have a Lua script.`);
     }
 
+    const resources = paths.filter(path => !isScriptEntry(path)).map(path => ({ name: path, size: zip.readSize(path)! }));
     const limit = `over the limit of ${maxScriptBytes / 1024 / 1024} MB for all scripts`;
     const notShown = writeNotShown(
         [unreadable, "script that the engine can't read", "scripts that the engine can't read"],
         [oversized, `script ${limit}`, `scripts ${limit}`],
     );
 
-    return ok({ scripts, note: [notShown, writeIncomplete(scripts)].filter(note => note !== '').join('. ') });
+    return ok({ scripts, resources, note: [notShown, writeIncomplete(scripts)].filter(note => note !== '').join('; ') });
 }

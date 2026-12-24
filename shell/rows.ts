@@ -25,12 +25,13 @@ const places: Record<Kind, number> = {
     opcode: 10,
     record: 1,
     annotation: 1,
-    section: -1,
+    section: -2,
     reference: 0,
     resource: 0,
     function: 8,
     variable: 3,
     keyword: 10,
+    folder: -1,
 };
 
 /**
@@ -65,15 +66,16 @@ export const symbolKinds: Record<Kind, keyof typeof SymbolKind> = {
     function: 'Function',
     variable: 'Variable',
     keyword: 'Key',
+    folder: 'Package',
 };
 
 // compares names without case and numbers by value because a file manager sorts files that way
 export const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /**
- * Compares 2 rows below the same row for the Symbols view. Sections come before namespaces, namespaces before types and
- * types before members, members sort by kind and rows with the same place sort by name, but enum members keep the
- * engine's order.
+ * Compares 2 rows below the same row for the Symbols view. Sections come before folders, folders before namespaces,
+ * namespaces before types and types before members, members sort by kind and rows with the same place sort by name, but
+ * enum members keep the engine's order.
  */
 export function compareRows(first: Row, second: Row): number {
     return places[first.kind] - places[second.kind] || (first.kind === 'enum_member' ? 0 : nameCollator.compare(first.name, second.name));

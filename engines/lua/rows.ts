@@ -2,7 +2,7 @@ import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
 import { type Declaration, findDeclarations } from './document';
-import type { Script } from './files';
+import type { Resource, Script } from './files';
 
 /** A script with its row, which the rows of the script's functions follow in the order of the text. */
 export interface ListedScript extends Omit<Script, 'functions'> {
@@ -20,21 +20,24 @@ export interface LuaRows {
     scripts: ListedScript[];
 }
 
-/** Finds the script of a script's or a function's row, or returns `undefined` for a folder's row. */
+const numberFormat = new Intl.NumberFormat('en');
+
+/** Finds the script of a script's or a function's row, or returns `undefined` for the rows before the scripts. */
 export function findRowScript({ scripts }: LuaRows, index: number): ListedScript | undefined {
     return scripts.findLast(({ firstRow }) => firstRow <= index);
 }
 
 /**
- * Lists a flat row for each folder with its whole path, then a row for each script, which has its own document, with a
- * row for each of the script's functions with a name after it. A function is below the nearest function around it that
- * has a name, else below the script.
+ * Lists the section `Resources` with a row for each resource when the file has resources, then a flat row for each
+ * folder with its whole path, then a row for each script, which has its own document, with a row for each of the
+ * script's functions with a name after it. A function is below the nearest function around it that has a name, else
+ * below the script.
  */
-export function listRows(scripts: Script[]): LuaRows {
+export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
     const rows: Row[] = [];
 
-    function add(row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>): number {
-        return rows.push({ ...row, key: rows.length, detail: '', hiddenViews: 0 }) - 1;
+    function add(row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>, detail = ''): number {
+        return rows.push({ ...row, key: rows.length, detail, hiddenViews: 0 }) - 1;
     }
 
     // adds the rows of the functions inside a function, with the function of each row in `rowFunctions`
@@ -56,9 +59,16 @@ export function listRows(scripts: Script[]): LuaRows {
         }
     }
 
+    if (resources.length > 0) {
+        const parent = add({ kind: 'section', flags: 0, name: 'Resources', parent: -1 });
+        for (const { name, size } of resources) {
+            add({ kind: 'resource', flags: 0, name, parent }, `${numberFormat.format(size)} bytes`);
+        }
+    }
+
     const folders = [...new Set(scripts.map(script => script.folder))].filter(folder => folder !== '').sort();
     // folder's path -> the index of the folder's row
-    const folderRows = new Map(folders.map(name => [name, add({ kind: 'section', flags: 0, name, parent: -1 })]));
+    const folderRows = new Map(folders.map(name => [name, add({ kind: 'folder', flags: 0, name, parent: -1 })]));
 
     const listed = scripts.map(({ functions, ...script }) => {
         const parent = folderRows.get(script.folder) ?? -1;

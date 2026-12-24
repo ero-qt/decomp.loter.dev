@@ -66,6 +66,10 @@ export interface Zip {
      * for an entry of more than `limit` bytes, which is the zip file's `entryLimit` by default.
      */
     read(name: string, limit?: number): Promise<Uint8Array | null>;
+    /**
+     * Returns an entry's size in bytes without reading the entry, or `null` for a name that the zip file doesn't have.
+     */
+    readSize(name: string): number | null;
 }
 
 function damaged(): ZipError {
@@ -243,7 +247,11 @@ export function openZip(bytes: Uint8Array, entryLimit = maxEntryBytes): Zip {
         return inflate(data, entry.size);
     }
 
-    return { names: [...entries.keys()], read };
+    function readSize(name: string): number | null {
+        return entries.get(name)?.size ?? null;
+    }
+
+    return { names: [...entries.keys()], read, readSize };
 }
 
 /**

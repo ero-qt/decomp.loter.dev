@@ -30,6 +30,7 @@ const tokenTypes: Record<Kind, string> = {
     function: 'function',
     variable: 'variable',
     keyword: 'keyword',
+    folder: 'namespace',
 };
 
 /**

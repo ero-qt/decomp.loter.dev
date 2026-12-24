@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readCursor, readHover, readLines, readResults, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import { findWord, readCursor, readHover, readLines, readResults, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
@@ -69,6 +69,19 @@ test("hover on a function's name shows the declaration, the script and the lines
     await readUntil(async () => (await readWordColor(page, 'function Shape:area()', 'area')) !== undefined, true);
 
     expect(await readHover(page, 'function Shape:area()', 'area')).toEqual(['function Shape:area()', 'in shapes.lua', 'lines 24-26']);
+}, testTimeoutMs);
+
+test("F12 on a parameter's use moves the cursor to the parameter's declaration", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+    await findRow(page, 'multiply').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+
+    await findWord(page, 'return left * right', 'right').click();
+    await page.keyboard.press('F12');
+
+    expect(await readUntil(() => readCursor(page), 'Ln 6, Col 31')).toBe('Ln 6, Col 31');
 }, testTimeoutMs);
 
 test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the script with the cursor on the string', async () => {

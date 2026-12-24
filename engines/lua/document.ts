@@ -2,6 +2,7 @@ import { type Document, formatTarget, type Token, writeTokens } from '#contract/
 import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
 import type { UnluacProtoMeta } from 'unluac-js';
+import { listLocals } from './locals';
 import type { ListedScript } from './rows';
 
 /** The places of a function in a script's text, or the whole text with an empty name for the script. */
@@ -107,9 +108,43 @@ export function listCompiledFunctions(text: string, protos: UnluacProtoMeta[]): 
     return functions;
 }
 
+// adds a token at each place of a local that doesn't have a function's token yet and returns the declarations of the
+// locals that the tokens point at
+function addLocals(tokens: Token[], text: string): string[] {
+    const locals: string[] = [];
+    // start of a name -> the token of the function that the script declares at the name
+    const functionTokens = new Map(tokens.filter(({ length }) => length > 0).map(token => [token.start, token]));
+
+    for (const local of listLocals(text)) {
+        const { start, uses, hasValue } = local;
+        const places = [start, ...uses];
+        const functionPlaces = places.filter(place => functionTokens.has(place));
+        const otherPlaces = places.filter(place => !functionTokens.has(place));
+        if (otherPlaces.length === 0) {
+            continue;
+        }
+
+        // points the other names at the function's row when the local doesn't get another value in its declaration
+        const isFunction = functionPlaces.length === 1 && (functionPlaces[0] === start || !hasValue);
+        const { kind, target } = isFunction
+            ? functionTokens.get(functionPlaces[0])!
+            : { kind: local.kind, target: formatTarget({ local: locals.push(local.declaration) - 1 }) };
+
+        for (const [index, place] of otherPlaces.entries()) {
+            // marks a local's first use as its declaration when a function's token is at the declaration because a
+            // document declares each of its locals
+            const flags = isFunction || index > 0 ? 0 : flagsOf('', 'declaration');
+            tokens.push({ start: place, length: local.name.length, kind, flags, target });
+        }
+    }
+
+    return locals;
+}
+
 /**
- * Writes the document of a script, whose text declares each function at its name. Declares the script itself with an
- * empty token at the text's start because the text doesn't have the script's name.
+ * Writes the document of a script, with a token at the name of each function and at each place of a local or a
+ * parameter. Declares the script itself with an empty token at the text's start because the text doesn't have the
+ * script's name.
  */
 export function writeScript(fileId: number, rows: Row[], { text, firstRow, declarations }: ListedScript): Document {
     const tokens = declarations.map(({ nameStart, nameLength }, index): Token => {
@@ -117,8 +152,9 @@ export function writeScript(fileId: number, rows: Row[], { text, firstRow, decla
 
         return { start: nameStart, length: nameLength, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
     });
+    const locals = addLocals(tokens, text);
     // sorts the tokens because the names of `first, second = function() end, function() end` are before both functions
     tokens.sort((first, second) => first.start - second.start);
 
-    return writeTokens(text, tokens, []);
+    return writeTokens(text, tokens, locals);
 }

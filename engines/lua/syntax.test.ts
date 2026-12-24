@@ -1,5 +1,6 @@
-import { readTokens } from '#contract/document';
+import { type Document, readTokens, type Token } from '#contract/document';
 import { readRows } from '#contract/rows';
+import { hasModifier } from '#contract/symbols';
 import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,11 @@ async function openSource(source: string | Uint8Array) {
     const rows = readRows(await engine.list(fileId));
 
     return { engine, fileId, rows, document: await engine.read(fileId, 0, 'lua') };
+}
+
+// reads the tokens at the functions' names in the functions' declarations
+function readFunctionTokens(document: Document): Token[] {
+    return readTokens(document).filter(({ kind, flags }) => kind === 'function' && hasModifier(flags, 'declaration'));
 }
 
 // reads the name and the parent of each function's row, with 0 for the script's row
@@ -59,7 +65,7 @@ for (const { source, name, declaration, shown } of [
 ]) {
     test(`lua engine finds the name and the declaration of the function in plain source like ${JSON.stringify(source)}`, async () => {
         const { engine, rows, document } = await openSource(source);
-        const [, token] = readTokens(document);
+        const [token] = readFunctionTokens(document);
 
         expect(rows.map(row => row.name)).toEqual(['main.lua', name]);
         expect(document.text.slice(token.start, token.start + token.length)).toBe(shown);
@@ -112,9 +118,9 @@ function last() end
 test('lua engine declares the functions of 1 assignment at their names', async () => {
     const source = 'first, second = function(a) function inner() end end, function(b) end';
     const { engine, rows, document } = await openSource(source);
-    const tokens = readTokens(document);
-    const declared = tokens.slice(1).map(({ start, length }) => document.text.slice(start, start + length));
-    const described = await Promise.all(tokens.slice(1).map(({ target }) => engine.describe(target!, 'lua')));
+    const tokens = readFunctionTokens(document);
+    const declared = tokens.map(({ start, length }) => document.text.slice(start, start + length));
+    const described = await Promise.all(tokens.map(({ target }) => engine.describe(target!, 'lua')));
 
     expect(rows.map(({ name, parent }) => [name, parent])).toEqual([['main.lua', -1], ['first', 0], ['inner', 1], ['second', 0]]);
     expect(declared).toEqual(['first', 'second', 'inner']);
@@ -132,7 +138,7 @@ end
 f = function --[[ (a) ]] () end
 `;
     const { engine, document } = await openSource(source);
-    const described = await Promise.all(readTokens(document).slice(1).map(({ target }) => engine.describe(target!, 'lua')));
+    const described = await Promise.all(readFunctionTokens(document).map(({ target }) => engine.describe(target!, 'lua')));
 
     expect(described.map(description => description!.text)).toEqual([
         source.slice(1, source.indexOf('\n)') + 2),
@@ -166,14 +172,15 @@ return { ["a b"] = function() return "table" end }, "last"
 
 test('lua engine keeps the places of the functions after a `#!` line and letters outside ASCII', async () => {
     const { document } = await openSource('#!/usr/bin/env "löve" 😀\nlocal title = "😀 ✓" --[[ é ]] function größe() end');
-    const [, { start, length }] = readTokens(document);
+    const [{ start, length }] = readFunctionTokens(document);
 
     expect(document.text.slice(start - 'function '.length, start + length)).toBe('function größe');
 });
 
-test('lua engine lists the functions of plain source for LuaJIT and for Lua 5.3', () => {
+test('lua engine lists the functions of plain source for LuaJIT, Lua 5.3 and Lua 5.4', () => {
     expect(listNames('for i = 1, 3 do goto continue ::continue:: end local x = 1LL local goto = 1 function first() end')).toEqual(['first']);
     expect(listNames('local x = 7 // 2 & 3 | 1 << 2 ~ 1 function second() end')).toEqual(['second']);
+    expect(listNames('local x <const>, third <const> = 1, function() end')).toEqual(['third']);
 });
 
 test("lua engine lists a script that doesn't parse without functions beside a script that does", async () => {
@@ -202,7 +209,7 @@ test('lua engine only lists the functions of plain source up to 2 MB', () => {
 for (const firstLine of ['# starts the game', '#', '#!\u2028"']) {
     test(`lua engine finds the functions of plain source after the first line ${JSON.stringify(firstLine)}`, async () => {
         const { rows, document } = await openSource(`${firstLine}\nfunction first() end\nlocal x = 7 // 2`);
-        const [, { start, length }] = readTokens(document);
+        const [{ start, length }] = readFunctionTokens(document);
 
         expect(rows.map(row => row.name)).toEqual(['main.lua', 'first']);
         expect(document.text.slice(start - 'function '.length, start + length)).toBe('function first');
@@ -212,7 +219,7 @@ for (const firstLine of ['# starts the game', '#', '#!\u2028"']) {
 test('lua engine declares a function of plain source with mixed line ends and a broken byte at its name', async () => {
     const source = Buffer.from('local a = 1\r\nlocal b = 2\r--[[\n\r]] function gr\xf6\xdfe()\r\nend', 'latin1');
     const { rows, document } = await openSource(source);
-    const [, { start, length }] = readTokens(document);
+    const [{ start, length }] = readFunctionTokens(document);
 
     expect(rows[1].name).toBe('gr\ufffd\ufffde');
     expect(document.text.slice(start - 'function '.length, start + length)).toBe('function gr\ufffd\ufffde');
@@ -220,7 +227,7 @@ test('lua engine declares a function of plain source with mixed line ends and a 
 
 test('lua engine finds the functions of plain source in parentheses and in the expression before a name', async () => {
     const { rows, document } = await openSource('({ inner = function() return "a" end }).outer = (function() return "b" end)');
-    const declared = readTokens(document).slice(1).map(({ start, length }) => document.text.slice(start, start + length));
+    const declared = readFunctionTokens(document).map(({ start, length }) => document.text.slice(start, start + length));
 
     expect(rows.map(({ name, parent }) => [name, parent])).toEqual([['main.lua', -1], ['inner', 0], ['outer', 0]]);
     expect(declared).toEqual(['inner', 'outer']);

@@ -1,9 +1,12 @@
-import { type Expression, type FunctionDeclaration, type Node, parse, type StringLiteral } from 'luaparse';
+import { type Chunk, type Expression, type FunctionDeclaration, type Node, parse, type StringLiteral } from 'luaparse';
 import type { ScriptFunction } from './document';
 import { decodeEscapes } from './strings';
 
 /** The name of a function and the place of the name's last part in the text. */
 type FunctionName = Pick<ScriptFunction, 'name' | 'nameStart' | 'nameLength'>;
+
+/** Parses a script and calls `onCreateNode` for each node of the script. */
+type Parse = (onCreateNode?: (node: Node) => void) => Chunk;
 
 // the most UTF-16 units of a script that the engine parses, because luaparse needs up to 190 MB of memory for 1 MB of
 // text
@@ -17,6 +20,9 @@ const parseErrorNames = ['SyntaxError', 'RangeError', 'InternalError'];
 // Lua 5.1 and LuaJIT
 const namePattern =
     /^(?!(?:and|break|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)$)[A-Za-z_]\w*$/;
+
+// the names of a `local` statement with their attributes, like `local x <const>, y <close>`
+const localNamesPattern = /\blocal(?:[\s,]+[\w\x80-\uffff]+(?:\s*<\s*(?:const|close)\s*>)?)+/g;
 
 // reads a string between its quotes or brackets
 function readString({ raw, range }: StringLiteral): FunctionName {
@@ -74,20 +80,58 @@ function readName(place: Expression): FunctionName | undefined {
     return last && { ...last, name: joinNames(place) ?? last.name };
 }
 
-// finds the end of the parenthesis after a function's parameters and skips the comments before the parenthesis
-function findParametersEnd(text: string, { range, identifier, parameters }: FunctionDeclaration): number {
-    const parts = /--(?:\[(=*)\[[^]*?\]\1\]|[^\n]*)|\)/g;
-    parts.lastIndex = (parameters.at(-1) ?? identifier)?.range[1] ?? range[0];
+/**
+ * Finds the first `)` or `do` from a place between 2 parts of a script on, like after a function's last parameter, and
+ * skips the comments before it.
+ */
+export function findKeyword(text: string, keyword: ')' | 'do', start: number): number {
+    const parts = /--(?:\[(=*)\[[^]*?\]\1\]|[^\n]*)|\)|do/g;
+    parts.lastIndex = start;
     let part = parts.exec(text)!;
-    while (part[0] !== ')') {
+    while (part[0] !== keyword) {
         part = parts.exec(text)!;
     }
 
-    return parts.lastIndex;
+    return part.index;
+}
+
+/** Finds the end of the parenthesis after a function's parameters. */
+export function findParametersEnd(text: string, { range, identifier, parameters }: FunctionDeclaration): number {
+    return findKeyword(text, ')', (parameters.at(-1) ?? identifier)?.range[1] ?? range[0]) + 1;
+}
+
+/**
+ * Reads a script with `read`, which parses the script as LuaJIT and in a second call as Lua 5.3 for `//` and the
+ * bitwise operators. Returns `undefined` for a script that doesn't parse, has expressions too deep for the stack or is
+ * longer than `maxParsedLength`.
+ */
+export function readSyntax<Value>(text: string, read: (parseText: Parse) => Value): Value | undefined {
+    if (text.length > maxParsedLength) {
+        return undefined;
+    }
+
+    const source = text
+        // blanks a first line that starts with `#`, which Lua skips, because luaparse only skips one that starts with
+        // `#!`
+        .replace(/^#[^\n]*/, line => ' '.repeat(line.length))
+        // blanks the attributes of locals because luaparse can't read them
+        .replace(localNamesPattern, names => names.replace(/<[^>]*>/g, attribute => ' '.repeat(attribute.length)));
+
+    for (const luaVersion of ['LuaJIT', '5.3'] as const) {
+        try {
+            return read(onCreateNode => parse(source, { luaVersion, extendedIdentifiers: true, comments: false, ranges: true, onCreateNode }));
+        } catch (error) {
+            if (!(error instanceof Error && parseErrorNames.includes(error.name))) {
+                throw error;
+            }
+        }
+    }
+
+    return undefined;
 }
 
 // parses a script and returns the functions at a name in any order and without the functions around them
-function findFunctions(text: string, luaVersion: 'LuaJIT' | '5.3'): ScriptFunction[] {
+function findFunctions(text: string, parseText: Parse): ScriptFunction[] {
     const functions: ScriptFunction[] = [];
 
     function add(start: number, place: Expression | null | undefined, value: Expression) {
@@ -124,37 +168,18 @@ function findFunctions(text: string, luaVersion: 'LuaJIT' | '5.3'): ScriptFuncti
         }
     }
 
-    parse(text, { luaVersion, extendedIdentifiers: true, comments: false, ranges: true, onCreateNode });
+    parseText(onCreateNode);
 
     return functions;
 }
 
-// parses a script as LuaJIT, then as Lua 5.3 for `//` and the bitwise operators, and returns an empty list for a script
-// that doesn't parse or that has expressions too deep for the stack
-function parseFunctions(text: string): ScriptFunction[] {
-    // blanks a first line that starts with `#`, which Lua skips, because luaparse only skips one that starts with `#!`
-    const source = text.replace(/^#[^\n]*/, line => ' '.repeat(line.length));
-
-    for (const luaVersion of ['LuaJIT', '5.3'] as const) {
-        try {
-            return findFunctions(source, luaVersion);
-        } catch (error) {
-            if (!(error instanceof Error && parseErrorNames.includes(error.name))) {
-                throw error;
-            }
-        }
-    }
-
-    return [];
-}
-
 /**
  * Lists the functions with a name in plain source in the order of the text, and writes each name like unluac-js does,
- * for example `Shape.area` for `function Shape:area()`. Returns an empty list for a script that doesn't parse or is
- * longer than `maxParsedLength`.
+ * for example `Shape.area` for `function Shape:area()`. Returns an empty list for a script that `readSyntax`
+ * can't read.
  */
 export function listSourceFunctions(text: string): ScriptFunction[] {
-    const functions = text.length > maxParsedLength ? [] : parseFunctions(text);
+    const functions = readSyntax(text, parseText => findFunctions(text, parseText)) ?? [];
     functions.sort((first, second) => first.parametersEnd - second.parametersEnd);
 
     for (const [index, listed] of functions.entries()) {

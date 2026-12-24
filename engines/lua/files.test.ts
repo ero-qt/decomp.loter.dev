@@ -1,7 +1,7 @@
 import { formatTarget, readTokens } from '#contract/document';
 import { failed } from '#contract/reply';
 import { readRows } from '#contract/rows';
-import { modifiersOf } from '#contract/symbols';
+import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, spyOn, test } from 'bun:test';
 import * as unluac from 'unluac-js';
 import { zipFile } from '../shared/zip-testing';
@@ -138,7 +138,9 @@ test("lua engine writes the documents of an archive's plain and compiled scripts
             const end = rows.findIndex((row, other) => other > index && row.kind === 'resource');
             const declared = rows.slice(index, end < 0 ? undefined : end).map(row => formatTarget({ fileId, key: row.key }));
             const document = await engine.read(fileId, key, 'lua');
-            const tokens = readTokens(document);
+            const tokens = readTokens(document).filter(({ kind, flags }) => {
+                return ['resource', 'function'].includes(kind) && hasModifier(flags, 'declaration');
+            });
 
             expect(tokens.map(token => token.target)).toEqual(declared);
             // the last part of the function's name, like `area` for `Shape.area`
@@ -150,7 +152,7 @@ test("lua engine writes the documents of an archive's plain and compiled scripts
 });
 
 for (const { title, source, text } of [
-    { title: 'as it is', source: '-- a comment\nlocal  x =  1\n', text: '-- a comment\nlocal  x =  1\n' },
+    { title: 'as it is', source: '-- a comment\nx  =  1\n', text: '-- a comment\nx  =  1\n' },
     { title: 'with a line end in place of each carriage return', source: 'a = 1\r\nb = 2\rc = 3\r\n', text: 'a = 1\nb = 2\nc = 3\n' },
     { title: 'with a line end after the last line', source: 'a = 1', text: 'a = 1\n' },
     { title: 'without a byte order mark', source: '\ufeffa = 1\n', text: 'a = 1\n' },

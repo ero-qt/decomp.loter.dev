@@ -26,10 +26,13 @@ const views = manifest.views.map(view => view.id);
 
 const refusals = createRefusals('Lua');
 
-/** Returns the Lua engine's handlers, which keep the open files in memory. */
-export function createLuaHandlers(): EngineHandlers {
+/**
+ * Returns the Lua engine's handlers, which keep the open files in memory and load the decompiler with the first
+ * compiled script.
+ */
+export function createLuaHandlers(load = loadUnluac): EngineHandlers {
     const files = new Map<number, OpenFile>();
-    const loadDecompiler = loadOnce(loadUnluac);
+    const loadDecompiler = loadOnce(load);
 
     function handleFile<Value>(fileId: number, handle: (file: OpenFile) => Reply<Value>): Reply<Value> {
         const file = files.get(fileId);

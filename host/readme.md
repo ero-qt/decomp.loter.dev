@@ -6,7 +6,7 @@
 
 - Send the headers in `shell/headers.ts` with every response, also with a missing file.
 - Send `.wasm` files as `application/wasm`.
-- Don't cache `engines/dotnet/_framework/dotnet.js` and `engines/native/module.json` for long. The other files beside them get new names when they change.
+- Don't cache `engines/dotnet/_framework/dotnet.js`, `engines/lua/unluac_wasm.js` and `engines/native/module.json` for long. The other files beside them get new names when they change.
 - Send a file's `.br` copy to a browser that accepts brotli.
 - Keep serving `engines/native/source` with the native module, for Rizin's LGPL.
 

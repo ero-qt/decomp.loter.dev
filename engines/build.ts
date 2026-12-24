@@ -30,6 +30,8 @@ for (const folder of readdirSync(new URL('.', import.meta.url), { withFileTypes:
         splitting: true,
         naming: { chunk: '[name]-[hash].[ext]' },
         minify: true,
+        // keeps the machine's path to a package out of the site, which Bun writes for a package that reads `__filename`
+        define: { __filename: 'undefined' },
         throw: true,
     });
 

@@ -9,7 +9,7 @@ import { createLuaHandlers } from './handlers';
  * test.
  */
 export function useLuaEngine(): () => Engine {
-    return useEngine(createLuaHandlers, { timeLimitMs: 60000, cancelLimitMs: 10000 });
+    return useEngine(() => createLuaHandlers(), { timeLimitMs: 60000, cancelLimitMs: 10000 });
 }
 
 /** Compiles a Lua source to `compiled.luac` with the compiler of the fixture's file of that name. */

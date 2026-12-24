@@ -23,6 +23,7 @@ test("lua engine keeps each open file's rows apart and refuses a closed file", a
     expect(await handlers.close(1, signal)).toEqual(refusal);
     expect(await handlers.list(1, signal)).toEqual(refusal);
     expect(await handlers.read(1, 0, 'lua', signal)).toEqual(refusal);
+    expect(await handlers.listStrings(1, signal)).toEqual(refusal);
     expect(await handlers.provide(1, fixture.file.name, fixture.file, signal)).toEqual(refusal);
     expect(await readScript(2)).toBe('second.lua');
 });

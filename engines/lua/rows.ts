@@ -9,13 +9,18 @@ export interface LuaRows {
     rowFunctions: UnluacProtoMeta[];
 }
 
-// returns the source file's name, or the bytecode file's name with `.lua` in place of `.luac`. Only reads a debug name
-// that starts with `@` as a path because Lua puts `=` before any other label and uses the text of a script from a
-// string as the script's name
-function findScriptName(fileName: string, debugName: string | null): string {
-    const path = debugName?.startsWith('@') ? debugName.slice(1) : '';
+/**
+ * Returns the source file's path from the debug name of a script's main function, or an empty text without one. Only
+ * reads a name that starts with `@` as a path because Lua puts `=` before any other label and uses the text of a script
+ * from a string as the script's name.
+ */
+export function findSourcePath(debugName: string | null): string {
+    return debugName?.startsWith('@') ? debugName.slice(1) : '';
+}
 
-    return path.split(/[/\\]/).at(-1) || fileName.replace(/\.luac$/i, '.lua');
+// returns the source file's name, or the bytecode file's name with `.lua` in place of `.luac`
+function findScriptName(fileName: string, debugName: string | null): string {
+    return findSourcePath(debugName).split(/[/\\]/).at(-1) || fileName.replace(/\.luac$/i, '.lua');
 }
 
 /**

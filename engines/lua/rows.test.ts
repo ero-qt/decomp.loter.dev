@@ -2,7 +2,7 @@ import { readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { files } from './fixture';
-import { compileSource, useLuaEngine } from './testing';
+import { compileSource, replaceSourceName, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -48,13 +48,6 @@ function listPaths(rows: Row[]): string[] {
     }
 
     return paths;
-}
-
-// writes another source name of the same length into a file's debug information
-async function replaceSourceName(file: File, name: string): Promise<File> {
-    const text = Buffer.from(await file.bytes()).toString('latin1');
-
-    return new File([Buffer.from(text.replaceAll('@shapes.lua', name), 'latin1')], 'compiled.luac');
 }
 
 for (const file of [files.lua51, files.lua54, files.luajit]) {

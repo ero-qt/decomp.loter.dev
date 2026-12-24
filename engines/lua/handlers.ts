@@ -5,15 +5,20 @@ import { UnluacError, type UnluacRichResult } from 'unluac-js';
 import { loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
-import { writeScript } from './document';
+import { describeTarget, findTargetRow } from './describe';
+import { type Declaration, findDeclarations, writeScript } from './document';
 import manifest from './manifest.json' with { type: 'json' };
 import { listRows, type LuaRows } from './rows';
+import { listStrings } from './strings';
 import { loadUnluac } from './unluac';
 
-/** An open file with its decompiled text and its rows. */
-interface OpenFile extends LuaRows {
+/** An open file with its decompiled text, its rows and the declaration of each row's function in the text. */
+export interface OpenFile extends LuaRows {
     name: string;
     text: string;
+    declarations: Declaration[];
+    /** The bytecode's format as unluac-js writes it, like `lua5.1` or `luajit`. */
+    dialect: UnluacRichResult['dialect'];
     /** The text on the file's row, which counts the functions with an error in the decompiled text. */
     note: string;
 }
@@ -73,12 +78,9 @@ export function createLuaHandlers(): EngineHandlers {
                 throw error;
             }
 
-            files.set(fileId, {
-                name,
-                text: result.source,
-                note: writeNote(result),
-                ...listRows(name, result.protos),
-            });
+            const { source: text, dialect, protos } = result;
+            const listed = listRows(name, protos);
+            files.set(fileId, { name, text, dialect, note: writeNote(result), ...listed, declarations: findDeclarations(text, listed) });
 
             return ok(undefined);
         },
@@ -102,9 +104,18 @@ export function createLuaHandlers(): EngineHandlers {
                 return row.error === undefined ? ok(writeScript(fileId, file)) : row;
             });
         },
-        describe: () => ok(null),
-        resolve: () => ok(null),
-        findReferences: () => ok([]),
-        listStrings: () => ok([]),
+        describe(target, view) {
+            return views.includes(view) ? ok(describeTarget(files, target)) : refusals.view(view);
+        },
+        resolve(target) {
+            return ok(findTargetRow(files, target) ? target : null);
+        },
+        // returns an empty list because unluac-js doesn't give the places that use a function
+        findReferences(_, view) {
+            return views.includes(view) ? ok([]) : refusals.view(view);
+        },
+        listStrings(fileId) {
+            return handleFile(fileId, file => ok(listStrings(fileId, file)));
+        },
     });
 }

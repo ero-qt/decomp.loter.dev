@@ -7,12 +7,14 @@ import { createLuaHandlers } from './handlers';
 
 const signal = new AbortController().signal;
 
-// opens the bytes as `damaged.luac` and returns the refusal, or checks the document's layout and closes the file
+// opens the bytes as `damaged.luac` and returns the refusal, or checks the document's layout, lists the strings and
+// closes the file
 async function openDamaged(handlers: EngineHandlers, bytes: Uint8Array<ArrayBuffer>): Promise<string | undefined> {
     const { error } = await handlers.open(1, 'damaged.luac', new Blob([bytes]), signal);
     if (error === undefined) {
         const { value } = await handlers.read(1, 0, 'lua', signal);
         readTokens(value!);
+        expect(await handlers.listStrings(1, signal)).toHaveProperty('value');
         await handlers.close(1, signal);
     }
 

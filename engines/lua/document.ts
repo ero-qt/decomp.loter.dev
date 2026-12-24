@@ -1,14 +1,27 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
-import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
+import type { OpenFile } from './handlers';
 import type { LuaRows } from './rows';
+
+/** The places of a function in the decompiled text, or the whole text with an empty name for the script. */
+export interface Declaration {
+    /** The start of the function's declaration, like `local function sum(` or `["sum"] = function(`. */
+    start: number;
+    nameStart: number;
+    nameLength: number;
+    /** The place of the parenthesis before the parameters. */
+    parametersStart: number;
+    /** The end of the function's `end`. */
+    end: number;
+}
 
 /**
  * Finds the last part of a function's name in the line that starts the function, like `area` in
- * `function Shape:area()`, `["area"] = function()` or `area = function()`. Returns an empty range at the start of the
- * line for a name that the line writes in another way, like a table key with a quote.
+ * `function Shape:area()`, `["area"] = function()` or `area = function()`, with the start of the declaration.
+ * Returns an empty name at the start of the line and a declaration that starts at `function` for a name that the line
+ * writes in another way, like a table key with a quote.
  */
-function findName(line: string, name: string): { start: number; length: number } {
+function findName(line: string, name: string): Pick<Declaration, 'start' | 'nameStart' | 'nameLength'> {
     // compares the texts without colons because the method `Shape:area` has the name `Shape.area`
     const dottedLine = line.replaceAll(':', '.');
     const dottedName = name.replaceAll(':', '.');
@@ -17,6 +30,7 @@ function findName(line: string, name: string): { start: number; length: number }
     const lastStart = dottedName.lastIndexOf('.') + 1;
     const lastPart = dottedName.slice(lastStart);
     const forms = [
+        { before: 'local function ', shown: dottedName, after: '' },
         { before: `function ${dottedName.slice(0, lastStart)}`, shown: lastPart, after: '' },
         { before: '["', shown: dottedName, after: '"] = function' },
         { before: '', shown: lastPart, after: ' = function' },
@@ -25,38 +39,55 @@ function findName(line: string, name: string): { start: number; length: number }
     for (const { before, shown, after } of forms) {
         // skips an empty last part, like the one of a table key that ends with a dot
         if (shown !== '' && lineBeforeParameters.endsWith(before + shown + after)) {
-            return { start: lineBeforeParameters.length - after.length - shown.length, length: shown.length };
+            const nameStart = lineBeforeParameters.length - after.length - shown.length;
+
+            return { start: nameStart - before.length, nameStart, nameLength: shown.length };
         }
     }
 
-    return { start: 0, length: 0 };
+    return { start: lineBeforeParameters.lastIndexOf('function'), nameStart: 0, nameLength: 0 };
 }
 
-/**
- * Writes the document of a script, whose text declares each function at its name. Declares the script itself with an
- * empty token at the text's start because the text doesn't have the script's name.
- */
-export function writeScript(fileId: number, { text, rows, rowFunctions }: LuaRows & { text: string }): Document {
+/** Finds the declaration of each row's function in the decompiled text, with the whole text for the script. */
+export function findDeclarations(text: string, { rows, rowFunctions }: LuaRows): Declaration[] {
     const lines = text.split('\n');
     const lineStarts = [0];
     for (const line of lines) {
         lineStarts.push(lineStarts.at(-1)! + line.length + 1);
     }
 
-    const tokens: Token[] = [];
+    return rows.map(({ name }, index) => {
+        if (index === 0) {
+            return { start: 0, nameStart: 0, nameLength: 0, parametersStart: 0, end: text.length };
+        }
 
-    function declare({ kind, key }: Row, start: number, length: number) {
-        tokens.push({ start, length, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) });
-    }
+        // takes the lines without a check because unluac-js reads a function's name from its declaration in the text
+        const { generatedLineStart, generatedLineEnd } = rowFunctions[index];
+        const firstLine = generatedLineStart! - 1;
+        const lastLine = generatedLineEnd! - 1;
+        const { start, nameStart, nameLength } = findName(lines[firstLine], name);
 
-    const [script, ...functionRows] = rows;
-    declare(script, 0, 0);
-    for (const [index, row] of functionRows.entries()) {
-        // takes the line without a check because unluac-js reads a function's name from its declaration in the text
-        const lineIndex = rowFunctions[index + 1].generatedLineStart! - 1;
-        const { start, length } = findName(lines[lineIndex], row.name);
-        declare(row, lineStarts[lineIndex] + start, length);
-    }
+        return {
+            start: lineStarts[firstLine] + start,
+            nameStart: lineStarts[firstLine] + nameStart,
+            nameLength,
+            parametersStart: lineStarts[firstLine] + lines[firstLine].lastIndexOf('('),
+            // finds the function's own `end` because the text starts a new line for each `end`
+            end: lineStarts[lastLine] + lines[lastLine].indexOf('end') + 'end'.length,
+        };
+    });
+}
+
+/**
+ * Writes the document of a script, whose text declares each function at its name. Declares the script itself with an
+ * empty token at the text's start because the text doesn't have the script's name.
+ */
+export function writeScript(fileId: number, { text, rows, declarations }: OpenFile): Document {
+    const tokens = rows.map(({ kind, key }, index): Token => {
+        const { nameStart, nameLength } = declarations[index];
+
+        return { start: nameStart, length: nameLength, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
+    });
 
     return writeTokens(text, tokens, []);
 }

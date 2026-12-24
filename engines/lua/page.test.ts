@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readCursor, readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import { readCursor, readHover, readLines, readResults, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
@@ -55,6 +55,34 @@ test("clicked function opens its script with the cursor on the function's name",
     await waitForTabs(page, 'About', 'shapes.lua');
 
     expect(await readUntil(() => readCursor(page), 'Ln 22, Col 16')).toBe('Ln 22, Col 16');
+}, testTimeoutMs);
+
+test("hover on a function's name shows the declaration, the script and the lines of the source", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+    await findRow(page, 'Shape.area').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+
+    // waits for the grammar's colors because the hover needs the name in an element of its own
+    await readUntil(async () => (await readWordColor(page, 'function Shape:area()', 'area')) !== undefined, true);
+
+    expect(await readHover(page, 'function Shape:area()', 'area')).toEqual(['function Shape:area()', 'in shapes.lua', 'lines 24-26']);
+}, testTimeoutMs);
+
+test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the script with the cursor on the string', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac');
+
+    await page.keyboard.press('Control+Shift+F');
+    await page.keyboard.insertText('"héllo');
+
+    const expected = ['symbol-string "héllo ✓" shapes.lua • shapes.luac'];
+    expect(await readUntil(() => readResults(page), expected)).toEqual(expected);
+    await page.locator('.quick-input-list .monaco-list-row').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+    expect(await readUntil(() => readCursor(page), 'Ln 3, Col 19')).toBe('Ln 3, Col 19');
 }, testTimeoutMs);
 
 test("page refuses dropped Lua bytecode when the decompiler's wasm file doesn't load and opens the next file", async () => {

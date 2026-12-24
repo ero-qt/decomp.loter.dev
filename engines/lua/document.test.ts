@@ -3,7 +3,7 @@ import { readRows } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { files } from './fixture';
-import { compileSource, useLuaEngine } from './testing';
+import { breakReads, compileSource, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -176,13 +176,6 @@ for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
         expect(readTokens(document)).toHaveLength(1);
         expect(document.text).toContain(String.raw`"one\r\ntwo"`);
     });
-}
-
-// replaces LuaJIT's instruction for `list[key]` with its raw variant, which Lua can't express
-async function breakReads(source: string): Promise<File> {
-    const bytes = Buffer.from(await compileSource('shapes-jit.luac', source).bytes()).toString('latin1');
-
-    return new File([Buffer.from(bytes.replaceAll('\x38\x02\x01\x00', '\x3b\x02\x01\x00'), 'latin1')], 'damaged.luac');
 }
 
 test("lua engine counts the functions that the decompiler can't write as Lua in the file's note", async () => {

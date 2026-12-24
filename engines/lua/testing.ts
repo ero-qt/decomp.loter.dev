@@ -17,3 +17,20 @@ export function compileSource(name: string, source: string): File {
 
     return new File([Uint8Array.from(stdout)], 'compiled.luac');
 }
+
+/**
+ * Compiles a Lua source to LuaJIT bytecode and replaces the instruction for `list[key]` with the instruction's raw
+ * variant, which Lua can't express.
+ */
+export async function breakReads(source: string): Promise<File> {
+    const bytes = Buffer.from(await compileSource('shapes-jit.luac', source).bytes()).toString('latin1');
+
+    return new File([Buffer.from(bytes.replaceAll('\x38\x02\x01\x00', '\x3b\x02\x01\x00'), 'latin1')], 'damaged.luac');
+}
+
+/** Writes another source name of the same length into the debug information of a fixture's file. */
+export async function replaceSourceName(file: File, name: string): Promise<File> {
+    const text = Buffer.from(await file.bytes()).toString('latin1');
+
+    return new File([Buffer.from(text.replaceAll('@shapes.lua', name), 'latin1')], 'compiled.luac');
+}

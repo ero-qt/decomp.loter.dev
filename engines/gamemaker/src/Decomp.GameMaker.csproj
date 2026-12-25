@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- a library because the worker only calls the exports. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- leaves out the .br and .gz copies because the web server compresses like for the site's other files. -->
+  <PropertyGroup>
+    <CompressionEnabled>false</CompressionEnabled>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- keeps the reflection of System.Text.Json because UndertaleModLib reads its GameSpecificData files with it. -->
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <!-- skips the trimmer's warnings because they only point at the reflection in UndertaleModLib and Underanalyzer,
+       whose types TrimmerRoots.xml keeps. -->
+  <PropertyGroup>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
+    <EmbeddedResource Include="../vendor/UndertaleModTool/UndertaleModLib/GameSpecificData/**/*.json"
+                      LogicalName="GameSpecificData/%(RecursiveDir)%(Filename)%(Extension)" />
+    <ProjectReference Include="../vendor/UndertaleModTool/UndertaleModLib/UndertaleModLib.csproj" />
+  </ItemGroup>
+
+</Project>

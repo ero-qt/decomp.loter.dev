@@ -1,0 +1,22 @@
+import { type AssemblyExports, type EngineRuntime, loadEngineRuntime } from '../shared/dotnet/runtime';
+
+/** The methods of the C# class `Decomp.GameMaker.Exports`, which return JSON replies. */
+export interface GameMakerExports {
+    Reset(): void;
+    Open(fileId: number, name: string, bytes: Uint8Array): string;
+    Close(fileId: number): string;
+    /** Lists the game's general info, its code entries and the warnings from opening it. */
+    List(fileId: number): string;
+    /** Writes the GML of the code entry with the index. */
+    Read(fileId: number, index: number): string;
+}
+
+/** The .NET runtime in wasm with the engine's exports. */
+export type GameMakerRuntime = EngineRuntime<GameMakerExports>;
+
+const pickExports = (exports: AssemblyExports) => exports.Decomp.GameMaker.Exports;
+
+/** Loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same runtime after that. */
+export function loadRuntime(dotnetUrl: string): Promise<GameMakerRuntime> {
+    return loadEngineRuntime(dotnetUrl, pickExports);
+}

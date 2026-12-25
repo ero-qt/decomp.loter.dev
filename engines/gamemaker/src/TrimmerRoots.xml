@@ -1,0 +1,10 @@
+<!-- keeps the types that the trimmer can't see a use of, because UndertaleModLib finds its models by reflection and
+     Underanalyzer makes its macro types from JSON. -->
+<linker>
+  <assembly fullname="UndertaleModLib">
+    <namespace fullname="UndertaleModLib" />
+    <namespace fullname="UndertaleModLib.Decompiler" />
+    <namespace fullname="UndertaleModLib.Models" />
+  </assembly>
+  <assembly fullname="Underanalyzer" preserve="all" />
+</linker>

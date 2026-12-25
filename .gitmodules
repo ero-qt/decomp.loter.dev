@@ -6,3 +6,6 @@
 	path = engines/native/vendor/rz-ghidra
 	url = https://github.com/ero-qt/rz-ghidra
 	branch = decomp
+[submodule "engines/gamemaker/vendor/UndertaleModTool"]
+	path = engines/gamemaker/vendor/UndertaleModTool
+	url = https://github.com/UnderminersTeam/UndertaleModTool

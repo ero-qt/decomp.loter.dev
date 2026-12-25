@@ -1,12 +1,20 @@
 import type { DotnetExports } from '../../dotnet/runtime';
+import type { GameMakerExports } from '../../gamemaker/runtime';
 import type { Il2CppExports } from '../../il2cpp/runtime';
 
-/** The exports of the C# project's assembly, which both the .NET engine and the IL2CPP engine call. */
+/**
+ * The exports of the engines' C# assemblies. `Dotnet` and `Il2Cpp` are only in the .NET engine's assembly. `GameMaker`
+ * is only in the GameMaker engine's assembly.
+ */
 export interface AssemblyExports {
-    Decomp: { Dotnet: { Exports: DotnetExports }; Il2Cpp: { Exports: Il2CppExports } };
+    Decomp: {
+        Dotnet: { Exports: DotnetExports };
+        Il2Cpp: { Exports: Il2CppExports };
+        GameMaker: { Exports: GameMakerExports };
+    };
 }
 
-/** The .NET runtime in wasm with the exports of the C# project's assembly. */
+/** The .NET runtime in wasm with the exports of an engine's assembly. */
 export interface AssemblyRuntime {
     exports: AssemblyExports;
     /** Returns the size of the runtime's wasm memory, which never shrinks. */

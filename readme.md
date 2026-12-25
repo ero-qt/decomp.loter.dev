@@ -7,6 +7,7 @@
 | Format | Files | Views |
 |---|---|---|
 | .NET assemblies | `.dll`, `.exe`, `.winmd`, `.nupkg` packages | C#, IL |
+| GameMaker games | `data.win`, `game.unx`, `game.ios`, `game.droid` | GML |
 | Java classes and archives | `.class`, `.jar`, `.war` | Java, Bytecode |
 | Lua scripts and LÖVE games | `.luac`, `.love` | Lua |
 | Native programs and libraries | `.exe`, `.dll`, `.sys`, `.efi`, `.so`, `.dylib`, `.elf`, files without an extension | C, Assembly |

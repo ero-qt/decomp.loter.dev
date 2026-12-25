@@ -27,7 +27,7 @@ Options -ExecCGI -Includes -Indexes
 # marks each file with a fingerprint in its name or its folder's name and each such file's brotli copy, like Vite's
 # assets, the .NET framework's files, Bun's chunks, Bun's wasm files and the native module's files
 SetEnvIf Request_URI "^/assets/" long_cache
-SetEnvIf Request_URI "^/engines/dotnet/_framework/[^/]+\.[a-z0-9]{10}\.(js|wasm)(\.br)?$" long_cache
+SetEnvIf Request_URI "^/engines/(dotnet|gamemaker)/_framework/[^/]+\.[a-z0-9]{10}\.(js|wasm)(\.br)?$" long_cache
 SetEnvIf Request_URI "^/engines/[^/]+/[^/]+-[a-z0-9]{8}\.(js|wasm)(\.br)?$" long_cache
 SetEnvIf Request_URI "^/engines/native/module-[0-9a-f]{8}/" long_cache
 

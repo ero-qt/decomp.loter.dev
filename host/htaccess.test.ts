@@ -11,7 +11,7 @@ const scriptFiles = ['a.php', 'A.PHP', 'a.php3', 'a.php8', 'a.phtml', 'a.phar', 
 const lastingNames = new RegExp(
     '^/(index\\.html|404\\.html|favicon\\.svg|robots\\.txt|sitemap\\.xml|balance\\.json|third-party-notices\\.txt'
         + '|engines/index\\.json|engines/[^/]+/(manifest\\.json|worker\\.js)'
-        + '|engines/dotnet/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/lua/unluac_wasm\\.js'
+        + '|engines/(dotnet|gamemaker)/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/lua/unluac_wasm\\.js'
         + '|engines/native/(module\\.json|source/.+))(\\.br)?$',
 );
 
@@ -94,7 +94,7 @@ test('htaccess keeps each file with a fingerprint for a year and lets browsers a
 
     expect(paths.filter(path => !isKeptLong(path))).toEqual(paths.filter(path => lastingNames.test(path)));
     expect(paths.filter(path => path.startsWith('/assets/')).every(isKeptLong)).toBe(true);
-    expect(paths.filter(path => /^\/engines\/dotnet\/_framework\/(?!dotnet\.js(\.br)?$)/.test(path)).every(isKeptLong)).toBe(true);
+    expect(paths.filter(path => /^\/engines\/(dotnet|gamemaker)\/_framework\/(?!dotnet\.js(\.br)?$)/.test(path)).every(isKeptLong)).toBe(true);
     expect(paths.filter(path => path.startsWith('/engines/java/vf.runtime-')).map(isKeptLong)).toEqual([true, true]);
 });
 

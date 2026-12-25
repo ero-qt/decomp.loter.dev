@@ -75,7 +75,9 @@ export function listVendorSubmodules(): VendorSubmodule[] {
         .map(line => {
             const [path, commit, url] = line.split(' ');
             return { path, commit, url };
-        });
+        })
+        // leaves out the submodules of other engines because `git submodule foreach` can't take a folder
+        .filter(({ path }) => path.startsWith('engines/native/vendor/'));
 }
 
 // maps each upstream URL to its copy in the seed, the way a normal fetch lays the repos out

@@ -28,6 +28,7 @@ const pageLines = [
 const formatRows = [
     ['Format', 'Files', 'Views'],
     ['.NET assemblies', '.dll, .exe, .winmd and .nupkg packages', 'C#, IL'],
+    ['GameMaker games', '.win, .unx, .ios, .droid', 'GML'],
     ['Java classes and archives', '.class, .jar, .war', 'Java, Bytecode'],
     ['Lua scripts and LÖVE games', '.luac, .love', 'Lua'],
     ['Native programs and libraries', '.exe, .dll, .sys, .efi, .so, .dylib, .elf and files without an extension', 'C, Assembly'],
@@ -134,7 +135,7 @@ test("Supported files table shows each file's views on one line in an 800 by 600
         }),
     );
 
-    expect(lineCounts).toEqual([1, 1, 1, 1, 1]);
+    expect(lineCounts).toEqual([1, 1, 1, 1, 1, 1]);
 }, testTimeoutMs);
 
 test("page fits the About tab's width in an 800 by 600 window and scrolls under the pinned source line in a 300 pixel high window", async () => {

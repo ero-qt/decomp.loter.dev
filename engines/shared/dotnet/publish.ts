@@ -5,6 +5,12 @@ import { buildStamped } from '../stamp';
 // keeps the SDK from calling Microsoft and from printing its welcome text
 const sdkEnvironment = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' };
 
+/**
+ * The options of a release build, which leave out the build server and the reused MSBuild nodes because the host has
+ * little memory.
+ */
+export const releaseOptions = ['-c', 'Release', '--disable-build-servers', '-nodeReuse:false', '-maxcpucount:1'];
+
 /** A C# project that runs in the browser, which `publishProject` publishes. */
 export interface DotnetProject {
     /** The folder of the project's `.csproj` file. */
@@ -15,12 +21,18 @@ export interface DotnetProject {
     outputFolder: string;
     /** The paths of the files that the publish comes from, like the sources and the build's scripts. */
     inputs: string[];
+    /** Returns the commits of the submodules that the project compiles, which the stamp includes. */
+    readVendorCommits?: () => string;
 }
 
-function runSdk(sdkFolder: string, args: string[]): string {
+/**
+ * Runs `dotnet` with the arguments in the folder whose `global.json` picks the SDK and returns the output. Throws when
+ * the SDK is missing or the command fails.
+ */
+export function runSdk(sdkFolder: string, args: string[]): string {
     const dotnet = Bun.which('dotnet');
     if (!dotnet) {
-        throw new Error('Install the .NET SDK 11 because the build publishes the .NET engine with it.');
+        throw new Error('Install the .NET SDK 11 because the build compiles C# with it.');
     }
 
     const { exitCode, stdout, stderr } = Bun.spawnSync([dotnet, ...args], { cwd: sdkFolder, env: sdkEnvironment });
@@ -38,24 +50,22 @@ export function findFrameworkFolder({ outputFolder }: DotnetProject): string {
 
 /**
  * Publishes the project for the browser into the output folder's `publish`, unless the stamp of the last publish
- * matches the inputs and the SDK, and returns the framework folder.
+ * matches the inputs, the SDK and the submodules' commits, and returns the framework folder.
  */
 export async function publishProject(project: DotnetProject): Promise<string> {
-    const { projectFolder, sdkFolder, outputFolder, inputs } = project;
+    const { projectFolder, sdkFolder, outputFolder, inputs, readVendorCommits } = project;
     const publishFolder = join(outputFolder, 'publish');
 
     await buildStamped({
         folder: outputFolder,
         inputs,
-        toolVersion: runSdk(sdkFolder, ['--version']),
+        toolVersion: [runSdk(sdkFolder, ['--version']), ...(readVendorCommits ? [readVendorCommits()] : [])].join('\n'),
         outputs: ['publish/wwwroot/_framework/dotnet.js'],
         async build() {
             // removes the old files first because a file that the project stopped making then doesn't stay
             rmSync(publishFolder, { recursive: true, force: true });
 
-            // runs the publish without a build server or a reused MSBuild node because the host has little memory
-            const options = ['-c', 'Release', '-o', publishFolder, '--disable-build-servers', '-nodeReuse:false', '-maxcpucount:1'];
-            runSdk(sdkFolder, ['publish', projectFolder, ...options]);
+            runSdk(sdkFolder, ['publish', projectFolder, '-o', publishFolder, ...releaseOptions]);
         },
     });
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- GameMaker games open from their `data.win`, `game.unx`, `game.ios` or `game.droid` file. The scripts, the events of each object and the code of rooms and timelines are decompiled to GML. Hover and Find references work for functions, variables and assets. Go to definition works for functions and variables. Sprites, sounds, fonts and more are listed under Resources. A game that GameMaker compiled to native code only shows its resources.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

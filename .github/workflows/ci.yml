@@ -71,7 +71,7 @@ jobs:
         run: echo "hash=$({ emcc --version; meson --version; ninja --version; } | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
       - name: read the submodules' commits
         id: submodules
-        run: echo "hash=$(git submodule status --recursive | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "hash=$(git submodule status --recursive engines/native/vendor | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
       # keeps the build of Rizin and rz-ghidra, because the first build takes about 17 minutes, and
       # restores the last build with the same tools after a change, whose stamps then only rebuild what changed
       - name: cache the native build
@@ -106,6 +106,8 @@ jobs:
         uses: ./.github/actions/bun
       - name: set up .NET SDK
         uses: ./.github/actions/dotnet
+      - name: fetch the GameMaker engine's submodule
+        run: engines/gamemaker/ci-setup.sh
       - name: download the native module
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

@@ -12,4 +12,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.nuget/packages
-        key: nuget-${{ runner.os }}-${{ hashFiles('engines/dotnet/global.json', 'engines/dotnet/src/Decomp.Dotnet.csproj') }}
+        key: >-
+          nuget-${{ runner.os }}-${{ hashFiles('engines/dotnet/global.json', 'engines/dotnet/src/Decomp.Dotnet.csproj',
+          'engines/gamemaker/global.json', 'engines/gamemaker/src/Decomp.GameMaker.csproj',
+          'engines/gamemaker/fixture/builder/GameBuilder.csproj') }}

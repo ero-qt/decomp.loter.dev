@@ -1,0 +1,30 @@
+<Project>
+
+  <!-- puts obj, bin and publish in the repo's ignored artifacts folder, also for the submodule's projects, because
+       MSBuild finds this file for them too. -->
+  <PropertyGroup>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)/../../artifacts/gamemaker</ArtifactsPath>
+  </PropertyGroup>
+
+  <!-- skips the vulnerability audit because it fetches its data from nuget.org on every restore. -->
+  <PropertyGroup>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <!-- fails the build on the style warnings of the repo's .editorconfig too, but only for the engine's own
+       projects. -->
+  <PropertyGroup Condition="!$(MSBuildProjectDirectory.StartsWith('$(MSBuildThisFileDirectory)vendor'))">
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <!-- keeps the published bytes the same for the same sources, SDK and packages. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>

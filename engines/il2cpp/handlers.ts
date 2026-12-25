@@ -3,7 +3,7 @@ import type { Description } from '#contract/engine';
 import { failed, ok } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { readInt32s, readReply } from '../dotnet/replies';
+import { readInt32s, readReply } from '../shared/dotnet/replies';
 import { capStrings } from '../shared/limits';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';

@@ -14,7 +14,7 @@ import type {
 } from 'vscode';
 import { vscode } from './api';
 import { documentScheme } from './config';
-import { formatDocumentPath, parseDocumentPath } from './document-paths';
+import { formatDocumentPath, nameDocument, parseDocumentPath } from './document-paths';
 import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-reads';
 import type { SiteEngine } from './engines';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
@@ -232,11 +232,13 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             return undefined;
         }
 
-        const { id: engineId, views } = siteEngine.manifest;
+        const { id: engineId, views, showsParentOnTabs = false } = siteEngine.manifest;
         const view = pickView(views, documentRow, viewId);
         const parts = { engineId, viewId: view.id, fileId: found.fileId, key: documentRow.key };
+        const name = nameDocument(found.rows, documentRow, showsParentOnTabs);
+        const path = formatDocumentPath(parts, name, view.extension);
 
-        return vscode.Uri.from({ scheme: documentScheme, path: formatDocumentPath(parts, documentRow.name, view.extension) });
+        return vscode.Uri.from({ scheme: documentScheme, path });
     }
 
     /**

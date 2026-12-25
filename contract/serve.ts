@@ -45,6 +45,12 @@ export interface WorkerPort {
     postMessage(message: WorkerMessage): void;
 }
 
+// returns the text of what a handler throws, which is an object with a message and not an `Error` when the .NET runtime
+// ends
+function readErrorText(error: unknown): string {
+    return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
+}
+
 /**
  * Runs the handler of each request that the page sends and sends the handler's reply back, with the size of the
  * engine's wasm memory for an engine that runs in wasm. A `cancel` request aborts the running call's signal. For a
@@ -73,7 +79,7 @@ export function serveEngine(port: WorkerPort, handlers: EngineHandlers, readWasm
             if (controller.signal.aborted) {
                 reply(failed('The call was canceled.'));
             } else {
-                port.postMessage({ fatal: error instanceof Error ? error.message : String(error) });
+                port.postMessage({ fatal: readErrorText(error) });
             }
         } finally {
             if (running.get(id) === controller) {

@@ -48,12 +48,12 @@ internal sealed class Session
     }
 
     /// <summary>
-    ///     Lists a game's general info, its code entries and the warnings from opening it.
+    ///     Lists a game's general info, its code entries and the parts of the game that run them.
     /// </summary>
     /// <exception cref="ArgumentException">The session doesn't have a game with the id.</exception>
     public ListingReply List(int fileId)
     {
-        return FindGame(fileId).List();
+        return FindGame(fileId).Listing;
     }
 
     /// <summary>

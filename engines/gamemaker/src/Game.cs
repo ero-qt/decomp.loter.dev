@@ -1,10 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using Underanalyzer.Decompiler;
 using UndertaleModLib;
 using UndertaleModLib.Decompiler;
-using UndertaleModLib.Models;
 
 namespace Decomp.GameMaker;
 
@@ -15,34 +13,32 @@ internal sealed class Game
 {
     private readonly string _name;
     private readonly UndertaleData _data;
-    private readonly List<string> _warnings;
-    private readonly List<CodeEntry> _entries;
 
     // the names that the decompiler looks up in the whole game, or null for a game without bytecode
     private readonly GlobalDecompileContext? _context;
 
-    private Game(string name, UndertaleData data, List<string> warnings)
+    private Game(string name, UndertaleData data)
     {
         _name = name;
         _data = data;
-        _warnings = warnings;
-        _entries = ListEntries();
+        Listing = new ListingReader(data).Read();
         _context = data.IsYYC() ? null : new(data);
     }
+
+    public ListingReply Listing { get; }
 
     /// <exception cref="BadImageFormatException">
     ///     The bytes aren't a game that the engine reads, or the game doesn't fit in the engine's memory.
     /// </exception>
     public static Game Read(string name, byte[] bytes)
     {
-        List<string> warnings = [];
         Game game;
 
         // wraps the library's exception because it throws many types for a file that isn't a game
         try
         {
-            UndertaleData data = UndertaleIO.Read(new MemoryStream(bytes), (warning, _) => warnings.Add(warning));
-            game = new(name, data, warnings);
+            // ignores the library's warnings because they are about writing the same file again
+            game = new(name, UndertaleIO.Read(new MemoryStream(bytes), warningHandler: (_, _) => { }));
         }
         catch (Exception exception)
         {
@@ -65,24 +61,12 @@ internal sealed class Game
         return game;
     }
 
-    public ListingReply List()
-    {
-        UndertaleGeneralInfo info = _data.GeneralInfo;
-
-        return new(
-            info.DisplayName?.Content,
-            $"{info.Major}.{info.Minor}.{info.Release}.{info.Build}",
-            info.BytecodeVersion,
-            _data.IsYYC(),
-            _entries,
-            _warnings);
-    }
-
     /// <summary>
     ///     Writes the GML of a code entry with the functions that it declares.
     /// </summary>
     /// <exception cref="ArgumentException">
-    ///     The game doesn't have a code entry with the index, or another code entry declares it as a function.
+    ///     The game doesn't have a code entry with the index, the code entry doesn't have a name, or another code entry
+    ///     declares it as a function.
     /// </exception>
     /// <exception cref="BadImageFormatException">The code entry has bytecode that the engine can't read.</exception>
     public string Decompile(int index)
@@ -92,7 +76,10 @@ internal sealed class Game
             throw new ArgumentException($"{_name} doesn't have a code entry with the index {index}.");
         }
 
-        string codeName = code.Name?.Content ?? "a code entry without a name";
+        if (code.Name?.Content is not { } codeName)
+        {
+            throw new ArgumentException($"{_name} has a code entry without a name at the index {index}.");
+        }
 
         if (code.ParentEntry is { } parent)
         {
@@ -108,38 +95,5 @@ internal sealed class Game
         {
             throw new BadImageFormatException($"The engine can't write the GML of {codeName}.", exception);
         }
-    }
-
-    private List<CodeEntry> ListEntries()
-    {
-        List<CodeEntry> entries = [];
-
-        if (_data.Code is null)
-        {
-            return entries;
-        }
-
-        // throws for a list with the same code entry twice, which only a broken game has
-        Dictionary<UndertaleCode, int> indexes = [];
-
-        for (int index = 0; index < _data.Code.Count; index++)
-        {
-            // skips an empty place, which the library reads for a null pointer in the game's list
-            if (_data.Code[index] is { } code)
-            {
-                indexes.Add(code, index);
-            }
-        }
-
-        for (int index = 0; index < _data.Code.Count; index++)
-        {
-            if (_data.Code[index] is { } code)
-            {
-                int? parent = code.ParentEntry is null ? null : indexes[code.ParentEntry];
-                entries.Add(new(index, code.Name?.Content, parent, CanDecompile: parent is null));
-            }
-        }
-
-        return entries;
     }
 }

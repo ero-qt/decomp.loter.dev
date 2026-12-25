@@ -5,7 +5,7 @@ export interface GameMakerExports {
     Reset(): void;
     Open(fileId: number, name: string, bytes: Uint8Array): string;
     Close(fileId: number): string;
-    /** Lists the game's general info, its code entries and the warnings from opening it. */
+    /** Lists the game's general info, its code entries and the parts of the game that run them. */
     List(fileId: number): string;
     /** Writes the GML of the code entry with the index. */
     Read(fileId: number, index: number): string;

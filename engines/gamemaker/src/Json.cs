@@ -14,8 +14,10 @@ internal sealed record Reply<TValue>(
     string? Error);
 
 /// <summary>
-///     A game's general info, its code entries and the warnings that UndertaleModLib reported while it read the game.
-///     <c>IsNative</c> is set for a game that YoYo Compiler compiled to native code, which leaves out the code entries.
+///     A game's general info, its code entries and the parts of the game that run them. The parts point to a code entry
+///     with its index in <c>Entries</c>, which <see cref="Exports.Read"/> takes. <c>IsNative</c> is set for a game that
+///     YoYo Compiler compiled to native code, which leaves out the code entries. <c>GlobalScripts</c> are the scripts
+///     that run when the game starts, because they declare functions.
 /// </summary>
 internal sealed record ListingReply(
     string? DisplayName,
@@ -23,17 +25,61 @@ internal sealed record ListingReply(
     int BytecodeVersion,
     bool IsNative,
     List<CodeEntry> Entries,
-    List<string> Warnings);
+    List<ObjectItem> Objects,
+    List<RoomItem> Rooms,
+    List<ScriptItem> Scripts,
+    List<int> GlobalScripts,
+    List<TimelineItem> Timelines);
 
 /// <summary>
-///     A code entry with the index that <see cref="Exports.Read"/> takes. A function that a script declares is an entry
-///     with the script's entry as its parent, whose GML includes the function.
+///     A code entry. A function that a script or an event declares is an entry with the declaring entry as its parent,
+///     whose GML includes the function.
 /// </summary>
 internal sealed record CodeEntry(
-    int Index,
     string? Name,
     int? Parent,
     bool CanDecompile);
+
+/// <summary>
+///     An object with its events, whose place in the list is the number that a collision event has as its subtype.
+/// </summary>
+internal sealed record ObjectItem(
+    string? Name,
+    List<ObjectEvent> Events);
+
+/// <summary>
+///     An event with GameMaker's numbers for it, like the type 2 and the subtype 0 for the first alarm.
+/// </summary>
+internal sealed record ObjectEvent(
+    int Type,
+    uint Subtype,
+    int Code);
+
+/// <summary>
+///     A room with its creation code and the instances that have code of their own.
+/// </summary>
+internal sealed record RoomItem(
+    string? Name,
+    int? CreationCode,
+    List<RoomInstance> Instances);
+
+internal sealed record RoomInstance(
+    uint Id,
+    string? Object,
+    int? CreationCode,
+    int? PreCreateCode);
+
+internal sealed record ScriptItem(
+    string? Name,
+    int Code);
+
+internal sealed record TimelineItem(
+    string? Name,
+    List<TimelineMoment> Moments);
+
+internal sealed record TimelineMoment(
+    uint Step,
+    int Code);
 
 /// <summary>
 ///     Writes the replies with serializers that the build generates, because the trimmer then keeps them.

@@ -64,10 +64,15 @@ test('serveEngine sends the text of what a handler throws as fatal', async () =>
         list() {
             throw 'out of memory';
         },
+        resolve() {
+            // is what the .NET runtime throws when its stack overflows
+            throw { name: 'ExitStatus', message: 'Program terminated with exit(1)', status: 1 };
+        },
     });
 
     expect(await request({ method: 'close', args: [1] })).toEqual({ fatal: 'Maximum call stack size exceeded.' });
     expect(await request({ method: 'list', args: [1] })).toEqual({ fatal: 'out of memory' });
+    expect(await request({ method: 'resolve', args: ['|T:Shape'] })).toEqual({ fatal: 'Program terminated with exit(1)' });
 });
 
 test("serveEngine sends fatal for a reply that the port can't copy", async () => {

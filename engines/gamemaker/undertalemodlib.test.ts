@@ -1,25 +1,14 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readReply } from '../dotnet/replies';
-import { frameworkFolder, publishEngine } from './build';
+import { fileURLToPath } from 'node:url';
+import { readReply } from '../shared/dotnet/replies';
+import { frameworkFolder } from './build';
 import { fixtureFolder, games } from './fixture';
-import { buildFixture } from './fixture/build';
-import { loadRuntime } from './runtime';
+import { buildFixture, gameNames } from './fixture/build';
+import { decompileAll, loadTestRuntime, readListing } from './testing';
 
-interface Listing {
-    displayName: string | null;
-    version: string;
-    bytecodeVersion: number;
-    isNative: boolean;
-    entries: { index: number; name: string | null; parent: number | null; canDecompile: boolean }[];
-    warnings: string[];
-}
-
-await publishEngine();
-
-const { exports: engine } = await loadRuntime(pathToFileURL(`${frameworkFolder}/dotnet.js`).href);
+const { exports: engine } = await loadTestRuntime();
 
 beforeEach(() => engine.Reset());
 
@@ -27,16 +16,7 @@ async function open(fileId: number, file: File) {
     return readReply<boolean>(engine.Open(fileId, file.name, await file.bytes()));
 }
 
-function list(fileId: number): Listing {
-    return readReply<Listing>(engine.List(fileId)).value!;
-}
-
-async function decompileAll(file: File): Promise<Record<string, string>> {
-    await open(1, file);
-    const entries = list(1).entries.filter(({ canDecompile }) => canDecompile);
-
-    return Object.fromEntries(entries.map(({ index, name }) => [name, readReply<string>(engine.Read(1, index)).value!]));
-}
+const list = (fileId: number) => readListing(engine, fileId);
 
 // finds the code entry that the list in the CODE chunk points to with the pointer at the index
 function findCodeEntry(bytes: Uint8Array, index: number): { view: DataView; pointer: number; entry: number } {
@@ -56,58 +36,74 @@ async function readSources(...folders: string[]): Promise<Record<string, string>
     return Object.fromEntries(await Promise.all(paths.map(async path => [basename(path, '.gml'), await Bun.file(path).text()])));
 }
 
-test('a GameMaker: Studio 1.4 game opens with its version and its code entries', async () => {
+test('a GameMaker: Studio 1.4 game opens with its version, its code entries and the parts that run them', async () => {
     expect(await open(1, games.studio1)).toEqual({ value: true });
 
-    expect(list(1)).toEqual({
-        displayName: 'Studio 1 fixture',
-        version: '1.0.0.9999',
-        bytecodeVersion: 16,
-        isNative: false,
-        entries: [
-            { index: 0, name: 'gml_Object_obj_player_Create_0', parent: null, canDecompile: true },
-            { index: 1, name: 'gml_Object_obj_player_Step_0', parent: null, canDecompile: true },
-            { index: 2, name: 'gml_Room_room0_Create', parent: null, canDecompile: true },
-            { index: 3, name: 'gml_Script_scr_announce', parent: null, canDecompile: true },
-            { index: 4, name: 'gml_Script_scr_damage', parent: null, canDecompile: true },
-        ],
-        warnings: [],
-    });
+    const { entries, objects, rooms, scripts, timelines, ...info } = list(1);
+    const findIndex = (name: string) => entries.findIndex(entry => entry.name === name);
+
+    expect(info).toEqual({ displayName: 'Studio 1 fixture', version: '1.0.0.9999', bytecodeVersion: 16, isNative: false, globalScripts: [] });
+    expect(entries).toEqual([
+        { name: 'gml_Object_obj_player_Create_0', parent: null, canDecompile: true },
+        { name: 'gml_Object_obj_player_Step_0', parent: null, canDecompile: true },
+        { name: 'gml_RoomCC_room0_0_Create', parent: null, canDecompile: true },
+        { name: 'gml_Room_room0_Create', parent: null, canDecompile: true },
+        { name: 'gml_Timeline_tl_intro_30', parent: null, canDecompile: true },
+        { name: 'gml_Script_scr_announce', parent: null, canDecompile: true },
+        { name: 'gml_Script_scr_damage', parent: null, canDecompile: true },
+    ]);
+    expect(objects).toEqual([{ name: 'obj_player', events: [{ type: 0, subtype: 0, code: 0 }, { type: 3, subtype: 0, code: 1 }] }]);
+    expect(rooms).toEqual([
+        { name: 'room0', creationCode: 3, instances: [{ id: 100000, object: 'obj_player', creationCode: 2, preCreateCode: null }] },
+    ]);
+    expect(scripts.map(({ name, code }) => [name, code])).toEqual([
+        ['scr_announce', findIndex('gml_Script_scr_announce')],
+        ['scr_damage', findIndex('gml_Script_scr_damage')],
+    ]);
+    expect(timelines).toEqual([{ name: 'tl_intro', moments: [{ step: 30, code: 4 }] }]);
 });
 
-test("List returns each function of a GameMaker Studio 2.3 script with the script's code entry as its parent", async () => {
+test("List returns each function of a GameMaker Studio 2.3 game with the declaring script's or event's code entry as its parent", async () => {
     expect(await open(1, games.studio2)).toEqual({ value: true });
 
-    const { entries, ...info } = list(1);
+    const { entries, globalScripts, rooms, ...info } = list(1);
     const functions = entries.filter(({ parent }) => parent !== null);
 
-    expect(info).toEqual({ displayName: 'Studio 2 fixture', version: '2.3.0.0', bytecodeVersion: 17, isNative: false, warnings: [] });
-    expect(entries.map(({ index }) => index)).toEqual([...entries.keys()]);
+    expect(info).toMatchObject({ displayName: 'Studio 2 fixture', version: '2.3.0.0', bytecodeVersion: 17, isNative: false });
     expect(entries.every(({ parent, canDecompile }) => canDecompile === (parent === null))).toBe(true);
     expect(functions.map(({ name, parent }) => [name, entries[parent!].name])).toEqual([
         ['gml_Script_scr_announce', 'gml_GlobalScript_scr_announce'],
         ['gml_Script_scr_damage', 'gml_GlobalScript_scr_damage'],
+        ['gml_Script_text_width', 'gml_GlobalScript_scr_text'],
+        ['gml_Script_text_center', 'gml_GlobalScript_scr_text'],
+        ['gml_Script_take_hit_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
+        ['gml_Script_anon_gml_Object_obj_enemy_Create_0_0_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
+        ['gml_Script____struct___0_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
     ]);
+    expect(globalScripts.map(code => entries[code].name)).toEqual([
+        'gml_GlobalScript_scr_announce',
+        'gml_GlobalScript_scr_damage',
+        'gml_GlobalScript_scr_text',
+    ]);
+    expect(entries[rooms[0].instances[0].preCreateCode!].name).toBe('gml_RoomCC_room0_0_PreCreate');
 });
 
 test.each(['studio1', 'studio2'] as const)('every code entry of the %s game decompiles to its source', async studio => {
-    const code = await decompileAll(games[studio]);
+    await open(1, games[studio]);
 
-    expect(code).toEqual(await readSources('shared', studio));
+    expect(decompileAll(engine, 1)).toEqual(await readSources('shared', studio));
 });
 
-test('decompiled code has the names, calls, strings and constants of the source', async () => {
-    const code = await decompileAll(games.studio2);
+test('a constant of GameMaker 2022.3 decompiles to its name', async () => {
+    await open(1, games.studio2022);
 
-    expect(code.gml_GlobalScript_scr_damage).toContain('scr_announce("héllo ✓", total);');
-    expect(code.gml_GlobalScript_scr_damage).toContain('for (var i = 0; i < 10; i++)');
-    expect(code.gml_GlobalScript_scr_damage).toContain('instance_create_depth(arg0.x + i, arg0.y, 0, obj_player);');
-    expect(code.gml_Object_obj_player_Step_0).toContain('if (keyboard_check(vk_left))');
+    expect(list(1).version).toBe('2022.3.0.0');
+    expect(decompileAll(engine, 1)).toEqual(await readSources('studio2022'));
 });
 
 test('Read returns an error for a function that a script declares, whose text is in the script', async () => {
     await open(1, games.studio2);
-    const { index } = list(1).entries.find(({ parent }) => parent !== null)!;
+    const index = list(1).entries.findIndex(({ parent }) => parent !== null);
 
     expect(readReply(engine.Read(1, index)).error).toBe('gml_Script_scr_announce is part of the code entry gml_GlobalScript_scr_announce.');
 });
@@ -115,7 +111,7 @@ test('Read returns an error for a function that a script declares, whose text is
 test('Read returns an error for an index without a code entry', async () => {
     await open(1, games.studio1);
 
-    expect(readReply(engine.Read(1, 5)).error).toBe("studio1.win doesn't have a code entry with the index 5.");
+    expect(readReply(engine.Read(1, 7)).error).toBe("studio1.win doesn't have a code entry with the index 7.");
     expect(readReply(engine.Read(1, -1)).error).toBe("studio1.win doesn't have a code entry with the index -1.");
 });
 
@@ -132,13 +128,15 @@ test("Read returns an error for bytecode that doesn't decompile and still reads 
 });
 
 test('Read returns an error for a code entry without a name', async () => {
-    const bytes = await games.studio1.bytes();
-    const { view, entry } = findCodeEntry(bytes, 1);
+    const bytes = await games.studio2.bytes();
+    await open(1, games.studio2);
+    const index = list(1).entries.findIndex(({ name }) => name === 'gml_GlobalScript_scr_damage');
+    const { view, entry } = findCodeEntry(bytes, index);
     view.setUint32(entry, 0, true);
-    await open(1, new File([bytes], 'nameless.win'));
+    await open(2, new File([bytes], 'nameless.win'));
 
-    expect(list(1).entries[1]).toEqual({ index: 1, name: null, parent: null, canDecompile: true });
-    expect(readReply(engine.Read(1, 1)).error).toBe("The engine can't write the GML of a code entry without a name.");
+    expect(list(2).entries[index]).toEqual({ name: null, parent: null, canDecompile: false });
+    expect(readReply(engine.Read(2, index)).error).toBe(`nameless.win has a code entry without a name at the index ${index}.`);
 });
 
 test('Open returns an error for a game with the same code entry twice', async () => {
@@ -158,7 +156,11 @@ test('a game that was compiled to native code opens without code entries', async
         bytecodeVersion: 17,
         isNative: true,
         entries: [],
-        warnings: [],
+        objects: [],
+        rooms: [{ name: 'room0', creationCode: null, instances: [] }],
+        scripts: [],
+        globalScripts: [],
+        timelines: [],
     });
 });
 
@@ -194,7 +196,7 @@ test('a game with an unsupported bytecode version returns an error with the vers
     expect(await open(1, new File([bytes], 'newer.win'))).toEqual({ error: "newer.win has the bytecode version 18, which the engine can't read." });
 });
 
-test('a warning that UndertaleModLib reports while it opens a game is in the listing', async () => {
+test('a game that UndertaleModLib reports a warning for opens', async () => {
     const bytes = await games.studio2.bytes();
     const padded = new Uint8Array(bytes.length + 4);
     padded.set(bytes);
@@ -206,7 +208,6 @@ test('a warning that UndertaleModLib reports while it opens a game is in the lis
     view.setUint32(audio + 4, view.getUint32(audio + 4, true) + 4, true);
 
     expect(await open(1, new File([padded], 'padded.win'))).toEqual({ value: true });
-    expect(list(1).warnings).toEqual([expect.stringContaining('4 padding?')]);
 });
 
 test('Close drops the game and keeps the other games', async () => {
@@ -227,7 +228,7 @@ test('2 open games decompile to their own sources in any order', async () => {
     await open(2, games.studio2);
 
     const read = (fileId: number, name: string) => {
-        const { index } = list(fileId).entries.find(entry => entry.name === name)!;
+        const index = list(fileId).entries.findIndex(entry => entry.name === name);
 
         return readReply<string>(engine.Read(fileId, index)).value;
     };
@@ -275,7 +276,7 @@ test('buildFixture writes the same bytes on every build', async () => {
 
     await buildFixture(again);
 
-    for (const name of ['studio1.win', 'studio2.win', 'native.win']) {
+    for (const name of gameNames) {
         expect(await Bun.file(join(again, name)).bytes()).toEqual(await Bun.file(join(fixtureFolder, name)).bytes());
     }
     rmSync(again, { recursive: true, force: true });

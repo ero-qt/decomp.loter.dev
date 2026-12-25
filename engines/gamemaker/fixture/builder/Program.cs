@@ -4,6 +4,7 @@ using System.Linq;
 using UndertaleModLib;
 using UndertaleModLib.Compiler;
 using UndertaleModLib.Models;
+using UndertaleModLib.Util;
 
 namespace GameBuilder;
 
@@ -18,7 +19,10 @@ internal static class Program
         string output = args[1];
 
         Write(BuildStudio1(sources), Path.Join(output, "studio1.win"));
+        Write(BuildEarlyStudio2(sources, new(major: 2), textureCount: 2), Path.Join(output, "studio20.win"));
+        Write(BuildEarlyStudio2(sources, new(major: 2, minor: 2), textureCount: 1), Path.Join(output, "studio22.win"));
         Write(BuildStudio2(sources), Path.Join(output, "studio2.win"));
+        Write(BuildStudio2022(sources), Path.Join(output, "studio2022.win"));
         Write(BuildNative(), Path.Join(output, "native.win"));
     }
 
@@ -30,6 +34,25 @@ internal static class Program
         data.GeneralInfo.BytecodeVersion = 16;
 
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio1"));
+        LinkCode(data);
+
+        return data;
+    }
+
+    // builds a game like GameMaker Studio 2.0 to 2.2, whose version only shows in the texture chunk
+    private static UndertaleData BuildEarlyStudio2(
+        string sources,
+        UndertaleGeneralInfo.RuntimeVersion version,
+        int textureCount)
+    {
+        UndertaleData data = CreateGame($"Studio {version.Major}.{version.Minor} fixture");
+        data.SetGMS2Version(version);
+        data.GeneralInfo.BytecodeVersion = 16;
+
+        ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio1"));
+        LinkCode(data);
+        MoveMediaToEnd(data);
+        AddMedia(data, textureCount);
 
         return data;
     }
@@ -38,13 +61,29 @@ internal static class Program
     private static UndertaleData BuildStudio2(string sources)
     {
         UndertaleData data = CreateGame("Studio 2 fixture");
-        MakeStudio2(data);
+        MakeStudio2(data, new(major: 2, minor: 3));
 
-        // adds the function that a compiled `function` declaration calls, because the compiler only adds the functions
-        // that the GML calls
+        // adds the functions that a compiled `function` declaration and a struct call, because the compiler only adds
+        // the functions that the GML calls
         data.Functions.EnsureDefined("method", data.Strings);
+        data.Functions.EnsureDefined("@@NullObject@@", data.Strings);
+        data.Functions.EnsureDefined("@@NewGMLObject@@", data.Strings);
 
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio2"));
+        LinkCode(data);
+        AddMedia(data, textureCount: 1);
+
+        return data;
+    }
+
+    // builds a game like GameMaker 2022.3, whose version only shows in the texture chunk
+    private static UndertaleData BuildStudio2022(string sources)
+    {
+        UndertaleData data = CreateGame("Studio 2022 fixture");
+        MakeStudio2(data, new(major: 2022, minor: 3));
+
+        ImportCode(data, Path.Join(sources, "studio2022"));
+        AddMedia(data, textureCount: 2);
 
         return data;
     }
@@ -53,7 +92,7 @@ internal static class Program
     private static UndertaleData BuildNative()
     {
         UndertaleData data = CreateGame("Native fixture");
-        MakeStudio2(data);
+        MakeStudio2(data, new(major: 2, minor: 3));
 
         foreach (string name in (string[])["CODE", "VARI", "FUNC"])
         {
@@ -77,20 +116,69 @@ internal static class Program
         return data;
     }
 
-    // adds the empty chunks SEQN and ACRV before the textures and the audio, because UndertaleModLib takes the version
-    // from the chunks of a game. GameMaker writes the version 2.0 into every game since 2.3.
-    private static void MakeStudio2(UndertaleData data)
+    // adds the chunks of a newer game, because UndertaleModLib takes the version from the chunks of a game
+    private static void MakeStudio2(UndertaleData data, UndertaleGeneralInfo.RuntimeVersion version)
     {
-        data.SetGMS2Version(2, 3);
+        data.SetGMS2Version(version);
         data.GeneralInfo.BytecodeVersion = 17;
 
-        foreach (UndertaleChunk chunk in (UndertaleChunk[])[new UndertaleChunkSEQN { List = [] }, new UndertaleChunkACRV { List = [] }])
+        UndertaleChunk[] chunks =
+        [
+            new UndertaleChunkSEQN { List = [] },
+            new UndertaleChunkACRV { List = [] },
+            new UndertaleChunkTGIN { List = [] },
+        ];
+
+        foreach (UndertaleChunk chunk in chunks)
         {
             data.FORM.Chunks.Add(chunk.Name, chunk);
             data.FORM.ChunksTypeDict.Add(chunk.GetType(), chunk);
         }
 
-        data.FORM.Chunks = new(data.FORM.Chunks.OrderBy(chunk => chunk.Key is "TXTR" or "AUDO"));
+        MoveMediaToEnd(data);
+    }
+
+    // moves the strings, the textures and the audio behind the other chunks, because UndertaleModLib checks the
+    // pointers to the strings when it writes them
+    private static void MoveMediaToEnd(UndertaleData data)
+    {
+        data.FORM.Chunks = new(data.FORM.Chunks.OrderBy(chunk => chunk.Key switch
+        {
+            "STRG" => 1,
+            "TXTR" or "AUDO" => 2,
+            _ => 0,
+        }));
+    }
+
+    // adds a sprite with textures of 1 pixel, a sound and the group of the textures when the game has groups
+    private static void AddMedia(UndertaleData data, int textureCount)
+    {
+        // the start and the end of a PNG file, because UndertaleModLib doesn't read the pixels between them
+        byte[] image = Convert.FromHexString(
+            "89504E470D0A1A0A" + "0000000D49484452" + "00000001000000010806000000" + "1F15C489" + "0000000049454E44AE426082");
+        UndertaleSprite sprite = new() { Name = data.Strings.MakeString("spr_player"), Width = 1, Height = 1 };
+        UndertaleTextureGroupInfo group = new() { Name = data.Strings.MakeString("Default") };
+
+        for (int index = 0; index < textureCount; index++)
+        {
+            UndertaleEmbeddedTexture texture = new() { TextureData = new() { Image = GMImage.FromPng(image) } };
+            UndertaleTexturePageItem item = new() { SourceWidth = 1, SourceHeight = 1, TexturePage = texture };
+
+            sprite.Textures.Add(new() { Texture = item });
+            group.TexturePages.Add(new(texture));
+            data.EmbeddedTextures.Add(texture);
+            data.TexturePageItems.Add(item);
+        }
+
+        data.Sprites.Add(sprite);
+        data.TextureGroupInfo?.Add(group);
+        data.Sounds.Add(new()
+        {
+            Name = data.Strings.MakeString("snd_hit"),
+            Type = data.Strings.MakeString(".wav"),
+            File = data.Strings.MakeString("snd_hit.wav"),
+            AudioFile = data.EmbeddedAudio[0],
+        });
     }
 
     // compiles each GML file into the code entry with the same name, like `gml_Object_obj_player_Create_0`
@@ -104,7 +192,24 @@ internal static class Program
         }
 
         group.Import();
-        data.Rooms[0].CreationCodeId = data.Code.ByName("gml_Room_room0_Create");
+    }
+
+    // links the room, the room's instance of the player and the timeline to their code entries, because the import only
+    // links the code entries of objects and scripts
+    private static void LinkCode(UndertaleData data)
+    {
+        UndertaleRoom room = data.Rooms[0];
+        room.CreationCodeId = data.Code.ByName("gml_Room_room0_Create");
+        room.GameObjects.Add(new()
+        {
+            InstanceID = 100000,
+            ObjectDefinition = data.GameObjects.ByName("obj_player"),
+            CreationCode = data.Code.ByName("gml_RoomCC_room0_0_Create"),
+            PreCreateCode = data.Code.ByName("gml_RoomCC_room0_0_PreCreate"),
+        });
+
+        UndertaleGameObject.EventAction action = new() { CodeId = data.Code.ByName("gml_Timeline_tl_intro_30") };
+        data.Timelines.Add(new() { Name = data.Strings.MakeString("tl_intro"), Moments = [new(30, [action])] });
     }
 
     private static void Write(UndertaleData data, string path)

@@ -2,11 +2,11 @@ import type { Document } from '#contract/document';
 import type { Description, Listing, StringUse } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
+import { readInt32s, readReply, readVoidReply } from '../shared/dotnet/replies';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { hasCliHeader } from '../shared/pe';
 import { createRefusals } from '../shared/refusals';
 import manifest from './manifest.json' with { type: 'json' };
-import { readInt32s, readReply, readVoidReply } from './replies';
 import type { DotnetExports, DotnetRuntime } from './runtime';
 
 // the views whose documents the engine writes

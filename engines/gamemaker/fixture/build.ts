@@ -9,7 +9,9 @@ const fixtureFolder = fileURLToPath(new URL('.', import.meta.url));
 // runs the SDK from the engine's folder because its global.json picks the SDK there
 const engineFolder = fileURLToPath(new URL('../', import.meta.url));
 const builder = fileURLToPath(new URL('../../../artifacts/gamemaker/bin/GameBuilder/release/GameBuilder.dll', import.meta.url));
-const names = ['studio1.win', 'studio2.win', 'native.win'];
+
+/** The file names of the fixture's games. */
+export const gameNames = ['studio1.win', 'studio20.win', 'studio22.win', 'studio2.win', 'studio2022.win', 'native.win'];
 
 function listSources(): string[] {
     return readdirSync(fixtureFolder, { recursive: true, withFileTypes: true })
@@ -27,7 +29,7 @@ function buildGames(output: string) {
     runSdk(engineFolder, ['build', join(fixtureFolder, 'builder'), ...releaseOptions]);
     runSdk(engineFolder, ['exec', builder, join(fixtureFolder, 'src'), buildFolder]);
 
-    for (const name of names) {
+    for (const name of gameNames) {
         renameSync(join(buildFolder, name), join(output, name));
     }
     rmSync(buildFolder, { recursive: true, force: true });
@@ -43,7 +45,7 @@ export async function buildFixture(output: string): Promise<void> {
         folder: output,
         inputs: [...listSources(), join(engineFolder, 'Directory.Build.props'), join(engineFolder, 'global.json')],
         toolVersion: findTool(['dotnet']) && `${runSdk(engineFolder, ['--version'])}\n${readVendorCommits()}`,
-        outputs: names,
+        outputs: gameNames,
         async build() {
             buildGames(output);
         },

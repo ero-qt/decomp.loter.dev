@@ -14,10 +14,13 @@
     i32.mul)
   (func $perimeter (type $shape) (param $width i32) (param $height i32) (result i32)
     (local $sum i32)
-    local.get $width
-    local.get $height
-    i32.add
-    local.set $sum
+    block $done
+      local.get $width
+      local.get $height
+      i32.add
+      local.set $sum
+      br $done
+    end
     local.get $sum
     local.get $sum
     i32.add)

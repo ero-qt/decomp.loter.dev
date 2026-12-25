@@ -1,4 +1,4 @@
-import { type Document, writeTokens } from '#contract/document';
+import type { Document } from '#contract/document';
 import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
@@ -9,6 +9,7 @@ import { createYielder } from '../shared/yielding';
 import manifest from './manifest.json' with { type: 'json' };
 import type { ByteRange, WasmModule } from './module';
 import { listRows, type WasmRows } from './rows';
+import { writeWatTokens } from './tokens';
 import type { WatLines } from './wat';
 
 /** An open module with its bytes and rows. */
@@ -91,14 +92,14 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return file.wat;
     }
 
-    async function read(file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
+    async function read(fileId: number, file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
         const parser = await loadParser();
         const item = file.items[key];
         const range = 'title' in item ? item : item.range!;
         const lines = await readLines(parser, file, range, signal);
         const text = 'title' in item ? parser.writeSectionText(lines, item) : parser.writeFunctionText(lines, range);
 
-        return ok(writeTokens(text, [], []));
+        return ok(writeWatTokens(fileId, file, key, text));
     }
 
     return refuseLoadErrors({
@@ -133,7 +134,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
 
             const row = findDocumentRowReply(file, key, view, views, refusals);
 
-            return row.error === undefined ? read(file, key, signal) : row;
+            return row.error === undefined ? read(fileId, file, key, signal) : row;
         },
         describe: refuseUnwritten,
         resolve: refuseUnwritten,

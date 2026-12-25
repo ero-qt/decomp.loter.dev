@@ -7,6 +7,10 @@ import type { ModuleEntry, ModuleSection, Space, WasmModule } from './module';
 export interface WasmRows {
     rows: Row[];
     items: (ModuleSection | ModuleEntry)[];
+    /** Entry -> the index of the entry's row. */
+    entryRows: Map<ModuleEntry, number>;
+    /** Entry's name without its `$` -> the entry, which the unique names allow. */
+    nameEntries: Map<string, ModuleEntry>;
 }
 
 // section id -> the space of the entries that the module defines below the section's row and the kind of their rows
@@ -30,9 +34,15 @@ const documentFlags = flagsOf('', 'document');
 export function listRows({ sections, entries, imports }: WasmModule): WasmRows {
     const rows: Row[] = [];
     const items: (ModuleSection | ModuleEntry)[] = [];
+    const entryRows = new Map<ModuleEntry, number>();
+    const nameEntries = new Map<string, ModuleEntry>();
 
     function add(item: ModuleSection | ModuleEntry, row: Omit<Row, 'key' | 'hiddenViews'>): number {
         items.push(item);
+        if ('space' in item) {
+            entryRows.set(item, rows.length);
+            nameEntries.set(item.name, item);
+        }
 
         return rows.push({ ...row, key: rows.length, hiddenViews: 0 }) - 1;
     }
@@ -52,5 +62,5 @@ export function listRows({ sections, entries, imports }: WasmModule): WasmRows {
         }
     }
 
-    return { rows, items };
+    return { rows, items, entryRows, nameEntries };
 }

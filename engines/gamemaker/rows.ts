@@ -2,6 +2,7 @@ import type { Row } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
 import { writeNotShown } from '../shared/notes';
 import { nameEvent } from './events';
+import { type Facts, listResourceFolders, type ResourceLists } from './resources';
 
 /** A code entry of a game, whose place in the list is the index that the export `Read` takes. */
 export interface CodeEntry {
@@ -30,6 +31,7 @@ export interface GameListing {
     /** The code entries of the scripts that run when the game starts, because they declare functions. */
     globalScripts: number[];
     timelines: { name: string | null; moments: { step: number; code: number }[] }[];
+    resources: ResourceLists;
 }
 
 /** The code of a row with its own document. */
@@ -40,16 +42,18 @@ export interface RowCode {
     functions: Row[];
 }
 
-/** The rows of a game with the code of each row that has its own document. */
+/** The rows of a game with the code of each row that has its own document and the facts of each resource's row. */
 export interface GameRows {
     rows: Row[];
     /** Row's key -> the row's code. */
     codes: Map<number, RowCode>;
+    /** Row's key -> the facts that the row's description shows. */
+    facts: Map<number, Facts>;
 }
 
 const scriptPrefix = 'gml_GlobalScript_';
 const functionPrefix = 'gml_Script_';
-// the text on the row of an object, a room or a timeline without a name, which only a broken game has
+// the text on the row of an object, a room, a timeline or a resource without a name, which only a broken game has
 const noName = '(no name)';
 const documentFlags = flagsOf('', 'document');
 
@@ -100,14 +104,22 @@ function nameFunctions(names: string[], parentName: string): string[] {
         .map(({ name, endsWithParent }) => isScript && endsWithParent ? removeOuterName(name, functionNames) : name);
 }
 
+/** Returns whether GameMaker: Studio 1 or an older version compiled a game. */
+export function isBeforeStudio2({ version }: GameListing): boolean {
+    return Number.parseInt(version) < 2;
+}
+
 /**
- * Lists a game's rows, which are the sections Objects, Rooms, Scripts, Timelines and Other Code with the code below
- * them. A row's key is its index. A section, an object, a room or a timeline without code doesn't have a row. Each row
- * of a code entry has its own document, also when 2 events share the entry.
+ * Lists a game's rows, which are the section `Resources` with a folder for each type of resource and the folders
+ * `Objects`, `Rooms`, `Scripts`, `Timelines` and `Other Code` with the code below them. A row's key is its index. Leaves
+ * out an empty section or folder and each object, room or timeline without code. Each row of a code entry has its own
+ * document, also when 2 events share the entry.
  */
-export function listRows({ entries, objects, rooms, scripts, globalScripts, timelines }: GameListing): GameRows {
+export function listRows(listing: GameListing): GameRows {
+    const { entries, objects, rooms, scripts, globalScripts, timelines, resources } = listing;
     const rows: Row[] = [];
     const codes = new Map<number, RowCode>();
+    const facts = new Map<number, Facts>();
     const listed = new Set<number>();
     const scriptFiles = new Set(globalScripts);
     const functions = Map.groupBy(entries.filter(({ name, parent }) => name !== null && parent !== null), ({ parent }) => parent!);
@@ -172,9 +184,19 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
 
     const objectNames = objects.map(({ name }) => name);
 
-    addGroup('section', 'Objects', -1, section => {
+    addGroup('section', 'Resources', -1, section => {
+        for (const [folderName, listedResources] of listResourceFolders(resources, isBeforeStudio2(listing))) {
+            addGroup('folder', folderName, section, folder => {
+                for (const { name, detail, facts: resourceFacts } of listedResources) {
+                    facts.set(add('resource', name ?? noName, folder, detail), resourceFacts);
+                }
+            });
+        }
+    });
+
+    addGroup('folder', 'Objects', -1, folder => {
         for (const { name, events } of objects) {
-            addGroup('class', name ?? noName, section, object => {
+            addGroup('class', name ?? noName, folder, object => {
                 for (const { type, subtype, code } of events) {
                     addCode(code, 'event', nameEvent(type, subtype, objectNames), object);
                 }
@@ -182,9 +204,9 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         }
     });
 
-    addGroup('section', 'Rooms', -1, section => {
+    addGroup('folder', 'Rooms', -1, folder => {
         for (const { name, creationCode, instances } of rooms) {
-            addGroup('resource', name ?? noName, section, room => {
+            addGroup('resource', name ?? noName, folder, room => {
                 addCode(creationCode, 'event', 'Creation Code', room);
                 for (const instance of instances) {
                     const instanceName = `${instance.object ?? noName} ${instance.id}`;
@@ -195,15 +217,15 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         }
     });
 
-    addGroup('section', 'Scripts', -1, section => {
+    addGroup('folder', 'Scripts', -1, folder => {
         for (const [code, name] of nameScripts()) {
-            addScript(code, name, section);
+            addScript(code, name, folder);
         }
     });
 
-    addGroup('section', 'Timelines', -1, section => {
+    addGroup('folder', 'Timelines', -1, folder => {
         for (const { name, moments } of timelines) {
-            addGroup('resource', name ?? noName, section, timeline => {
+            addGroup('resource', name ?? noName, folder, timeline => {
                 for (const { step, code } of moments) {
                     addCode(code, 'event', `Moment ${step}`, timeline);
                 }
@@ -211,15 +233,15 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         }
     });
 
-    addGroup('section', 'Other Code', -1, section => {
+    addGroup('folder', 'Other Code', -1, folder => {
         for (const [code, { name }] of entries.entries()) {
             if (!listed.has(code)) {
-                addCode(code, 'resource', name!, section);
+                addCode(code, 'resource', name!, folder);
             }
         }
     });
 
-    return { rows, codes };
+    return { rows, codes, facts };
 }
 
 /**

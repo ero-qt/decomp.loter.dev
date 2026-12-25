@@ -4,10 +4,11 @@ import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { findDocumentRowReply } from '../shared/refusals';
+import { describeTarget } from './describe';
 import { writeDocument } from './document';
 import { claimsGame, readGame, refusals } from './files';
 import manifest from './manifest.json' with { type: 'json' };
-import { type GameListing, type GameRows, listRows, writeNote } from './rows';
+import { type GameListing, type GameRows, isBeforeStudio2, listRows, writeNote } from './rows';
 import type { GameMakerRuntime } from './runtime';
 
 /** An open game, whose code the runtime keeps. */
@@ -66,12 +67,11 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
                 return listing;
             }
 
-            const { version } = listing.value;
             games.set(fileId, {
                 name,
                 ...listRows(listing.value),
                 note: writeNote(listing.value),
-                hasEscapes: Number.parseInt(version) >= 2,
+                hasEscapes: !isBeforeStudio2(listing.value),
             });
 
             return ok(undefined);
@@ -105,8 +105,8 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
                 return ok(writeDocument(fileId, source.value, game.hasEscapes, row.value, functions));
             });
         },
-        describe(_, view) {
-            return views.includes(view) ? ok(null) : refusals.view(view);
+        describe(target, view) {
+            return views.includes(view) ? ok(describeTarget(games, target)) : refusals.view(view);
         },
         resolve() {
             return ok(null);

@@ -14,7 +14,7 @@ import { useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
 
-// leaves out `checkDocuments` and `checkStrings` because the engine doesn't describe symbols or list strings
+// leaves out `checkDocuments` and `checkStrings` because the engine doesn't resolve targets or list strings
 const checks: [claim: string, check: Check][] = [
     ['has a manifest that readManifest accepts', checkManifest],
     ['claims only the files that the engine opens', checkClaims],

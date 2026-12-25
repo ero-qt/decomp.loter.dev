@@ -7,9 +7,9 @@ using UndertaleModLib.Models;
 namespace Decomp.GameMaker;
 
 /// <summary>
-///     Lists a game's code entries with the objects, rooms, scripts and timelines that run them. The library reads a
-///     list as <see langword="null"/> when the game doesn't have the list's chunk, and an item as
-///     <see langword="null"/> when the list has an empty place.
+///     Lists a game's code entries with the objects, rooms, scripts and timelines that run them, and the game's other
+///     resources. The library reads a list as <see langword="null"/> when the game doesn't have the list's chunk, and
+///     an item as <see langword="null"/> when the list has an empty place.
 /// </summary>
 internal sealed class ListingReader
 {
@@ -46,7 +46,8 @@ internal sealed class ListingReader
             [.. SkipEmpty(_data.Rooms).Select(ReadRoom)],
             [.. ReadScripts()],
             [.. SkipEmpty(_data.GlobalInitScripts).Select(script => FindIndex(script.Code)).OfType<int>()],
-            [.. SkipEmpty(_data.Timelines).Select(ReadTimeline)]);
+            [.. SkipEmpty(_data.Timelines).Select(ReadTimeline)],
+            ReadResources());
     }
 
     private static IEnumerable<TItem> SkipEmpty<TItem>(IEnumerable<TItem?>? items)
@@ -113,5 +114,46 @@ internal sealed class ListingReader
             select new TimelineMoment(moment.Step, _indexes[action.CodeId]);
 
         return new(timeline.Name?.Content, [.. moments]);
+    }
+
+    private ResourceLists ReadResources()
+    {
+        return new(
+            [.. SkipEmpty(_data.Sprites).Select(ReadSprite)],
+            ReadNames(_data.Backgrounds),
+            [.. SkipEmpty(_data.Sounds).Select(ReadSound)],
+            [.. SkipEmpty(_data.Fonts).Select(ReadFont)],
+            ReadNames(_data.Paths),
+            ReadNames(_data.Shaders),
+            ReadNames(_data.Sequences),
+            ReadNames(_data.AnimationCurves),
+            ReadNames(_data.ParticleSystems),
+            ReadNames(_data.Extensions));
+    }
+
+    private static List<string?> ReadNames(IEnumerable<UndertaleNamedResource?>? resources)
+    {
+        return [.. SkipEmpty(resources).Select(resource => resource.Name?.Content)];
+    }
+
+    private static SpriteItem ReadSprite(UndertaleSprite sprite)
+    {
+        // only counts the images of a normal sprite because the others don't have an image for each frame
+        int? frames = sprite.SSpriteType is UndertaleSprite.SpriteType.Normal ? sprite.Textures.Count : null;
+
+        return new(sprite.Name?.Content, sprite.Width, sprite.Height, frames);
+    }
+
+    private static SoundItem ReadSound(UndertaleSound sound)
+    {
+        return new(sound.Name?.Content, sound.Type?.Content, sound.File?.Content);
+    }
+
+    private static FontItem ReadFont(UndertaleFont font)
+    {
+        // leaves out the size of a broken font because JSON can't write NaN and infinity
+        float? size = float.IsFinite(font.EmSize) ? font.EmSize : null;
+
+        return new(font.Name?.Content, font.DisplayName?.Content, size);
     }
 }

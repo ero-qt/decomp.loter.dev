@@ -11,10 +11,10 @@ export interface DocumentPath {
 
 /**
  * Returns the name that a document gets from its row. Adds the name of the row above and the row's detail with
- * `showsParent`, like `room0 obj_player 100000 Pre-Create`, except for a row at the top or in a section.
+ * `showsParent`, like `room0 obj_player 100000 Pre-Create`, except for a row at the top, in a section or in a folder.
  */
 export function nameDocument(rows: Row[], { parent, name, detail }: Row, showsParent: boolean): string {
-    if (!showsParent || parent < 0 || rows[parent].kind === 'section') {
+    if (!showsParent || parent < 0 || ['section', 'folder'].includes(rows[parent].kind)) {
         return name;
     }
 

@@ -36,6 +36,7 @@ internal static class Program
 
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio1"));
         LinkCode(data);
+        AddResources(data);
 
         return data;
     }
@@ -74,6 +75,7 @@ internal static class Program
 
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio2"));
         LinkCode(data);
+        AddResources(data);
         AddMedia(data, textureCount: 1);
 
         return data;
@@ -98,6 +100,36 @@ internal static class Program
         MakeStudio2(data, new(major: 2023, minor: 4));
         data.SetLTS(false);
         data.FORM.Chunks.Add("PSEM", new UndertaleChunkPSEM { List = [] });
+        data.FORM.Chunks.Add("PSYS", new UndertaleChunkPSYS
+        {
+            List = [new() { Name = data.Strings.MakeString("ps_smoke") }],
+        });
+        MoveMediaToEnd(data);
+
+        // adds a Spine sprite, which has the atlas as its only image
+        data.Sprites.Add(new()
+        {
+            Name = data.Strings.MakeString("spr_dragon"),
+            Width = 64,
+            Height = 64,
+            IsSpecialType = true,
+            SSpriteType = UndertaleSprite.SpriteType.Spine,
+            Textures = [new()],
+            SpineVersion = 3,
+            SpineCacheVersion = 1,
+            SpineJSON = "{}",
+            SpineAtlas = "",
+            SpineTextures = [new() { PageWidth = 1, PageHeight = 1 }],
+        });
+        data.AnimationCurves.Add(new() { Name = data.Strings.MakeString("ac_jump"), Channels = [] });
+        data.Sequences.Add(new()
+        {
+            Name = data.Strings.MakeString("seq_intro"),
+            BroadcastMessages = [],
+            Tracks = [],
+            FunctionIDs = [],
+            Moments = [],
+        });
         data.Functions.EnsureDefined("method", data.Strings);
 
         ImportCode(data, Path.Join(sources, "studio2023"));
@@ -116,6 +148,8 @@ internal static class Program
         {
             data.FORM.Chunks.Remove(name);
         }
+
+        AddResources(data);
 
         return data;
     }
@@ -197,6 +231,38 @@ internal static class Program
             File = data.Strings.MakeString("snd_hit.wav"),
             AudioFile = data.EmbeddedAudio[0],
         });
+    }
+
+    // adds a resource of each type that every version of GameMaker has, except a sound
+    private static void AddResources(UndertaleData data)
+    {
+        data.Sprites.Add(new()
+        {
+            Name = data.Strings.MakeString("spr_enemy"),
+            Width = 32,
+            Height = 48,
+            Textures = [new(), new()],
+        });
+        data.Backgrounds.Add(new() { Name = data.Strings.MakeString("bg_ground"), GMS2TileCount = 0 });
+
+        // adds a glyph because UndertaleModLib takes a font without glyphs for a font of GameMaker 2022.2
+        data.Fonts.Add(new()
+        {
+            Name = data.Strings.MakeString("fnt_menu"),
+            DisplayName = data.Strings.MakeString("Arial"),
+            EmSize = 12,
+            Glyphs = [new() { Character = 'A' }],
+        });
+        data.Paths.Add(new() { Name = data.Strings.MakeString("pth_patrol") });
+        data.Shaders.Add(new() { Name = data.Strings.MakeString("shd_flash") });
+
+        data.Extensions.Add(new()
+        {
+            FolderName = data.Strings.MakeString(""),
+            Name = data.Strings.MakeString("ext_gamepad"),
+            ClassName = data.Strings.MakeString(""),
+        });
+        data.FORM.EXTN.productIdData.Add(new byte[16]);
     }
 
     // compiles each GML file into the code entry with the same name, like `gml_Object_obj_player_Create_0`

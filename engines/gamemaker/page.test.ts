@@ -6,15 +6,16 @@ import { games } from './fixture';
 
 const openWorkbench = startWorkbench();
 
-test('dropped data.win lists the objects, rooms, scripts and timelines of the game without a policy violation', async () => {
+test('dropped data.win lists the resources, objects, rooms, scripts and timelines of the game without a policy violation', async () => {
     const { page, violations, requests } = await openWorkbench();
 
     await dropFiles(page, { 'data.win': await games.studio2.bytes() });
     await expandRows(page, 'data.win', 'Objects', 'obj_player', 'Rooms', 'room0', 'Scripts', 'scr_text');
 
-    // the Symbols view sorts the sections and the rows of a section by name
+    // the Symbols view puts the section before the folders and sorts the folders and the rows of a folder by name
     expect(await readRowTexts(page)).toEqual([
         'data.win',
+        'Resources',
         'Objects',
         'obj_enemy',
         'obj_player',
@@ -101,12 +102,40 @@ test("tab of an event's or an instance's code shows the object or the room too",
     await waitForTabs(page, 'About', 'obj_enemy Create.gml', 'room0 obj_player 100000 Creation Code.gml');
 }, testTimeoutMs * 2);
 
-test('row of an expanded game with native code shows where its code is', async () => {
+test("Resources has a folder for each type and a click on a resource doesn't open a document", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Resources', 'Fonts', 'Sprites', 'Scripts');
+
+    expect((await readRowTexts(page)).slice(0, 13)).toEqual([
+        'data.win',
+        'Resources',
+        'Extensions',
+        'Fonts',
+        'fnt_menu Arial 12',
+        'Paths',
+        'Shaders',
+        'Sounds',
+        'Sprites',
+        'spr_enemy 32 x 48, 2 frames',
+        'spr_player 1 x 1',
+        'Tile Sets',
+        'Objects',
+    ]);
+
+    await findRow(page, 'spr_enemy').dblclick();
+    // opens a script last and waits for its document, because a document of the clicks before it would come first
+    await findRow(page, 'scr_text').dblclick();
+
+    await waitForTabs(page, 'About', 'scr_text.gml');
+}, testTimeoutMs * 2);
+
+test('row of an expanded game with native code shows where its code is above the resources', async () => {
     const { page } = await openWorkbench();
 
     await dropFiles(page, { 'data.win': await games.native.bytes() });
     await findRow(page, 'data.win').locator('.monaco-tl-twistie').click();
     await findRow(page, 'data.win').filter({ hasText: 'native code' }).waitFor();
 
-    expect(await readRowTexts(page)).toEqual(["data.win compiled to native code, which is in the game's .exe or .so file"]);
+    expect(await readRowTexts(page)).toEqual(["data.win compiled to native code, which is in the game's .exe or .so file", 'Resources']);
 }, testTimeoutMs * 2);

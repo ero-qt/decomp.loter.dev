@@ -14,10 +14,10 @@ internal sealed record Reply<TValue>(
     string? Error);
 
 /// <summary>
-///     A game's general info, its code entries and the parts of the game that run them. The parts point to a code entry
-///     with its index in <c>Entries</c>, which <see cref="Exports.Read"/> takes. <c>IsNative</c> is set for a game that
-///     YoYo Compiler compiled to native code, which leaves out the code entries. <c>GlobalScripts</c> are the scripts
-///     that run when the game starts, because they declare functions.
+///     A game's general info, its code entries, the parts of the game that run them and the other resources. The parts
+///     point to a code entry with its index in <c>Entries</c>, which <see cref="Exports.Read"/> takes. <c>IsNative</c>
+///     is set for a game that YoYo Compiler compiled to native code, which leaves out the code entries.
+///     <c>GlobalScripts</c> are the scripts that run when the game starts, because they declare functions.
 /// </summary>
 internal sealed record ListingReply(
     string? DisplayName,
@@ -29,7 +29,8 @@ internal sealed record ListingReply(
     List<RoomItem> Rooms,
     List<ScriptItem> Scripts,
     List<int> GlobalScripts,
-    List<TimelineItem> Timelines);
+    List<TimelineItem> Timelines,
+    ResourceLists Resources);
 
 /// <summary>
 ///     A code entry. A function that a script or an event declares is an entry with the declaring entry as its parent,
@@ -80,6 +81,47 @@ internal sealed record TimelineItem(
 internal sealed record TimelineMoment(
     uint Step,
     int Code);
+
+/// <summary>
+///     A game's resources without code. The rows of a type with a list of strings only show the resource's name.
+/// </summary>
+internal sealed record ResourceLists(
+    List<SpriteItem> Sprites,
+    List<string?> Backgrounds,
+    List<SoundItem> Sounds,
+    List<FontItem> Fonts,
+    List<string?> Paths,
+    List<string?> Shaders,
+    List<string?> Sequences,
+    List<string?> AnimationCurves,
+    List<string?> ParticleSystems,
+    List<string?> Extensions);
+
+/// <summary>
+///     A sprite with its size in pixels. <c>Frames</c> is <see langword="null"/> for a sprite that isn't made of
+///     images.
+/// </summary>
+internal sealed record SpriteItem(
+    string? Name,
+    uint Width,
+    uint Height,
+    int? Frames);
+
+/// <summary>
+///     A sound with its type like <c>.ogg</c> and the name of the file that it comes from.
+/// </summary>
+internal sealed record SoundItem(
+    string? Name,
+    string? Type,
+    string? File);
+
+/// <summary>
+///     A font with the name and the size of the typeface that it comes from.
+/// </summary>
+internal sealed record FontItem(
+    string? Name,
+    string? FontName,
+    float? Size);
 
 /// <summary>
 ///     Writes the replies with serializers that the build generates, because the trimmer then keeps them.

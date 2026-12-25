@@ -6,7 +6,7 @@ import { readReply } from '../shared/dotnet/replies';
 import { frameworkFolder } from './build';
 import { fixtureFolder, games } from './fixture';
 import { buildFixture, gameNames } from './fixture/build';
-import { breakFirstCode, decompileAll, findCodeEntry, loadTestRuntime, readListing } from './testing';
+import { breakFirstCode, decompileAll, findItem, loadTestRuntime, readListing } from './testing';
 
 const { exports: engine } = await loadTestRuntime();
 
@@ -31,7 +31,7 @@ async function readSources(...folders: string[]): Promise<Record<string, string>
 test('a GameMaker: Studio 1.4 game opens with its version, its code entries and the parts that run them', async () => {
     expect(await open(1, games.studio1)).toEqual({ value: true });
 
-    const { entries, objects, rooms, scripts, timelines, ...info } = list(1);
+    const { entries, objects, rooms, scripts, timelines, resources, ...info } = list(1);
     const findIndex = (name: string) => entries.findIndex(entry => entry.name === name);
 
     expect(info).toEqual({ displayName: 'Studio 1 fixture', version: '1.0.0.9999', bytecodeVersion: 16, isNative: false, globalScripts: [] });
@@ -53,6 +53,87 @@ test('a GameMaker: Studio 1.4 game opens with its version, its code entries and 
         ['scr_damage', findIndex('gml_Script_scr_damage')],
     ]);
     expect(timelines).toEqual([{ name: 'tl_intro', moments: [{ step: 30, code: 4 }] }]);
+});
+
+// the resources that the fixture's builder adds with `AddResources`
+const addedResources = {
+    sprites: [{ name: 'spr_enemy', width: 32, height: 48, frames: 2 }],
+    backgrounds: ['bg_ground'],
+    sounds: [],
+    fonts: [{ name: 'fnt_menu', fontName: 'Arial', size: 12 }],
+    paths: ['pth_patrol'],
+    shaders: ['shd_flash'],
+    sequences: [],
+    animationCurves: [],
+    particleSystems: [],
+    extensions: ['ext_gamepad'],
+};
+
+test('List returns the resources of old, new and native games', async () => {
+    await open(1, games.studio1);
+    await open(2, games.studio2);
+    await open(3, games.studio2023);
+    await open(4, games.native);
+
+    expect(list(1).resources).toEqual(addedResources);
+    expect(list(2).resources).toEqual({
+        ...addedResources,
+        sprites: [...addedResources.sprites, { name: 'spr_player', width: 1, height: 1, frames: 1 }],
+        sounds: [{ name: 'snd_hit', type: '.wav', file: 'snd_hit.wav' }],
+    });
+    expect(list(3).resources).toMatchObject({
+        // the Spine sprite has 1 image, which is the atlas and not a frame
+        sprites: [{ name: 'spr_dragon', width: 64, height: 64, frames: null }, { name: 'spr_player', width: 1, height: 1, frames: 1 }],
+        sequences: ['seq_intro'],
+        animationCurves: ['ac_jump'],
+        particleSystems: ['ps_smoke'],
+    });
+    expect(list(4).resources).toEqual(addedResources);
+});
+
+test("a game with a resource without a name and a font size that isn't a number opens", async () => {
+    const bytes = await games.studio1.bytes();
+    const sprite = findItem(bytes, 'SPRT', 0);
+    const font = findItem(bytes, 'FONT', 0);
+    // clears the name of the sprite and changes the font's size, which comes after 2 names
+    sprite.view.setUint32(sprite.item, 0, true);
+    font.view.setUint32(font.item + 8, 0xffffffff, true);
+
+    expect(await open(1, new File([bytes], 'broken.win'))).toEqual({ value: true });
+    expect(list(1).resources).toEqual({
+        ...addedResources,
+        sprites: [{ name: null, width: 32, height: 48, frames: 2 }],
+        fonts: [{ name: 'fnt_menu', fontName: 'Arial', size: null }],
+    });
+});
+
+test('a font size with a fraction keeps it and an infinite font size is left out', async () => {
+    const bytes = await games.studio2.bytes();
+    const { view, item } = findItem(bytes, 'FONT', 0);
+
+    // writes the size as a negative float, like GameMaker since 2.3
+    for (const [fileId, [written, size]] of [[-7.5, 7.5], [-Infinity, null]].entries()) {
+        view.setFloat32(item + 8, written!, true);
+
+        expect(await open(fileId, new File([bytes], 'size.win'))).toEqual({ value: true });
+        expect(list(fileId).resources.fonts).toEqual([{ name: 'fnt_menu', fontName: 'Arial', size }]);
+    }
+});
+
+test('a game with an empty place in its lists of resources and without the chunk of the paths opens', async () => {
+    const bytes = await games.studio1.bytes();
+    for (const chunkName of ['SPRT', 'BGND', 'FONT', 'SHDR', 'EXTN']) {
+        const { view, pointer } = findItem(bytes, chunkName, 0);
+        view.setUint32(pointer, 0, true);
+    }
+
+    // makes the chunk before the paths as long as both chunks, because the library skips the end of a chunk
+    const view = new DataView(bytes.buffer);
+    const [backgrounds, paths] = ['BGND', 'PATH'].map(chunkName => Buffer.from(bytes).indexOf(chunkName));
+    view.setUint32(backgrounds + 4, paths + view.getUint32(paths + 4, true) - backgrounds, true);
+
+    expect(await open(1, new File([bytes], 'holes.win'))).toEqual({ value: true });
+    expect(list(1).resources).toEqual({ ...addedResources, sprites: [], backgrounds: [], fonts: [], paths: [], shaders: [], extensions: [] });
 });
 
 test("List returns each function of a GameMaker Studio 2.3 game with the declaring script's or event's code entry as its parent", async () => {
@@ -136,8 +217,8 @@ test('Read returns an error for a code entry without a name', async () => {
     const bytes = await games.studio2.bytes();
     await open(1, games.studio2);
     const index = list(1).entries.findIndex(({ name }) => name === 'gml_GlobalScript_scr_damage');
-    const { view, entry } = findCodeEntry(bytes, index);
-    view.setUint32(entry, 0, true);
+    const { view, item } = findItem(bytes, 'CODE', index);
+    view.setUint32(item, 0, true);
     await open(2, new File([bytes], 'nameless.win'));
 
     expect(list(2).entries[index]).toEqual({ name: null, parent: null, canDecompile: false });
@@ -146,8 +227,8 @@ test('Read returns an error for a code entry without a name', async () => {
 
 test('Open returns an error for a game with the same code entry twice', async () => {
     const bytes = await games.studio2.bytes();
-    const { view, pointer } = findCodeEntry(bytes, 3);
-    view.setUint32(pointer, findCodeEntry(bytes, 0).entry, true);
+    const { view, pointer } = findItem(bytes, 'CODE', 3);
+    view.setUint32(pointer, findItem(bytes, 'CODE', 0).item, true);
 
     expect(await open(1, new File([bytes], 'twice.win'))).toEqual({ error: "twice.win isn't a readable GameMaker game." });
 });
@@ -166,6 +247,7 @@ test('a game that was compiled to native code opens without code entries', async
         scripts: [],
         globalScripts: [],
         timelines: [],
+        resources: addedResources,
     });
 });
 
@@ -197,6 +279,9 @@ test('a game with an unsupported bytecode version returns an error with the vers
     const bytes = await games.studio1.bytes();
     // changes the bytecode version, which comes after the headers of FORM and GEN8 and a 1-byte flag
     bytes[17] = 18;
+    // changes the count of the fonts to 0 because a font has 1 more field since bytecode 17
+    const { view, pointer } = findItem(bytes, 'FONT', 0);
+    view.setUint32(pointer - 4, 0, true);
 
     expect(await open(1, new File([bytes], 'newer.win'))).toEqual({ error: "newer.win has the bytecode version 18, which the engine can't read." });
 });

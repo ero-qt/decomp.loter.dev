@@ -50,15 +50,18 @@ test("nameDocument adds the name of the row above and the detail for an engine t
     expect(nameDocument(rows, rows[3], true)).toBe('room0 obj_player 100000 Pre-Create');
 });
 
-test("nameDocument only writes the row's name for a row at the top or in a section", () => {
+test("nameDocument only writes the row's name for a row at the top, in a section or in a folder", () => {
     const rows = [
         createRow('section', 'Scripts', -1),
         createRow('function', 'scr_button', 0, '()'),
         createRow('class', 'Circle', -1, 'Shape'),
+        createRow('folder', 'Scripts', -1),
+        createRow('function', 'scr_text', 3, '()'),
     ];
 
     expect(nameDocument(rows, rows[1], true)).toBe('scr_button');
     expect(nameDocument(rows, rows[2], true)).toBe('Circle');
+    expect(nameDocument(rows, rows[4], true)).toBe('scr_text');
 });
 
 test("nameDocument only writes an event's name for an engine that doesn't show the row above", () => {

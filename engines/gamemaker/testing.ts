@@ -52,21 +52,21 @@ export function decompileAll(exports: GameMakerExports, fileId: number): Record<
     return Object.fromEntries(texts);
 }
 
-/** Finds the code entry that the list in the `CODE` chunk of a game points to with the pointer at the index. */
-export function findCodeEntry(bytes: Uint8Array, index: number): { view: DataView; pointer: number; entry: number } {
+/** Finds the item that the list in a chunk of a game, like `CODE`, points to with the pointer at the index. */
+export function findItem(bytes: Uint8Array, chunkName: string, index: number): { view: DataView; pointer: number; item: number } {
     const view = new DataView(bytes.buffer);
-    const pointer = Buffer.from(bytes).indexOf('CODE') + 12 + index * 4;
+    const pointer = Buffer.from(bytes).indexOf(chunkName) + 12 + index * 4;
 
-    return { view, pointer, entry: view.getUint32(pointer, true) };
+    return { view, pointer, item: view.getUint32(pointer, true) };
 }
 
 /** Returns the bytes of a game whose first code entry starts with an instruction that doesn't exist. */
 export async function breakFirstCode(file: File): Promise<Uint8Array<ArrayBuffer>> {
     const bytes = await file.bytes();
-    const { view, entry } = findCodeEntry(bytes, 0);
+    const { view, item } = findItem(bytes, 'CODE', 0);
 
     // replaces the opcode of the first instruction, which the entry points to from its fourth field
-    bytes[entry + 12 + view.getInt32(entry + 12, true) + 3] = 0xff;
+    bytes[item + 12 + view.getInt32(item + 12, true) + 3] = 0xff;
 
     return bytes;
 }

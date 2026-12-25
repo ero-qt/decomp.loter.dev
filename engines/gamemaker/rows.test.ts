@@ -18,6 +18,18 @@ const emptyListing: GameListing = {
     scripts: [],
     globalScripts: [],
     timelines: [],
+    resources: {
+        sprites: [],
+        backgrounds: [],
+        sounds: [],
+        fonts: [],
+        paths: [],
+        shaders: [],
+        sequences: [],
+        animationCurves: [],
+        particleSystems: [],
+        extensions: [],
+    },
 };
 
 // writes the entries of a listing from the name and the parent of each
@@ -46,22 +58,35 @@ async function openGame(file: File) {
     return { note: listing.note, tree: writeTree(readRows(listing)) };
 }
 
-test('rows of a GameMaker: Studio 1.4 game are its objects with their events, its rooms, scripts and timelines', async () => {
+test('rows of a GameMaker: Studio 1.4 game are its resources, objects with their events, rooms, scripts and timelines', async () => {
     expect(await openGame(games.studio1)).toEqual({
         note: '',
         tree: [
-            'section Objects',
+            'section Resources',
+            '  folder Sprites',
+            '    resource spr_enemy (32 x 48, 2 frames)',
+            '  folder Backgrounds',
+            '    resource bg_ground',
+            '  folder Fonts',
+            '    resource fnt_menu (Arial 12)',
+            '  folder Paths',
+            '    resource pth_patrol',
+            '  folder Shaders',
+            '    resource shd_flash',
+            '  folder Extensions',
+            '    resource ext_gamepad',
+            'folder Objects',
             '  class obj_player',
             '    event Create',
             '    event Step',
-            'section Rooms',
+            'folder Rooms',
             '  resource room0',
             '    event Creation Code',
             '    event obj_player 100000 (Creation Code)',
-            'section Scripts',
+            'folder Scripts',
             '  function scr_announce',
             '  function scr_damage',
-            'section Timelines',
+            'folder Timelines',
             '  resource tl_intro',
             '    event Moment 30',
         ],
@@ -72,7 +97,23 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
     expect(await openGame(games.studio2)).toEqual({
         note: '',
         tree: [
-            'section Objects',
+            'section Resources',
+            '  folder Sprites',
+            '    resource spr_enemy (32 x 48, 2 frames)',
+            '    resource spr_player (1 x 1)',
+            '  folder Tile Sets',
+            '    resource bg_ground',
+            '  folder Sounds',
+            '    resource snd_hit',
+            '  folder Fonts',
+            '    resource fnt_menu (Arial 12)',
+            '  folder Paths',
+            '    resource pth_patrol',
+            '  folder Shaders',
+            '    resource shd_flash',
+            '  folder Extensions',
+            '    resource ext_gamepad',
+            'folder Objects',
             '  class obj_player',
             '    event Create',
             '    event Alarm 0',
@@ -84,12 +125,12 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '    event Create',
             '      function take_hit',
             '    event Destroy',
-            'section Rooms',
+            'folder Rooms',
             '  resource room0',
             '    event Creation Code',
             '    event obj_player 100000 (Creation Code)',
             '    event obj_player 100000 (Pre-Create)',
-            'section Scripts',
+            'folder Scripts',
             '  function scr_announce',
             '  resource scr_button',
             '    function Shape',
@@ -100,22 +141,134 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '  resource scr_text',
             '    function text_width',
             '    function text_center',
-            'section Timelines',
+            'folder Timelines',
             '  resource tl_intro',
             '    event Moment 30',
         ],
     });
 });
 
-test("a native game doesn't have rows and its note names the files with the code", async () => {
-    expect(await openGame(games.native)).toEqual({ note: "compiled to native code, which is in the game's .exe or .so file", tree: [] });
+test('rows of a native game are its resources and its note names the files with the code', async () => {
+    expect(await openGame(games.native)).toEqual({
+        note: "compiled to native code, which is in the game's .exe or .so file",
+        tree: [
+            'section Resources',
+            '  folder Sprites',
+            '    resource spr_enemy (32 x 48, 2 frames)',
+            '  folder Tile Sets',
+            '    resource bg_ground',
+            '  folder Fonts',
+            '    resource fnt_menu (Arial 12)',
+            '  folder Paths',
+            '    resource pth_patrol',
+            '  folder Shaders',
+            '    resource shd_flash',
+            '  folder Extensions',
+            '    resource ext_gamepad',
+        ],
+    });
 });
 
-test('code entries that nothing points to are in the section Other Code with their functions', () => {
+test("a resource's detail leaves out what its name shows, 1 frame and what the game doesn't have", () => {
+    const resources = {
+        ...emptyListing.resources,
+        sprites: [
+            { name: 'spr_one', width: 8, height: 16, frames: 1 },
+            { name: 'spr_none', width: 0, height: 0, frames: 0 },
+            { name: 'spr_flash', width: 1920, height: 1080, frames: null },
+        ],
+        sounds: [
+            { name: 'snd_hit', type: '.wav', file: 'snd_hit.wav' },
+            { name: 'snd_jump', type: '.ogg', file: 'snd_jump' },
+            { name: 'mus_menu', type: '.ogg', file: 'menu theme.ogg' },
+            { name: 'snd_lost', type: null, file: null },
+            { name: 'snd_step', type: '.wav', file: 'snd_step.ogg' },
+            { name: 'snd_old', type: null, file: 'snd_old' },
+            { name: null, type: '.ogg', file: 'null.ogg' },
+        ],
+        fonts: [
+            { name: 'fnt_small', fontName: 'Comic Sans MS', size: 7.5 },
+            { name: 'fnt_broken', fontName: 'Arial', size: null },
+            { name: 'fnt_nameless', fontName: null, size: 9 },
+            { name: 'fnt_empty', fontName: '', size: 0 },
+        ],
+    };
+
+    expect(listTree({ ...emptyListing, resources })).toEqual([
+        'section Resources',
+        '  folder Sprites',
+        '    resource spr_one (8 x 16)',
+        '    resource spr_none (0 x 0, 0 frames)',
+        '    resource spr_flash (1920 x 1080)',
+        '  folder Sounds',
+        '    resource snd_hit',
+        '    resource snd_jump',
+        '    resource mus_menu (menu theme.ogg)',
+        '    resource snd_lost',
+        '    resource snd_step (snd_step.ogg)',
+        '    resource snd_old',
+        '    resource (no name) (null.ogg)',
+        '  folder Fonts',
+        '    resource fnt_small (Comic Sans MS 7.5)',
+        '    resource fnt_broken (Arial)',
+        '    resource fnt_nameless (9)',
+        '    resource fnt_empty',
+    ]);
+});
+
+test("each type of the newer versions has its folder and a resource without a name shows that it doesn't have one", () => {
+    const resources = { ...emptyListing.resources, sequences: ['seq_intro'], animationCurves: [null], particleSystems: ['ps_smoke'] };
+
+    expect(listTree({ ...emptyListing, resources })).toEqual([
+        'section Resources',
+        '  folder Sequences',
+        '    resource seq_intro',
+        '  folder Animation Curves',
+        '    resource (no name)',
+        '  folder Particle Systems',
+        '    resource ps_smoke',
+    ]);
+});
+
+test.each([
+    ['1.4.0.9999', 'Backgrounds'],
+    ['2.0.0.0', 'Tile Sets'],
+    ['2024.11.0.0', 'Tile Sets'],
+])('backgrounds of a game with the version %s are in the folder %s', (version, folder) => {
+    const resources = { ...emptyListing.resources, backgrounds: ['bg_ground'] };
+
+    expect(listTree({ ...emptyListing, version, resources })).toEqual(['section Resources', `  folder ${folder}`, '    resource bg_ground']);
+});
+
+test("a resource doesn't have a document and the facts of each resource are at its own row", () => {
+    const resources = {
+        ...emptyListing.resources,
+        sprites: [{ name: 'same', width: 1, height: 2, frames: 1 }, { name: 'same', width: 3, height: 4, frames: null }],
+        paths: ['same'],
+    };
+    const { rows, codes, facts } = listRows({ ...emptyListing, resources });
+
+    expect(rows.some(({ flags }) => hasModifier(flags, 'document'))).toBe(false);
+    expect(codes.size).toBe(0);
+    expect(rows.map(({ key }) => [key, facts.get(key)])).toEqual([
+        [0, undefined],
+        [1, undefined],
+        [2, [['size', '1 x 2'], ['frames', '1']]],
+        [3, [['size', '3 x 4']]],
+        [4, undefined],
+        [5, []],
+    ]);
+});
+
+test("a game without resources and code doesn't have rows", () => {
+    expect(listTree(emptyListing)).toEqual([]);
+});
+
+test('code entries that nothing points to are in the folder Other Code with their functions', () => {
     const entries = writeEntries(['gml_Object_obj_old_Create_0'], ['gml_Script_reset_gml_Object_obj_old_Create_0', 0]);
 
     expect(listTree({ ...emptyListing, entries })).toEqual([
-        'section Other Code',
+        'folder Other Code',
         '  resource gml_Object_obj_old_Create_0',
         '    function reset',
     ]);
@@ -137,7 +290,7 @@ test("functions that the compiler named don't have a row in older and newer vers
     );
 
     expect(listTree({ ...emptyListing, entries, globalScripts: [0] })).toEqual([
-        'section Scripts',
+        'folder Scripts',
         '  resource scr_button',
         '    function Button',
         '    function anon_effect',
@@ -156,7 +309,7 @@ test("functions inside a function that the compiler named don't have a row in ol
     const objects = [{ name: 'obj_door', events: [{ type: 0, subtype: 0, code: 0 }] }];
 
     expect(listTree({ ...emptyListing, entries, objects })).toEqual([
-        'section Objects',
+        'folder Objects',
         '  class obj_door',
         '    event Create',
         '      function open',
@@ -176,7 +329,7 @@ test('a function inside a function of a script leaves out the name of the functi
     );
 
     expect(listTree({ ...emptyListing, entries, globalScripts: [0] })).toEqual([
-        'section Scripts',
+        'folder Scripts',
         '  resource scr_button',
         '    function Button',
         '    function draw',
@@ -214,7 +367,7 @@ test("a script's row leaves out the prefix that the compiler adds, also for a sc
     const scripts = [{ name: 'gml_Script_ext_save', code: 0 }, { name: null, code: 1 }, { name: 'gml_GlobalScript_scr_menu', code: 2 }];
 
     expect(listTree({ ...emptyListing, entries, scripts, globalScripts: [2] })).toEqual([
-        'section Scripts',
+        'folder Scripts',
         '  function ext_save',
         '  function scr_load',
         '  resource scr_menu',
@@ -227,7 +380,7 @@ test("a script takes the name of the game's script and a script file without a f
     const scripts = [{ name: 'scr_macros', code: 0 }, { name: 'scr_hit', code: 1 }, { name: 'gml_Script_scr_hit', code: 3 }];
 
     expect(listTree({ ...emptyListing, entries, scripts, globalScripts: [0, 2] })).toEqual([
-        'section Scripts',
+        'folder Scripts',
         '  resource scr_macros',
         '  function scr_hit',
         '  resource scr_Hit',
@@ -243,7 +396,7 @@ test("a code entry without a name doesn't have a row and the note counts it", ()
     ];
     const listing = { ...emptyListing, entries, objects };
 
-    expect(listTree(listing)).toEqual(['section Objects', '  class (no name)', '    event Step']);
+    expect(listTree(listing)).toEqual(['folder Objects', '  class (no name)', '    event Step']);
     expect(writeNote(listing)).toBe('2 code entries without a name not shown');
     expect(writeNote({ ...listing, entries: writeEntries([null]) })).toBe('1 code entry without a name not shown');
 });

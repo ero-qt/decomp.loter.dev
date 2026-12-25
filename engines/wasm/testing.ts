@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { useEngine } from '../shared/testing';
 import { buildFixture } from './fixture/build';
 import { createWasmHandlers } from './handlers';
+import { writeLeb } from './module';
 
 const connectOptions = { timeLimitMs: 60000, cancelLimitMs: 10000 };
 let fixtureBuild: Promise<string> | undefined;
@@ -29,20 +30,26 @@ export function connectWasm(): Engine {
     return connectEngine('engine.js', connectOptions);
 }
 
-function writeLeb(value: number): number[] {
-    const bytes: number[] = [];
-    for (let rest = value; ; rest >>>= 7) {
-        if (rest < 0x80) {
-            return [...bytes, rest];
-        }
-
-        bytes.push((rest & 0x7f) | 0x80);
-    }
-}
-
 /** Writes a module from its sections, each an id and its bytes, with each section's size before its bytes. */
 export function writeModule(sections: [id: number, bytes: number[]][]): Uint8Array<ArrayBuffer> {
     const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 
     return Uint8Array.from([...header, ...sections.flatMap(([id, bytes]) => [id, ...writeLeb(bytes.length), ...bytes])]);
+}
+
+/**
+ * Writes a module with a struct type, a tag and a function that makes a struct and throws the tag, in bytes because the
+ * wat2wasm of Ubuntu's wabt 1.0.34 doesn't build the GC and exception handling proposals.
+ */
+export function writeProposalsModule(): Uint8Array<ArrayBuffer> {
+    const structType = [0x5f, 1, 0x7f, 1];
+    const emptyFunctionType = [0x60, 0, 0];
+    const body = [0, 0x41, 1, 0xfb, 0x00, 0, 0x1a, 0x08, 0, 0x0b];
+
+    return writeModule([
+        [1, [2, ...structType, ...emptyFunctionType]],
+        [3, [1, 1]],
+        [13, [1, 0, 1]],
+        [10, [1, body.length, ...body]],
+    ]);
 }

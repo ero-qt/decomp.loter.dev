@@ -21,14 +21,12 @@ export function cleanName(name: string): string {
     return Array.from(name, character => (nameCharacter.test(character) ? character : '_')).join('');
 }
 
-/** Returns the name or the name with the first free number after it, and takes it. */
-export function takeName(name: string, taken: Set<string>): string {
+// returns the name or the name with the first free number after it
+function findFreeName(name: string, isTaken: (name: string) => boolean): string {
     let free = name;
-    for (let number = 1; taken.has(free); number++) {
+    for (let number = 1; isTaken(free); number++) {
         free = `${name}_${number}`;
     }
-
-    taken.add(free);
 
     return free;
 }
@@ -43,7 +41,8 @@ export function nameEntries({ entries, sectionNames }: WasmModule): Set<string> 
         for (const entry of entries[space]) {
             const field = entry.imported?.slice(entry.imported.indexOf('.') + 1);
             const wanted = sectionNames.get(space)?.get(entry.index) ?? entry.exportNames[0] ?? field ?? '';
-            entry.name = takeName(cleanName(wanted) || `${prefixes[space]}${entry.index}`, taken);
+            entry.name = findFreeName(cleanName(wanted) || `${prefixes[space]}${entry.index}`, name => taken.has(name));
+            taken.add(entry.name);
         }
     }
 
@@ -52,39 +51,36 @@ export function nameEntries({ entries, sectionNames }: WasmModule): Set<string> 
 
 /**
  * Returns the names that the disassembler writes, which are the entries' names and names of locals and labels that
- * don't take an entry's name. A local without a name in the name section is `var<index>`, like wasmparser's.
+ * don't take an entry's name. A local without a name in the name section is `var<index>`, like wasmparser's. An excerpt
+ * of a module leaves out the module's first `skippedFunctions` functions, which the disassembler doesn't count.
  */
-export function createNameResolver({ entries, localNames, takenNames }: WasmModule): INameResolver {
-    // function index -> local index -> the local's unique name
-    const locals = new Map<number, Map<number, string>>();
+export function createNameResolver({ entries, localNames, takenNames }: WasmModule, skippedFunctions = 0): INameResolver {
+    // function index -> the unique names of the function's locals, by local index and as a set
+    const locals = new Map<number, { names: Map<number, string>; used: Set<string> }>();
     // label index -> the label's unique name
     const labels = new Map<number, string>();
-    const labelNames = new Set(takenNames);
 
     function nameOf(space: Space, index: number): string {
         return `$${entries[space][index]?.name ?? `${prefixes[space]}${index}`}`;
     }
 
     function nameLocal(funcIndex: number, index: number): string {
-        const named = locals.get(funcIndex) ?? new Map<number, string>();
+        const named = locals.get(funcIndex) ?? { names: new Map<number, string>(), used: new Set<string>() };
         locals.set(funcIndex, named);
-        if (!named.has(index)) {
+        const { names, used } = named;
+        if (!names.has(index)) {
             const wanted = cleanName(localNames.get(funcIndex)?.get(index) ?? '') || `var${index}`;
-            const used = new Set(named.values());
-            let free = wanted;
-            for (let number = 1; takenNames.has(free) || used.has(free); number++) {
-                free = `${wanted}_${number}`;
-            }
-
-            named.set(index, free);
+            const free = findFreeName(wanted, name => takenNames.has(name) || used.has(name));
+            names.set(index, free);
+            used.add(free);
         }
 
-        return `$${named.get(index)}`;
+        return `$${names.get(index)}`;
     }
 
     function nameLabel(index: number): string {
         if (!labels.has(index)) {
-            labels.set(index, takeName(`label${index}`, labelNames));
+            labels.set(index, findFreeName(`label${index}`, name => takenNames.has(name)));
         }
 
         return `$${labels.get(index)}`;
@@ -97,8 +93,8 @@ export function createNameResolver({ entries, localNames, takenNames }: WasmModu
         getGlobalName: index => nameOf('global', index),
         getElementName: index => nameOf('element', index),
         getTagName: index => nameOf('tag', index),
-        getFunctionName: index => nameOf('function', index),
-        getVariableName: nameLocal,
+        getFunctionName: (index, isImport, isRef) => nameOf('function', isImport || isRef ? index : index + skippedFunctions),
+        getVariableName: (funcIndex, index) => nameLocal(funcIndex + skippedFunctions, index),
         getFieldName: (_, index) => `$field${index}`,
         getLabel: nameLabel,
     };

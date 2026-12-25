@@ -40,8 +40,6 @@ export interface ModuleEntry {
     detail: string;
     /** The entry's unique name without its `$`, which `nameEntries` gives it. */
     name: string;
-    /** The offsets of a function's WAT lines, from its header to its end. */
-    range?: ByteRange;
     /** The bytes of a function's body, from its size to its `end`. */
     body?: ByteRange;
     /** The index of a function's type. */
@@ -116,6 +114,18 @@ function skipLeb(bytes: Uint8Array, offset: number): number {
     }
 
     return end + 1;
+}
+
+/** Writes a number as LEB128 bytes, like a section's size. */
+export function writeLeb(value: number): number[] {
+    const bytes: number[] = [];
+    for (let rest = value; ; rest >>>= 7) {
+        if (rest < 0x80) {
+            return [...bytes, rest];
+        }
+
+        bytes.push((rest & 0x7f) | 0x80);
+    }
 }
 
 /** Checks whether a file with the module's magic has another version word, like a component. */
@@ -273,7 +283,6 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
             case readerStates.beginFunctionBody: {
                 const defined = definedFunctions[codeIndex++];
                 if (defined) {
-                    defined.range = { start, end: start };
                     defined.body = { start: Math.max(start, codeCountEnd), end: start };
                 }
                 reader.skipFunctionBody();
@@ -281,8 +290,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
             }
             case readerStates.endFunctionBody: {
                 const defined = definedFunctions[codeIndex - 1];
-                if (defined?.range && defined.body) {
-                    defined.range.end = reader.position;
+                if (defined?.body) {
                     defined.body.end = reader.position;
                 }
                 break;

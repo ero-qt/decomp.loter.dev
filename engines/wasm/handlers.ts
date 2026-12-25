@@ -9,20 +9,17 @@ import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { createYielder } from '../shared/yielding';
 import { describeTarget, findTargetRow } from './describe';
 import manifest from './manifest.json' with { type: 'json' };
-import type { ByteRange, WasmModule } from './module';
+import type { WasmModule } from './module';
 import type { EntryUsers } from './references';
-import { findLineRange, listRows, type WasmRows, writeNote } from './rows';
+import { listRows, type WasmRows, writeNote } from './rows';
 import { listStrings } from './strings';
 import { writeWatTokens } from './tokens';
-import type { WatLines } from './wat';
 
 /** An open module with its bytes and rows. */
 export interface OpenFile extends WasmRows {
     name: string;
     bytes: Uint8Array<ArrayBuffer>;
     module: WasmModule;
-    /** The WAT of a module up to `maxCachedBytes`, which the first read writes. */
-    wat?: WatLines;
     /** The users of each function and global, which the first search for users collects. */
     users?: EntryUsers;
 }
@@ -31,12 +28,8 @@ export interface OpenFile extends WasmRows {
 export type Parser = typeof import('./parser');
 
 const [magic] = manifest.magics;
-// the largest module that the engine opens, because the engine keeps the module's bytes and its WAT in memory
+// the largest module that the engine opens, because the engine keeps the module's bytes in memory
 const maxFileBytes = 256 * 1024 * 1024;
-
-// the largest module whose WAT the engine keeps after the first read, because the WAT of a 10 MB module took 1 GB and a
-// read of a larger module only keeps its document's lines
-const maxCachedBytes = 1024 * 1024;
 
 // the views whose documents the engine writes
 const views = manifest.views.map(view => view.id);
@@ -82,24 +75,9 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return ok(undefined);
     }
 
-    // reads the lines of the range, from the module's WAT that the first read keeps for a small module
-    async function readLines(parser: Parser, file: OpenFile, range: ByteRange, signal: AbortSignal): Promise<WatLines> {
-        const yieldTurn = createYielder(signal);
-        if (file.bytes.length > maxCachedBytes) {
-            return parser.disassembleLines(file.bytes, file.module, offset => offset >= range.start && offset < range.end, yieldTurn);
-        }
-
-        file.wat ??= await parser.disassembleLines(file.bytes, file.module, () => true, yieldTurn);
-
-        return file.wat;
-    }
-
     async function read(fileId: number, file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
-        const parser = await loadParser();
-        const item = file.items[key];
-        const range = findLineRange(item);
-        const lines = await readLines(parser, file, range, signal);
-        const text = 'title' in item ? parser.writeSectionText(lines, item) : parser.writeFunctionText(lines, range);
+        const { writeWat } = await loadParser();
+        const text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
 
         return ok(writeWatTokens(fileId, file, key, text));
     }

@@ -1,7 +1,7 @@
 import type { Row } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
 import { sectionIds } from './codes';
-import type { ByteRange, ModuleEntry, ModuleSection, Space, WasmModule } from './module';
+import type { ModuleEntry, ModuleSection, Space, WasmModule } from './module';
 
 /** The rows of an open module, with the section or entry of each row at the row's index, which is also its key. */
 export interface WasmRows {
@@ -29,14 +29,6 @@ const documentFlags = flagsOf('', 'document');
 
 /** The most bytes of a data segment that a document shows, because a segment can have megabytes. */
 export const maxDataBytes = 4096;
-
-/**
- * Returns the offsets of the WAT lines of a section or a function. A section's line is at the start or at the end of
- * its entry, like a global's line after the global's value, so a section's lines are after its start up to its end.
- */
-export function findLineRange(item: ModuleSection | ModuleEntry): ByteRange {
-    return 'title' in item ? { start: item.start + 1, end: item.end + 1 } : item.range!;
-}
 
 /** Writes the note of a module's row, which counts the data segments that the documents cut. */
 export function writeNote({ entries }: WasmModule): string {

@@ -1,24 +1,26 @@
 import { WasmDisassembler } from 'wasmparser/dist/esm/WasmDis.js';
 import { BinaryReader } from 'wasmparser/dist/esm/WasmParser.js';
-import { type ByteRange, createReader, type ModuleSection, type WasmModule } from './module';
+import { sectionIds } from './codes';
+import { type ByteRange, createReader, type ModuleEntry, type ModuleSection, type WasmModule, writeLeb } from './module';
 import { createNameResolver } from './names';
-import { findLineRange, maxDataBytes } from './rows';
+import { maxDataBytes } from './rows';
 
-/** Lines of a module's WAT with the byte offset in the module that each line comes from. */
-export interface WatLines {
-    lines: string[];
-    offsets: number[];
+/** The parts of a module that the disassembler reads for 1 document. */
+interface Excerpt {
+    /** The parts before the content, with the types and counts that the disassembler needs to write the content. */
+    context: Uint8Array<ArrayBuffer>[];
+    /** The bytes that the document's lines come from. */
+    content: Uint8Array<ArrayBuffer>;
 }
 
 // the bytes that a read gives the disassembler at a time, so a long disassembly gives the worker turns between them
 const chunkBytes = 64 * 1024;
 const moduleIndent = '  ';
 
-function createDisassembler(module: WasmModule): WasmDisassembler {
+function createDisassembler(module: WasmModule, skippedFunctions = 0): WasmDisassembler {
     const disassembler = new WasmDisassembler();
     disassembler.skipTypes = false;
-    disassembler.addOffsets = true;
-    disassembler.nameResolver = createNameResolver(module);
+    disassembler.nameResolver = createNameResolver(module, skippedFunctions);
 
     return disassembler;
 }
@@ -28,59 +30,36 @@ export function writeModuleWat(bytes: Uint8Array<ArrayBuffer>, module: WasmModul
     return createDisassembler(module).disassemble(createReader(bytes));
 }
 
-/**
- * Disassembles a module in chunks and keeps the lines whose offset `keep` takes. Awaits `yieldTurn` after each chunk,
- * which throws once the call is canceled.
- */
-export async function disassembleLines(
-    bytes: Uint8Array<ArrayBuffer>,
-    module: WasmModule,
-    keep: (offset: number) => boolean,
-    yieldTurn: () => Promise<void>,
-): Promise<WatLines> {
-    const disassembler = createDisassembler(module);
-    const reader = new BinaryReader();
-    const kept: WatLines = { lines: [], offsets: [] };
+function writeFunctionSection(functions: ModuleEntry[]): Uint8Array<ArrayBuffer> {
+    const types = [functions.length, ...functions.map(entry => entry.typeIndex!)].flatMap(writeLeb);
 
-    let position = bytes.byteOffset;
-    for (let end = 0, isDone = false; !isDone; position = reader.position) {
-        end = Math.min(end + chunkBytes, bytes.length);
-        reader.setData(bytes.buffer, position, bytes.byteOffset + end, end === bytes.length);
-        isDone = disassembler.disassembleChunk(reader);
-
-        const { lines, offsets = [] } = disassembler.getResult();
-        lines.forEach((line, index) => {
-            if (keep(offsets[index])) {
-                kept.lines.push(line);
-                kept.offsets.push(offsets[index]);
-            }
-        });
-
-        await yieldTurn();
-    }
-
-    return kept;
+    return Uint8Array.from([sectionIds.function, ...writeLeb(types.length), ...types]);
 }
 
-// finds the first line whose offset is at or after the offset, in offsets in ascending order
-function findFirstLine(offsets: number[], offset: number): number {
-    let low = 0;
-    let high = offsets.length;
-    while (low < high) {
-        const middle = (low + high) >> 1;
-        if (offsets[middle] < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
+// takes the parts of the module that the item's document needs, where a function's code section only has that function
+function takeExcerpt(bytes: Uint8Array<ArrayBuffer>, { sections, entries }: WasmModule, item: ModuleSection | ModuleEntry): Excerpt {
+    const header = bytes.subarray(0, 8);
+    const take = ({ start, end }: ByteRange) => bytes.subarray(start, end);
+    const isSection = 'title' in item;
+    const contextIds = [sectionIds.type, sectionIds.import].filter(id => !isSection || id < item.id);
+    const context = [header, ...contextIds.flatMap(id => sections.filter(section => section.id === id).map(take))];
+
+    if (isSection) {
+        if (item.id === sectionIds.function) {
+            context.push(writeFunctionSection(entries.function.filter(entry => entry.imported === undefined)));
         }
+
+        return { context, content: take(item) };
     }
 
-    return low;
-}
+    if (!item.body) {
+        throw new Error("The module's code leaves out this function.");
+    }
 
-/** Returns the lines whose offsets are inside the range. */
-export function sliceLines({ lines, offsets }: WatLines, { start, end }: ByteRange): string[] {
-    return lines.slice(findFirstLine(offsets, start), findFirstLine(offsets, end));
+    const content = take(item.body);
+    const codeStart = Uint8Array.from([sectionIds.code, ...writeLeb(content.length + 1), 1]);
+
+    return { context: [...context, writeFunctionSection([item]), codeStart], content };
 }
 
 // counts the bytes of a data segment's string from the index to its closing quote, where an escape like `\c3` is 1
@@ -115,12 +94,51 @@ function joinLines(lines: string[]): string {
     return lines.map(line => `${cutDataLine(line.startsWith(moduleIndent) ? line.slice(moduleIndent.length) : line)}\n`).join('');
 }
 
-/** Writes a function's document from the lines of its body's range. */
-export function writeFunctionText(lines: WatLines, range: ByteRange): string {
-    return joinLines(sliceLines(lines, range));
-}
+/**
+ * Writes the document of a function or of a section, which starts with a comment with the section's title. Awaits
+ * `yieldTurn` after each chunk, which throws once the call is canceled.
+ */
+export async function writeWat(
+    bytes: Uint8Array<ArrayBuffer>,
+    module: WasmModule,
+    item: ModuleSection | ModuleEntry,
+    yieldTurn: () => Promise<void>,
+): Promise<string> {
+    const { context, content } = takeExcerpt(bytes, module, item);
+    const importedFunctions = module.imports.filter(entry => entry.space === 'function').length;
+    const disassembler = createDisassembler(module, 'title' in item ? 0 : item.index - importedFunctions);
+    // writes the types only for the Types section, because writing a module's types can take longer than a function
+    disassembler.skipTypes = !('title' in item && item.id === sectionIds.type);
 
-/** Writes a section's document as a comment with the section's title and the lines of the section's range. */
-export function writeSectionText(lines: WatLines, section: ModuleSection): string {
-    return `;; ${section.title}\n${joinLines(sliceLines(lines, findLineRange(section)))}`;
+    const reader = new BinaryReader();
+    for (const part of context) {
+        reader.setData(part.buffer, part.byteOffset, part.byteOffset + part.length, false);
+        disassembler.disassembleChunk(reader);
+    }
+    // drops the context's lines
+    disassembler.getResult();
+
+    const contentEnd = content.byteOffset + content.length;
+    let text = 'title' in item ? `;; ${item.title}\n` : '';
+    let position = content.byteOffset;
+    let end = position;
+    let isDone = false;
+    while (!isDone) {
+        if (end === contentEnd) {
+            throw new Error("The module's code ends inside an operator.");
+        }
+
+        end = Math.min(end + chunkBytes, contentEnd);
+        reader.setData(content.buffer, position, end, end === contentEnd);
+        isDone = disassembler.disassembleChunk(reader);
+        position = reader.position;
+
+        const { lines } = disassembler.getResult();
+        // leaves out the last line, which closes the module
+        text += joinLines(isDone ? lines.slice(0, -1) : lines);
+
+        await yieldTurn();
+    }
+
+    return text;
 }

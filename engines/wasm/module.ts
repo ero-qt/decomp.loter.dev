@@ -40,7 +40,7 @@ export interface ModuleEntry {
     detail: string;
     /** The entry's unique name without its `$`, which `nameEntries` gives it. */
     name: string;
-    /** The offsets of the entry's WAT lines, like a function's lines from its header to its end. */
+    /** The offsets of a function's WAT lines, from its header to its end. */
     range?: ByteRange;
     /** The bytes of a function's body, from its size to its `end`. */
     body?: ByteRange;
@@ -52,10 +52,7 @@ export interface ModuleEntry {
     signature?: { params: Type[]; results: Type[] };
 }
 
-/**
- * A section of a module with the range of its WAT lines' offsets, where the Functions section has the range of the
- * code section.
- */
+/** A section of a module with its bytes, where the Functions section has the bytes of the code section. */
 export interface ModuleSection extends ByteRange {
     id: number;
     title: string;
@@ -208,11 +205,19 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
             case readerStates.beginSection: {
                 const { id, name } = result as ISectionInformation;
                 const isNameSection = id === sectionIds.custom && bytesToString(name) === 'name';
-                codeCountEnd = id === sectionIds.code ? skipLeb(bytes, reader.position) : codeCountEnd;
+                if (id === sectionIds.code) {
+                    codeCountEnd = skipLeb(bytes, reader.position);
+                    current = sections.find(section => section.id === sectionIds.function);
+                    if (current) {
+                        current.start = start;
+                    }
+                    break;
+                }
+
                 current = sectionTitles[id] === undefined ? undefined : { id, title: sectionTitles[id], start, end: start };
                 if (current) {
                     sections.push(current);
-                } else if (id !== sectionIds.code && !isNameSection) {
+                } else if (!isNameSection) {
                     reader.skipSection();
                 }
                 break;
@@ -254,10 +259,10 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 break;
             }
             case readerStates.beginElementEntry:
-                add('element', () => '', { range: { start, end: start } });
+                add('element', () => '');
                 break;
             case readerStates.beginDataEntry:
-                add('data', () => '', { range: { start, end: start } });
+                add('data', () => '');
                 break;
             case readerStates.dataEntryBody: {
                 const segment = entries.data.at(-1)!;
@@ -265,9 +270,6 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 details.set(segment, () => pluralize(segment.data!.length, 'byte'));
                 break;
             }
-            case readerStates.endDataEntry:
-                entries.data.at(-1)!.range!.end = reader.position;
-                break;
             case readerStates.beginFunctionBody: {
                 const defined = definedFunctions[codeIndex++];
                 if (defined) {
@@ -294,25 +296,10 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
     return finishModule({ sections, entries, imports, sectionNames, localNames, takenNames: new Set() }, details);
 }
 
-// gives the Functions section the range of the code section, whose bodies have the functions' lines, and writes the
-// details once every type has its name
+// gives the entries their names, then writes their details, because a detail can have a type's name
 function finishModule(module: WasmModule, details: Map<ModuleEntry, Detail>): WasmModule {
-    const { sections, entries } = module;
+    const { entries } = module;
     module.takenNames = nameEntries(module);
-
-    // moves the ranges of the element and data sections 1 byte later, because the disassembler gives a segment's line
-    // the offset where the segment ends
-    for (const section of sections.filter(found => found.id === sectionIds.element || found.id === sectionIds.data)) {
-        section.start++;
-        section.end++;
-    }
-
-    const bodies = entries.function.flatMap(entry => (entry.range ? [entry.range] : []));
-    const functions = sections.find(section => section.id === sectionIds.function);
-    if (functions && bodies.length > 0) {
-        functions.start = bodies[0].start;
-        functions.end = bodies.at(-1)!.end;
-    }
 
     const typeName = (index: number) => entries.type[index]?.name ?? `type${index}`;
     const functionType = (index: number): string => {

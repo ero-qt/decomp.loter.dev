@@ -100,10 +100,11 @@ test("wasm engine writes a section's document as its title in a comment and its 
         '(global $scale (import "env" "scale") i32)',
         '',
     ]);
-    expect((await readDocument(file, 'Data')).split('\n')).toEqual([
+    expect((await readDocument(file, 'Data')).split('\n').map(line => line.slice(0, 50))).toEqual([
         ';; Data',
         '(data (i32.const 0) "h\\c3\\a9llo \\e2\\9c\\93")',
         '(data (i32.const 16) "rectangle")',
+        '(data (i32.const 32) "a long note that the engine ',
         '',
     ]);
     expect(await readDocument(file, 'Elements')).toBe(';; Elements\n(elem $elem0 (i32.const 0) funcref (ref.func $area) (ref.func $perimeter))\n');

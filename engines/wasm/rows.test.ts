@@ -52,6 +52,7 @@ test('wasm engine lists the sections of a module with their entries below them, 
         'section Data +',
         'resource Data.data0 10 bytes',
         'resource Data.data1 9 bytes',
+        'resource Data.data2 1034 bytes',
     ]);
 });
 

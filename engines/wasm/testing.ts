@@ -1,9 +1,11 @@
 import type { Engine } from '#contract/engine';
+import { connectEngine } from '#contract/queue';
 import { join } from 'node:path';
 import { useEngine } from '../shared/testing';
 import { buildFixture } from './fixture/build';
 import { createWasmHandlers } from './handlers';
 
+const connectOptions = { timeLimitMs: 60000, cancelLimitMs: 10000 };
 let fixtureBuild: Promise<string> | undefined;
 
 /** Reads a module of the fixture, like `shapes.wasm`, and builds the fixture first when its source changed. */
@@ -19,5 +21,28 @@ export async function readFixture(name: string): Promise<File> {
  * test.
  */
 export function useWasmEngine(): () => Engine {
-    return useEngine(() => createWasmHandlers(), { timeLimitMs: 60000, cancelLimitMs: 10000 });
+    return useEngine(() => createWasmHandlers(), connectOptions);
+}
+
+/** Connects a test to the wasm engine in the in-thread worker that the test serves. */
+export function connectWasm(): Engine {
+    return connectEngine('engine.js', connectOptions);
+}
+
+function writeLeb(value: number): number[] {
+    const bytes: number[] = [];
+    for (let rest = value; ; rest >>>= 7) {
+        if (rest < 0x80) {
+            return [...bytes, rest];
+        }
+
+        bytes.push((rest & 0x7f) | 0x80);
+    }
+}
+
+/** Writes a module from its sections, each an id and its bytes, with each section's size before its bytes. */
+export function writeModule(sections: [id: number, bytes: number[]][]): Uint8Array<ArrayBuffer> {
+    const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+
+    return Uint8Array.from([...header, ...sections.flatMap(([id, bytes]) => [id, ...writeLeb(bytes.length), ...bytes])]);
 }

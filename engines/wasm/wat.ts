@@ -2,6 +2,7 @@ import { WasmDisassembler } from 'wasmparser/dist/esm/WasmDis.js';
 import { BinaryReader } from 'wasmparser/dist/esm/WasmParser.js';
 import { type ByteRange, createReader, type ModuleSection, type WasmModule } from './module';
 import { createNameResolver } from './names';
+import { findLineRange, maxDataBytes } from './rows';
 
 /** Lines of a module's WAT with the byte offset in the module that each line comes from. */
 export interface WatLines {
@@ -11,8 +12,6 @@ export interface WatLines {
 
 // the bytes that a read gives the disassembler at a time, so a long disassembly gives the worker turns between them
 const chunkBytes = 64 * 1024;
-// the most bytes of a data segment that a document shows, because a segment can have megabytes
-const maxDataBytes = 4096;
 const moduleIndent = '  ';
 
 function createDisassembler(module: WasmModule): WasmDisassembler {
@@ -123,5 +122,5 @@ export function writeFunctionText(lines: WatLines, range: ByteRange): string {
 
 /** Writes a section's document as a comment with the section's title and the lines of the section's range. */
 export function writeSectionText(lines: WatLines, section: ModuleSection): string {
-    return `;; ${section.title}\n${joinLines(sliceLines(lines, section))}`;
+    return `;; ${section.title}\n${joinLines(sliceLines(lines, findLineRange(section)))}`;
 }

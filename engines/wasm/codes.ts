@@ -21,7 +21,6 @@ export const readerStates = {
     beginElementEntry: 33,
     beginDataEntry: 36,
     dataEntryBody: 37,
-    endDataEntry: 38,
     beginGlobalEntry: 39,
 } as const;
 

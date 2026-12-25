@@ -11,7 +11,7 @@ import { describeTarget, findTargetRow } from './describe';
 import manifest from './manifest.json' with { type: 'json' };
 import type { ByteRange, WasmModule } from './module';
 import type { EntryUsers } from './references';
-import { listRows, type WasmRows } from './rows';
+import { findLineRange, listRows, type WasmRows, writeNote } from './rows';
 import { listStrings } from './strings';
 import { writeWatTokens } from './tokens';
 import type { WatLines } from './wat';
@@ -97,7 +97,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
     async function read(fileId: number, file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
         const parser = await loadParser();
         const item = file.items[key];
-        const range = 'title' in item ? item : item.range!;
+        const range = findLineRange(item);
         const lines = await readLines(parser, file, range, signal);
         const text = 'title' in item ? parser.writeSectionText(lines, item) : parser.writeFunctionText(lines, range);
 
@@ -140,7 +140,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
             return handleFile(fileId, () => failed("The WebAssembly engine doesn't take other files."));
         },
         list(fileId) {
-            return handleFile(fileId, ({ rows }) => ok({ ...writeRows(rows), note: '', missingFiles: [] }));
+            return handleFile(fileId, ({ rows, module }) => ok({ ...writeRows(rows), note: writeNote(module), missingFiles: [] }));
         },
         async read(fileId, key, view, signal) {
             const file = files.get(fileId);

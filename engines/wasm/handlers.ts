@@ -1,32 +1,44 @@
+import { type Document, writeTokens } from '#contract/document';
 import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
-import { createRefusals } from '../shared/refusals';
+import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { createYielder } from '../shared/yielding';
 import manifest from './manifest.json' with { type: 'json' };
-import type { WasmModule } from './module';
+import type { ByteRange, WasmModule } from './module';
 import { listRows, type WasmRows } from './rows';
+import type { WatLines } from './wat';
 
 /** An open module with its bytes and rows. */
 export interface OpenFile extends WasmRows {
     name: string;
     bytes: Uint8Array<ArrayBuffer>;
     module: WasmModule;
+    /** The WAT of a module up to `maxCachedBytes`, which the first read writes. */
+    wat?: WatLines;
 }
 
 /** The part of the engine that runs wasmparser, which the worker loads with the first file that it opens. */
-export type Parser = typeof import('./module');
+export type Parser = typeof import('./parser');
 
 const [magic] = manifest.magics;
 // the largest module that the engine opens, because the engine keeps the module's bytes and its WAT in memory
 const maxFileBytes = 256 * 1024 * 1024;
 
+// the largest module whose WAT the engine keeps after the first read, because the WAT of a 10 MB module took 1 GB and a
+// read of a larger module only keeps its document's lines
+const maxCachedBytes = 1024 * 1024;
+
+// the views whose documents the engine writes
+const views = manifest.views.map(view => view.id);
+
 const refusals = createRefusals('WebAssembly');
 
 async function importParser(): Promise<Parser> {
     try {
-        return await import('./module');
+        return await import('./parser');
     } catch (error) {
         throw new LoadError(`The WebAssembly engine couldn't load its parser: ${error instanceof Error ? error.message : error}`);
     }
@@ -67,6 +79,28 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return ok(undefined);
     }
 
+    // reads the lines of the range, from the module's WAT that the first read keeps for a small module
+    async function readLines(parser: Parser, file: OpenFile, range: ByteRange, signal: AbortSignal): Promise<WatLines> {
+        const yieldTurn = createYielder(signal);
+        if (file.bytes.length > maxCachedBytes) {
+            return parser.disassembleLines(file.bytes, file.module, offset => offset >= range.start && offset < range.end, yieldTurn);
+        }
+
+        file.wat ??= await parser.disassembleLines(file.bytes, file.module, () => true, yieldTurn);
+
+        return file.wat;
+    }
+
+    async function read(file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
+        const parser = await loadParser();
+        const item = file.items[key];
+        const range = 'title' in item ? item : item.range!;
+        const lines = await readLines(parser, file, range, signal);
+        const text = 'title' in item ? parser.writeSectionText(lines, item) : parser.writeFunctionText(lines, range);
+
+        return ok(writeTokens(text, [], []));
+    }
+
     return refuseLoadErrors({
         async claims(_, file) {
             return ok((await readStartHex(file, magic.length / 2)) === magic);
@@ -91,7 +125,16 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         list(fileId) {
             return handleFile(fileId, ({ rows }) => ok({ ...writeRows(rows), note: '', missingFiles: [] }));
         },
-        read: refuseUnwritten,
+        async read(fileId, key, view, signal) {
+            const file = files.get(fileId);
+            if (!file) {
+                return refusals.file(fileId);
+            }
+
+            const row = findDocumentRowReply(file, key, view, views, refusals);
+
+            return row.error === undefined ? read(file, key, signal) : row;
+        },
         describe: refuseUnwritten,
         resolve: refuseUnwritten,
         findReferences: refuseUnwritten,

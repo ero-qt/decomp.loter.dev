@@ -47,7 +47,10 @@ export interface ModuleEntry {
     data?: Uint8Array;
 }
 
-/** A section of a module with its range, where the Functions section has the range of the code section. */
+/**
+ * A section of a module with the range of its WAT lines' offsets, where the Functions section has the range of the
+ * code section.
+ */
 export interface ModuleSection extends ByteRange {
     id: number;
     title: string;
@@ -269,11 +272,18 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
     return finishModule({ sections, entries, imports, sectionNames, localNames, takenNames: new Set() }, details);
 }
 
-// gives the Functions section the range of the code section, whose bodies are the functions' lines, and writes the
+// gives the Functions section the range of the code section, whose bodies have the functions' lines, and writes the
 // details once every type has its name
 function finishModule(module: WasmModule, details: Map<ModuleEntry, Detail>): WasmModule {
     const { sections, entries } = module;
     module.takenNames = nameEntries(module);
+
+    // moves the ranges of the element and data sections 1 byte later, because the disassembler gives a segment's line
+    // the offset where the segment ends
+    for (const section of sections.filter(found => found.id === sectionIds.element || found.id === sectionIds.data)) {
+        section.start++;
+        section.end++;
+    }
 
     const bodies = entries.function.flatMap(entry => (entry.range ? [entry.range] : []));
     const functions = sections.find(section => section.id === sectionIds.function);

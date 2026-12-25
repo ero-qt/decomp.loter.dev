@@ -14,8 +14,9 @@ import {
     type ISectionInformation,
     type ITableType,
     type ITypeEntry,
+    type Type,
 } from 'wasmparser/dist/esm/WasmParser.js';
-import { externalKinds, nameTypes, readerStates, sectionIds } from './codes';
+import { externalKinds, nameTypes, readerStates, sectionIds, typeForms } from './codes';
 import { describeGlobal, describeMemory, describeTable, describeType, type Detail, pluralize } from './details';
 import { nameEntries } from './names';
 
@@ -39,12 +40,16 @@ export interface ModuleEntry {
     detail: string;
     /** The entry's unique name without its `$`, which `nameEntries` gives it. */
     name: string;
-    /** The bytes of the entry in the module, like a function's body. */
+    /** The offsets of the entry's WAT lines, like a function's lines from its header to its end. */
     range?: ByteRange;
+    /** The bytes of a function's body, from its size to its `end`. */
+    body?: ByteRange;
     /** The index of a function's type. */
     typeIndex?: number;
     /** The bytes of a data segment. */
     data?: Uint8Array;
+    /** The parameters and results of a function type. */
+    signature?: { params: Type[]; results: Type[] };
 }
 
 /**
@@ -106,6 +111,16 @@ export function createReader(bytes: Uint8Array<ArrayBuffer>): BinaryReader {
     return reader;
 }
 
+// returns the offset after the LEB128 number at the offset
+function skipLeb(bytes: Uint8Array, offset: number): number {
+    let end = offset;
+    while (end < bytes.length && (bytes[end] & 0x80) !== 0) {
+        end++;
+    }
+
+    return end + 1;
+}
+
 /** Checks whether a file with the module's magic has another version word, like a component. */
 export function hasOtherVersion(bytes: Uint8Array): boolean {
     return Array.from(bytes.subarray(4, 8), byte => byte.toString(16).padStart(2, '0')).join('') !== moduleVersion;
@@ -132,6 +147,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
     const definedFunctions: ModuleEntry[] = [];
     let current: ModuleSection | undefined;
     let codeIndex = 0;
+    let codeCountEnd = 0;
     let start = 0;
 
     function add(space: Space, detail: Detail, more: Partial<ModuleEntry> = {}): ModuleEntry {
@@ -192,6 +208,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
             case readerStates.beginSection: {
                 const { id, name } = result as ISectionInformation;
                 const isNameSection = id === sectionIds.custom && bytesToString(name) === 'name';
+                codeCountEnd = id === sectionIds.code ? skipLeb(bytes, reader.position) : codeCountEnd;
                 current = sectionTitles[id] === undefined ? undefined : { id, title: sectionTitles[id], start, end: start };
                 if (current) {
                     sections.push(current);
@@ -205,9 +222,12 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                     current.end = reader.position;
                 }
                 break;
-            case readerStates.typeEntry:
-                add('type', describeType(result as ITypeEntry));
+            case readerStates.typeEntry: {
+                const type = result as ITypeEntry;
+                const signature = type.form === typeForms.func ? { params: type.params ?? [], results: type.returns ?? [] } : undefined;
+                add('type', describeType(type), { signature });
                 break;
+            }
             case readerStates.importEntry:
                 readImport(result as IImportEntry);
                 break;
@@ -252,14 +272,16 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 const defined = definedFunctions[codeIndex++];
                 if (defined) {
                     defined.range = { start, end: start };
+                    defined.body = { start: Math.max(start, codeCountEnd), end: start };
                 }
                 reader.skipFunctionBody();
                 break;
             }
             case readerStates.endFunctionBody: {
                 const defined = definedFunctions[codeIndex - 1];
-                if (defined?.range) {
+                if (defined?.range && defined.body) {
                     defined.range.end = reader.position;
+                    defined.body.end = reader.position;
                 }
                 break;
             }

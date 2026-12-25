@@ -1,4 +1,5 @@
-import type { Document } from '#contract/document';
+import { type Document, formatTarget } from '#contract/document';
+import type { Reference } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
@@ -6,9 +7,12 @@ import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { createYielder } from '../shared/yielding';
+import { describeTarget, findTargetRow } from './describe';
 import manifest from './manifest.json' with { type: 'json' };
 import type { ByteRange, WasmModule } from './module';
+import type { EntryUsers } from './references';
 import { listRows, type WasmRows } from './rows';
+import { listStrings } from './strings';
 import { writeWatTokens } from './tokens';
 import type { WatLines } from './wat';
 
@@ -19,6 +23,8 @@ export interface OpenFile extends WasmRows {
     module: WasmModule;
     /** The WAT of a module up to `maxCachedBytes`, which the first read writes. */
     wat?: WatLines;
+    /** The users of each function and global, which the first search for users collects. */
+    users?: EntryUsers;
 }
 
 /** The part of the engine that runs wasmparser, which the worker loads with the first file that it opens. */
@@ -43,10 +49,6 @@ async function importParser(): Promise<Parser> {
     } catch (error) {
         throw new LoadError(`The WebAssembly engine couldn't load its parser: ${error instanceof Error ? error.message : error}`);
     }
-}
-
-function refuseUnwritten(): Reply<never> {
-    return failed("The WebAssembly engine can't write this yet.");
 }
 
 /**
@@ -102,6 +104,20 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return ok(writeWatTokens(fileId, file, key, text));
     }
 
+    // finds the functions whose code uses a row's entry, from the users that the first search collects
+    async function findUsers(target: string, signal: AbortSignal): Promise<Reference[]> {
+        const found = findTargetRow(files, target);
+        const item = found?.file.items[found.index];
+        if (!found || !item || 'title' in item) {
+            return [];
+        }
+
+        const { fileId, file } = found;
+        file.users ??= await (await loadParser()).collectUsers(file.bytes, file.module, createYielder(signal));
+
+        return [...(file.users.get(item) ?? [])].map(user => ({ user: formatTarget({ fileId, key: file.entryRows.get(user)! }), ranges: null }));
+    }
+
     return refuseLoadErrors({
         async claims(_, file) {
             return ok((await readStartHex(file, magic.length / 2)) === magic);
@@ -136,9 +152,17 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
 
             return row.error === undefined ? read(fileId, file, key, signal) : row;
         },
-        describe: refuseUnwritten,
-        resolve: refuseUnwritten,
-        findReferences: refuseUnwritten,
-        listStrings: refuseUnwritten,
+        describe(target, view) {
+            return views.includes(view) ? ok(describeTarget(files, target)) : refusals.view(view);
+        },
+        resolve(target) {
+            return ok(findTargetRow(files, target) ? target : null);
+        },
+        async findReferences(target, view, signal) {
+            return views.includes(view) ? ok(await findUsers(target, signal)) : refusals.view(view);
+        },
+        listStrings(fileId) {
+            return handleFile(fileId, file => ok(listStrings(file.module)));
+        },
     });
 }

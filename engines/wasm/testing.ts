@@ -19,5 +19,5 @@ export async function readFixture(name: string): Promise<File> {
  * test.
  */
 export function useWasmEngine(): () => Engine {
-    return useEngine(createWasmHandlers, { timeLimitMs: 60000, cancelLimitMs: 10000 });
+    return useEngine(() => createWasmHandlers(), { timeLimitMs: 60000, cancelLimitMs: 10000 });
 }

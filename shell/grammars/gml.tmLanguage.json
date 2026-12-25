@@ -1,0 +1,190 @@
+{
+  "name": "GML",
+  "scopeName": "source.gml",
+  "patterns": [
+    { "include": "#comment-line" },
+    { "include": "#comment-block" },
+    { "include": "#macro" },
+    { "include": "#region" },
+    { "include": "#string-template" },
+    { "include": "#string-verbatim-double" },
+    { "include": "#string-verbatim-single" },
+    { "include": "#string-without-escapes" },
+    { "include": "#string-double" },
+    { "include": "#string-single" },
+    { "include": "#number" },
+    { "include": "#function" },
+    { "include": "#keyword" },
+    { "include": "#keyword-operator" },
+    { "include": "#storage-type" },
+    { "include": "#storage-modifier" },
+    { "include": "#constant-language" },
+    { "include": "#variable-language" },
+    { "include": "#function-name" },
+    { "include": "#call" },
+    { "include": "#constant" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment-line": {
+      "name": "comment.line.double-slash.gml",
+      "match": "//.*$"
+    },
+    "comment-block": {
+      "name": "comment.block.gml",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    "macro": {
+      "match": "^\\s*(#macro)\\b(?:\\s+(\\w+))?",
+      "captures": {
+        "1": { "name": "keyword.control.directive.gml" },
+        "2": { "name": "variable.other.constant.gml" }
+      }
+    },
+    "region": {
+      "match": "^\\s*(#(?:end)?region)\\b(.*)$",
+      "captures": {
+        "1": { "name": "keyword.control.directive.gml" },
+        "2": { "name": "comment.line.gml" }
+      }
+    },
+    "escape": {
+      "name": "constant.character.escape.gml",
+      "match": "\\\\(?:u[0-9A-Fa-f]{1,6}|x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|.)"
+    },
+    "string-without-escapes": {
+      "name": "string.quoted.double.gml",
+      "begin": "\"(?!(?:[^\"\\\\]|\\\\.)*\"(?:[^\"'\\\\]|\"(?:[^\"\\\\]|\\\\.)*\")*$)",
+      "end": "\""
+    },
+    "string-double": {
+      "name": "string.quoted.double.gml",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "include": "#escape" }
+      ]
+    },
+    "string-single": {
+      "name": "string.quoted.single.gml",
+      "begin": "'",
+      "end": "'"
+    },
+    "string-verbatim-double": {
+      "name": "string.quoted.double.verbatim.gml",
+      "begin": "@\"",
+      "end": "\""
+    },
+    "string-verbatim-single": {
+      "name": "string.quoted.single.verbatim.gml",
+      "begin": "@'",
+      "end": "'"
+    },
+    "string-template": {
+      "name": "string.template.gml",
+      "begin": "\\$\"",
+      "end": "\"",
+      "patterns": [
+        { "include": "#escape" },
+        { "include": "#template-field" }
+      ]
+    },
+    "template-field": {
+      "contentName": "meta.template.expression.gml",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.template-expression.begin.gml" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.definition.template-expression.end.gml" }
+      },
+      "patterns": [
+        { "include": "#braces" },
+        { "include": "#string-double" },
+        { "include": "$self" }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#braces" },
+        { "include": "#string-double" },
+        { "include": "$self" }
+      ]
+    },
+    "parentheses": {
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        { "include": "#parentheses" },
+        { "include": "$self" }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.gml",
+      "match": "(?<!\\w)(?:0x[0-9A-Fa-f_]+|0b[01_]+|\\$[0-9A-Fa-f_]+|#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\\b|[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)"
+    },
+    "function": {
+      "begin": "\\b(function)\\b(?:\\s+([A-Za-z_]\\w*))?\\s*\\(",
+      "beginCaptures": {
+        "1": { "name": "storage.type.function.gml" },
+        "2": { "name": "entity.name.function.gml" }
+      },
+      "end": "\\)",
+      "patterns": [
+        { "include": "#parameter" },
+        { "include": "#parentheses" },
+        { "include": "$self" }
+      ]
+    },
+    "parameter": {
+      "match": "(?<=[(,])\\s*([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "variable.parameter.gml" }
+      }
+    },
+    "function-name": {
+      "name": "entity.name.function.gml",
+      "match": "\\b[A-Za-z_]\\w*(?=\\s*[=:]\\s*function\\b)"
+    },
+    "call": {
+      "name": "entity.name.function.gml",
+      "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()"
+    },
+    "keyword": {
+      "name": "keyword.control.gml",
+      "match": "\\b(?:begin|break|case|catch|continue|default|delete|do|else|end|exit|finally|for|if|new|repeat|return|switch|then|throw|try|until|while|with)\\b"
+    },
+    "keyword-operator": {
+      "name": "keyword.operator.word.gml",
+      "match": "\\b(?:and|div|mod|not|or|xor)\\b"
+    },
+    "storage-type": {
+      "name": "storage.type.gml",
+      "match": "\\b(?:enum|globalvar|var)\\b"
+    },
+    "storage-modifier": {
+      "name": "storage.modifier.gml",
+      "match": "\\b(?:constructor|static)\\b"
+    },
+    "constant-language": {
+      "name": "constant.language.gml",
+      "match": "\\b(?:all|false|infinity|NaN|noone|pi|pointer_invalid|pointer_null|true|undefined)\\b"
+    },
+    "variable-language": {
+      "name": "variable.language.gml",
+      "match": "\\b(?:global|other|self)\\b"
+    },
+    "constant": {
+      "name": "variable.other.constant.gml",
+      "match": "\\b(?:[A-Z][A-Z0-9_]+|(?:asset|bm|c|cmpfunc|cr|cull|ev|fa|gp|mb|os|path_action|pr|ps|pt|spritespeed|tf|timezone|ty|vertex_type|vertex_usage|vk)_\\w+)\\b"
+    },
+    "operator": {
+      "name": "keyword.operator.gml",
+      "match": "\\?\\?=?|[<>=!+\\-*/%&|^:]=|\\+\\+|--|&&|\\|\\||\\^\\^|<<|>>|<>|[<>=!+\\-*/%&|^~?:]"
+    }
+  }
+}

@@ -25,6 +25,8 @@ export const games = {
     studio2: await readGame('studio2.win'),
     /** A game like GameMaker 2022.3 writes, whose version only shows in the texture chunk. */
     studio2022: await readGame('studio2022.win'),
+    /** A game like GameMaker 2023.4 writes, whose code has template strings. */
+    studio2023: await readGame('studio2023.win'),
     /** A game like YoYo Compiler writes, without bytecode because its code is native. */
     native: await readGame('native.win'),
 };

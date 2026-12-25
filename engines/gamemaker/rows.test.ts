@@ -1,4 +1,5 @@
 import { readRows, type Row } from '#contract/rows';
+import { hasModifier } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { games } from './fixture';
 import { type GameListing, listRows, writeNote } from './rows';
@@ -32,6 +33,10 @@ function writeTree(rows: Row[]): string[] {
     }
 
     return rows.map(({ kind, name, detail }, index) => `${'  '.repeat(depths[index])}${kind} ${name}${detail && ` (${detail})`}`);
+}
+
+function listTree(listing: GameListing): string[] {
+    return writeTree(listRows(listing).rows);
 }
 
 async function openGame(file: File) {
@@ -78,6 +83,7 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '  class obj_enemy',
             '    event Create',
             '      function take_hit',
+            '    event Destroy',
             'section Rooms',
             '  resource room0',
             '    event Creation Code',
@@ -85,6 +91,11 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '    event obj_player 100000 (Pre-Create)',
             'section Scripts',
             '  function scr_announce',
+            '  resource scr_button',
+            '    function Shape',
+            '    function describe',
+            '    function Button',
+            '    function describe',
             '  function scr_damage',
             '  resource scr_text',
             '    function text_width',
@@ -103,7 +114,7 @@ test("a native game doesn't have rows and its note names the files with the code
 test('code entries that nothing points to are in the section Other Code with their functions', () => {
     const entries = writeEntries(['gml_Object_obj_old_Create_0'], ['gml_Script_reset_gml_Object_obj_old_Create_0', 0]);
 
-    expect(writeTree(listRows({ ...emptyListing, entries }))).toEqual([
+    expect(listTree({ ...emptyListing, entries })).toEqual([
         'section Other Code',
         '  resource gml_Object_obj_old_Create_0',
         '    function reset',
@@ -121,9 +132,11 @@ test("functions that the compiler named don't have a row in older and newer vers
         ['gml_Script____struct___13@scr_button', 0],
         ['gml_Script_anon_effect', 0],
         ['gml_Script_measure@Button@scr_button', 0],
+        ['gml_Script_anon_0D4F802E_0', 0],
+        ['gml_Script_draw_anon_0D4F802E_0_gml_GlobalScript_scr_button', 0],
     );
 
-    expect(writeTree(listRows({ ...emptyListing, entries, globalScripts: [0] }))).toEqual([
+    expect(listTree({ ...emptyListing, entries, globalScripts: [0] })).toEqual([
         'section Scripts',
         '  resource scr_button',
         '    function Button',
@@ -142,7 +155,7 @@ test("functions inside a function that the compiler named don't have a row in ol
     );
     const objects = [{ name: 'obj_door', events: [{ type: 0, subtype: 0, code: 0 }] }];
 
-    expect(writeTree(listRows({ ...emptyListing, entries, objects }))).toEqual([
+    expect(listTree({ ...emptyListing, entries, objects })).toEqual([
         'section Objects',
         '  class obj_door',
         '    event Create',
@@ -151,11 +164,56 @@ test("functions inside a function that the compiler named don't have a row in ol
     ]);
 });
 
+test('a function inside a function of a script leaves out the name of the function around it in older versions', () => {
+    const entries = writeEntries(
+        ['gml_GlobalScript_scr_button'],
+        ['gml_Script_Button', 0],
+        ['gml_Script_draw_Button_gml_GlobalScript_scr_button', 0],
+        ['gml_Script_line_draw_Button_gml_GlobalScript_scr_button', 0],
+        ['gml_Script_BigButton', 0],
+        ['gml_Script_draw_big_BigButton_gml_GlobalScript_scr_button', 0],
+        ['gml_Script_reset_Button', 0],
+    );
+
+    expect(listTree({ ...emptyListing, entries, globalScripts: [0] })).toEqual([
+        'section Scripts',
+        '  resource scr_button',
+        '    function Button',
+        '    function draw',
+        '    function line',
+        '    function BigButton',
+        '    function draw_big',
+        '    function reset_Button',
+    ]);
+});
+
+test('only the row of a code entry has its own document, whose code is the entry with the functions below the row', () => {
+    const entries = writeEntries(['gml_Object_obj_door_Create_0'], ['gml_Script_open_gml_Object_obj_door_Create_0', 0], ['gml_Room_menu_Create']);
+    const objects = [{ name: 'obj_door', events: [{ type: 0, subtype: 0, code: 0 }, { type: 1, subtype: 0, code: 0 }] }];
+    const rooms = [{ name: 'menu', creationCode: 2, instances: [] }];
+    const { rows, codes } = listRows({ ...emptyListing, entries, objects, rooms });
+
+    expect(rows.filter(({ flags }) => hasModifier(flags, 'document')).map(({ name }) => name)).toEqual(['Create', 'Destroy', 'Creation Code']);
+    expect([...codes].map(([key, { entry, functions }]) => [key, entry, functions.map(row => row.key)])).toEqual([
+        [2, 0, [3]],
+        [4, 0, [5]],
+        [8, 2, []],
+    ]);
+});
+
+test('a script with only the function of its name has the document that declares the function at its own row', () => {
+    const entries = writeEntries(['gml_GlobalScript_scr_hit'], ['gml_Script_scr_hit', 0]);
+    const { rows, codes } = listRows({ ...emptyListing, entries, globalScripts: [0] });
+
+    expect(rows[1]).toMatchObject({ kind: 'function', name: 'scr_hit' });
+    expect(codes.get(1)).toEqual({ entry: 0, functions: [rows[1]] });
+});
+
 test("a script's row leaves out the prefix that the compiler adds, also for a script without a name", () => {
     const entries = writeEntries(['gml_Script_ext_save'], ['gml_Script_scr_load'], ['gml_GlobalScript_scr_menu'], ['gml_Script_menu_open', 2]);
     const scripts = [{ name: 'gml_Script_ext_save', code: 0 }, { name: null, code: 1 }, { name: 'gml_GlobalScript_scr_menu', code: 2 }];
 
-    expect(writeTree(listRows({ ...emptyListing, entries, scripts, globalScripts: [2] }))).toEqual([
+    expect(listTree({ ...emptyListing, entries, scripts, globalScripts: [2] })).toEqual([
         'section Scripts',
         '  function ext_save',
         '  function scr_load',
@@ -168,7 +226,7 @@ test("a script takes the name of the game's script and a script file without a f
     const entries = writeEntries(['gml_GlobalScript_scr_macros'], ['gml_Script_scr_hit'], ['gml_GlobalScript_scr_Hit'], ['gml_Script_scr_hit', 2]);
     const scripts = [{ name: 'scr_macros', code: 0 }, { name: 'scr_hit', code: 1 }, { name: 'gml_Script_scr_hit', code: 3 }];
 
-    expect(writeTree(listRows({ ...emptyListing, entries, scripts, globalScripts: [0, 2] }))).toEqual([
+    expect(listTree({ ...emptyListing, entries, scripts, globalScripts: [0, 2] })).toEqual([
         'section Scripts',
         '  resource scr_macros',
         '  function scr_hit',
@@ -185,7 +243,7 @@ test("a code entry without a name doesn't have a row and the note counts it", ()
     ];
     const listing = { ...emptyListing, entries, objects };
 
-    expect(writeTree(listRows(listing))).toEqual(['section Objects', '  class (no name)', '    event Step']);
+    expect(listTree(listing)).toEqual(['section Objects', '  class (no name)', '    event Step']);
     expect(writeNote(listing)).toBe('2 code entries without a name not shown');
     expect(writeNote({ ...listing, entries: writeEntries([null]) })).toBe('1 code entry without a name not shown');
 });
@@ -195,7 +253,7 @@ test('rows of a game with 100,000 code entries list in a few seconds', () => {
     const objects = entries.map((_, index) => ({ name: `obj_${index}`, events: [{ type: 0, subtype: 0, code: index }] }));
     const start = performance.now();
 
-    const rows = listRows({ ...emptyListing, entries, objects });
+    const { rows } = listRows({ ...emptyListing, entries, objects });
 
     expect(rows).toHaveLength(200001);
     expect(performance.now() - start).toBeLessThan(5000);

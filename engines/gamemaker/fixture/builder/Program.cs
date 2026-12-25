@@ -23,6 +23,7 @@ internal static class Program
         Write(BuildEarlyStudio2(sources, new(major: 2, minor: 2), textureCount: 1), Path.Join(output, "studio22.win"));
         Write(BuildStudio2(sources), Path.Join(output, "studio2.win"));
         Write(BuildStudio2022(sources), Path.Join(output, "studio2022.win"));
+        Write(BuildStudio2023(sources), Path.Join(output, "studio2023.win"));
         Write(BuildNative(), Path.Join(output, "native.win"));
     }
 
@@ -68,6 +69,8 @@ internal static class Program
         data.Functions.EnsureDefined("method", data.Strings);
         data.Functions.EnsureDefined("@@NullObject@@", data.Strings);
         data.Functions.EnsureDefined("@@NewGMLObject@@", data.Strings);
+        data.Functions.EnsureDefined("@@SetStatic@@", data.Strings);
+        data.Functions.EnsureDefined("@@CopyStatic@@", data.Strings);
 
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio2"));
         LinkCode(data);
@@ -84,6 +87,21 @@ internal static class Program
 
         ImportCode(data, Path.Join(sources, "studio2022"));
         AddMedia(data, textureCount: 2);
+
+        return data;
+    }
+
+    // builds a game like GameMaker 2023.4, whose version only shows in the chunk of the particle emitters
+    private static UndertaleData BuildStudio2023(string sources)
+    {
+        UndertaleData data = CreateGame("Studio 2023 fixture");
+        MakeStudio2(data, new(major: 2023, minor: 4));
+        data.SetLTS(false);
+        data.FORM.Chunks.Add("PSEM", new UndertaleChunkPSEM { List = [] });
+        data.Functions.EnsureDefined("method", data.Strings);
+
+        ImportCode(data, Path.Join(sources, "studio2023"));
+        AddMedia(data, textureCount: 1);
 
         return data;
     }

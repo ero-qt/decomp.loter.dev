@@ -20,6 +20,12 @@ test("readManifest returns whether an engine's files depend on each other", () =
     expect(readManifest(manifest).hasLinkedFiles).toBeUndefined();
 });
 
+test("readManifest returns whether a tab shows the row above the document's row", () => {
+    expect(readManifest({ ...manifest, showsParentOnTabs: true }).showsParentOnTabs).toBe(true);
+    expect(readManifest(manifest).showsParentOnTabs).toBeUndefined();
+    expect(() => readManifest({ ...manifest, showsParentOnTabs: 'yes' })).toThrow("showsParentOnTabs isn't a boolean");
+});
+
 test("readManifest returns a memory limit and refuses one that isn't a positive whole number", () => {
     expect(readManifest({ ...manifest, memoryLimitBytes: 1000 }).memoryLimitBytes).toBe(1000);
     expect(readManifest(manifest).memoryLimitBytes).toBeUndefined();

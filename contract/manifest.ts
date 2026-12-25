@@ -36,6 +36,11 @@ export interface Manifest {
      * doesn't write them in its first view.
      */
     unlistedView?: View;
+    /**
+     * Whether a document's tab also shows the name of the row above the document's row and the row's detail, for an
+     * engine whose rows often have the same name, like the `Create` events of 2 objects.
+     */
+    showsParentOnTabs?: boolean;
     /** The size in bytes of the worker's wasm memory above which the page stops the worker after a call. */
     memoryLimitBytes?: number;
     /**
@@ -161,6 +166,7 @@ const manifestKeys = [
     'hasLinkedFiles',
     'keepsCompanions',
     'unlistedView',
+    'showsParentOnTabs',
     'memoryLimitBytes',
     'cancelLimitMs',
     'repliesDuringReads',
@@ -216,6 +222,7 @@ export function readManifest(value: unknown): Manifest {
         hasLinkedFiles: readOptionalBoolean(manifest.hasLinkedFiles, 'hasLinkedFiles'),
         keepsCompanions: readOptionalBoolean(manifest.keepsCompanions, 'keepsCompanions'),
         unlistedView: manifest.unlistedView === undefined ? undefined : readView(manifest.unlistedView, views.length),
+        showsParentOnTabs: readOptionalBoolean(manifest.showsParentOnTabs, 'showsParentOnTabs'),
         memoryLimitBytes: readOptionalPositiveInteger(manifest.memoryLimitBytes, 'memoryLimitBytes'),
         cancelLimitMs: readOptionalPositiveInteger(manifest.cancelLimitMs, 'cancelLimitMs'),
         repliesDuringReads: readOptionalBoolean(manifest.repliesDuringReads, 'repliesDuringReads'),

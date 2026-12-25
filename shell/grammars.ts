@@ -12,6 +12,8 @@ import assemblyConfigurationUrl from './grammars/assembly.language-configuration
 import assemblyGrammarUrl from './grammars/assembly.tmLanguage.json?url';
 import bytecodeConfigurationUrl from './grammars/bytecode.language-configuration.json?url';
 import bytecodeGrammarUrl from './grammars/bytecode.tmLanguage.json?url';
+import gmlConfigurationUrl from './grammars/gml.language-configuration.json?url';
+import gmlGrammarUrl from './grammars/gml.tmLanguage.json?url';
 import ilConfigurationUrl from './grammars/il.language-configuration.json?url';
 import ilGrammarUrl from './grammars/il.tmLanguage.json?url';
 import listingConfigurationUrl from './grammars/listing.language-configuration.json?url';
@@ -41,6 +43,7 @@ export const grammars: Record<string, Grammar> = {
     bytecode: { scopeName: 'source.bytecode', grammarUrl: bytecodeGrammarUrl, configurationUrl: bytecodeConfigurationUrl },
     c: { scopeName: 'source.c', grammarUrl: cGrammarUrl, configurationUrl: cConfigurationUrl },
     csharp: { scopeName: 'source.cs', grammarUrl: csharpGrammarUrl, configurationUrl: csharpConfigurationUrl, unbalancedBracketScopes },
+    gml: { scopeName: 'source.gml', grammarUrl: gmlGrammarUrl, configurationUrl: gmlConfigurationUrl },
     il: { scopeName: 'source.il', grammarUrl: ilGrammarUrl, configurationUrl: ilConfigurationUrl },
     java: { scopeName: 'source.java', grammarUrl: javaGrammarUrl, configurationUrl: javaConfigurationUrl },
     listing: { scopeName: 'source.listing', grammarUrl: listingGrammarUrl, configurationUrl: listingConfigurationUrl },

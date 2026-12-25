@@ -11,7 +11,15 @@ const engineFolder = fileURLToPath(new URL('../', import.meta.url));
 const builder = fileURLToPath(new URL('../../../artifacts/gamemaker/bin/GameBuilder/release/GameBuilder.dll', import.meta.url));
 
 /** The file names of the fixture's games. */
-export const gameNames = ['studio1.win', 'studio20.win', 'studio22.win', 'studio2.win', 'studio2022.win', 'native.win'];
+export const gameNames = [
+    'studio1.win',
+    'studio20.win',
+    'studio22.win',
+    'studio2.win',
+    'studio2022.win',
+    'studio2023.win',
+    'native.win',
+];
 
 function listSources(): string[] {
     return readdirSync(fixtureFolder, { recursive: true, withFileTypes: true })

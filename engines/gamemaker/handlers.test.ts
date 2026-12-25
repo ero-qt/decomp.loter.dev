@@ -3,7 +3,7 @@ import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { fixture, games } from './fixture';
 import { createGameMakerHandlers } from './handlers';
-import { loadTestRuntime } from './testing';
+import { breakFirstCode, loadTestRuntime } from './testing';
 
 await loadTestRuntime();
 
@@ -15,7 +15,7 @@ test("gamemaker engine keeps each open game's rows apart and refuses a closed ga
 
     await Promise.all([handlers.open(1, 'first.win', games.studio1, signal), handlers.open(2, 'second.win', games.studio2, signal)]);
 
-    expect([await countRows(1), await countRows(2)]).toEqual([14, 25]);
+    expect([await countRows(1), await countRows(2)]).toEqual([14, 31]);
 
     const refusal = failed("The GameMaker engine doesn't have an open file with the id 1.");
 
@@ -25,7 +25,7 @@ test("gamemaker engine keeps each open game's rows apart and refuses a closed ga
     expect(await handlers.read(1, 0, 'gml', signal)).toEqual(refusal);
     expect(await handlers.listStrings(1, signal)).toEqual(refusal);
     expect(await handlers.provide(1, fixture.file.name, fixture.file, signal)).toEqual(refusal);
-    expect(await countRows(2)).toBe(25);
+    expect(await countRows(2)).toBe(31);
     expect(await handlers.open(1, 'first.win', games.studio1, signal)).toEqual(ok(undefined));
 });
 
@@ -48,14 +48,47 @@ test('gamemaker engine shows where the code is for a native game whose bytecode 
     expect((await handlers.list(1, signal)).value!.note).toBe("compiled to native code, which is in the game's .exe or .so file");
 });
 
-test("gamemaker engine refuses other files, every row's document, an unknown key and an unknown view", async () => {
+test("gamemaker engine refuses other files, the document of an object, an unknown key and an unknown view", async () => {
     const handlers = createGameMakerHandlers(loadTestRuntime);
     await handlers.open(1, 'data.win', games.studio1, signal);
 
     expect(await handlers.provide(1, 'other.win', games.studio2, signal)).toEqual(failed("The GameMaker engine doesn't take other files."));
-    expect(await handlers.read(1, 2, 'gml', signal)).toEqual(failed("Create doesn't have its own document."));
+    expect(await handlers.read(1, 1, 'gml', signal)).toEqual(failed("obj_player doesn't have its own document."));
     expect(await handlers.read(1, 14, 'gml', signal)).toEqual(failed("data.win doesn't have a symbol with the key 14."));
     expect(await handlers.read(1, 0, 'bytecode', signal)).toEqual(failed("The GameMaker engine doesn't have the view bytecode."));
+});
+
+test("gamemaker engine refuses the document of code that doesn't decompile and writes the next document", async () => {
+    const handlers = createGameMakerHandlers(loadTestRuntime);
+    await handlers.open(1, 'opcode.win', new File([await breakFirstCode(games.studio1)], 'opcode.win'), signal);
+
+    expect(await handlers.read(1, 2, 'gml', signal)).toEqual(failed("The engine can't write the GML of gml_Object_obj_player_Create_0."));
+    expect((await handlers.read(1, 3, 'gml', signal)).value!.text).toContain('if (keyboard_check(vk_left))');
+});
+
+test('gamemaker engine refuses the document of a function row, whose text is in the document of the row above', async () => {
+    const handlers = createGameMakerHandlers(loadTestRuntime);
+    await handlers.open(1, 'data.win', games.studio2, signal);
+    const { key } = readRows((await handlers.list(1, signal)).value!).find(({ name }) => name === 'take_hit')!;
+
+    expect(await handlers.read(1, key, 'gml', signal)).toEqual(failed("take_hit doesn't have its own document."));
+});
+
+test('gamemaker engine writes a document that the page read before it closed the game and refuses the next one', async () => {
+    const handlers = createGameMakerHandlers(loadTestRuntime);
+    await handlers.open(1, 'data.win', games.studio1, signal);
+
+    const [first, same, closed, next] = await Promise.all([
+        handlers.read(1, 2, 'gml', signal),
+        handlers.read(1, 2, 'gml', signal),
+        handlers.close(1, signal),
+        handlers.read(1, 2, 'gml', signal),
+    ]);
+
+    expect(first.value!.text).toBe('hp = 20;\nsteps = 0;\n');
+    expect(same).toEqual(first);
+    expect(closed).toEqual(ok(undefined));
+    expect(next).toEqual(failed("The GameMaker engine doesn't have an open file with the id 1."));
 });
 
 test("gamemaker engine refuses a game when its runtime doesn't load and loads the runtime with the next game", async () => {

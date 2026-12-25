@@ -1,5 +1,5 @@
 import type { Row } from '#contract/rows';
-import type { Kind } from '#contract/symbols';
+import { flagsOf, type Kind } from '#contract/symbols';
 import { writeNotShown } from '../shared/notes';
 import { nameEvent } from './events';
 
@@ -32,10 +32,26 @@ export interface GameListing {
     timelines: { name: string | null; moments: { step: number; code: number }[] }[];
 }
 
+/** The code of a row with its own document. */
+export interface RowCode {
+    /** The index of the code entry, which the export `Read` takes. */
+    entry: number;
+    /** The rows of the functions that the code declares, which are the code's own row for a script with 1 function. */
+    functions: Row[];
+}
+
+/** The rows of a game with the code of each row that has its own document. */
+export interface GameRows {
+    rows: Row[];
+    /** Row's key -> the row's code. */
+    codes: Map<number, RowCode>;
+}
+
 const scriptPrefix = 'gml_GlobalScript_';
 const functionPrefix = 'gml_Script_';
 // the text on the row of an object, a room or a timeline without a name, which only a broken game has
 const noName = '(no name)';
+const documentFlags = flagsOf('', 'document');
 
 function removePrefix(text: string, prefix: string): string {
     return text.startsWith(prefix) ? text.slice(prefix.length) : text;
@@ -45,32 +61,59 @@ function nameScript(name: string): string {
     return removePrefix(removePrefix(name, scriptPrefix), functionPrefix);
 }
 
-// returns a function's name without the code entry that declares the function, which the compiler writes after an `@`
-// since 2024 and at the end before that, or `undefined` for a function or a struct whose name the compiler made up
-function nameFunction(name: string, parentName: string): string | undefined {
-    const [ownName, ...declarers] = removePrefix(name, functionPrefix).split('@');
-    const shortName = ownName.endsWith(`_${parentName}`) ? ownName.slice(0, -parentName.length - 1) : ownName;
-    // looks for `_anon_` in the middle too, because a function's name ends with the function around it before 2024
-    const isMadeUp = shortName.startsWith('___struct___')
-        || shortName === 'anon'
-        || (`_${shortName}`.includes('_anon_') && shortName.includes('_gml_'))
-        || declarers.includes('anon');
+// removes the function around a function from the end of its name, like `Button` from `draw_Button`
+function removeOuterName(name: string, functionNames: Set<string>): string {
+    // starts at the first `_` because the names of the functions around the outer function follow its name
+    for (let index = name.indexOf('_', 1); index > 0; index = name.indexOf('_', index + 1)) {
+        if (functionNames.has(name.slice(index + 1))) {
+            return name.slice(0, index);
+        }
+    }
 
-    return isMadeUp ? undefined : shortName;
+    return name;
+}
+
+// returns the names of the functions that a code entry declares without the entry and the function around them, which
+// the compiler writes after an `@` since 2024 and at the end before that. Leaves out each function and struct whose
+// name the compiler made up
+function nameFunctions(names: string[], parentName: string): string[] {
+    const isScript = parentName.startsWith(scriptPrefix);
+    const functions = names.map(name => {
+        const [ownName, ...declarers] = removePrefix(name, functionPrefix).split('@');
+        const endsWithParent = ownName.endsWith(`_${parentName}`);
+
+        return { name: endsWithParent ? ownName.slice(0, -parentName.length - 1) : ownName, declarers, endsWithParent };
+    });
+    const functionNames = new Set(functions.map(({ name }) => name));
+
+    return functions
+        // looks for `_anon_` in the middle too, because a function's name ends with the function around it before 2024
+        .filter(({ name, declarers }) => !(
+            name.startsWith('___struct___')
+            || name === 'anon'
+            || (`_${name}`.includes('_anon_') && name.includes('_gml_'))
+            // UndertaleModTool writes a hash and a number after `anon` when it compiles a script
+            || /(?:^|_)anon_[\dA-F]{8}_\d+/.test(name)
+            || declarers.includes('anon')
+        ))
+        // leaves the name of an event's function alone because it ends with the event outside of another function too
+        .map(({ name, endsWithParent }) => isScript && endsWithParent ? removeOuterName(name, functionNames) : name);
 }
 
 /**
  * Lists a game's rows, which are the sections Objects, Rooms, Scripts, Timelines and Other Code with the code below
- * them. A row's key is its index. A section, an object, a room or a timeline without code doesn't have a row.
+ * them. A row's key is its index. A section, an object, a room or a timeline without code doesn't have a row. Each row
+ * of a code entry has its own document, also when 2 events share the entry.
  */
-export function listRows({ entries, objects, rooms, scripts, globalScripts, timelines }: GameListing): Row[] {
+export function listRows({ entries, objects, rooms, scripts, globalScripts, timelines }: GameListing): GameRows {
     const rows: Row[] = [];
+    const codes = new Map<number, RowCode>();
     const listed = new Set<number>();
     const scriptFiles = new Set(globalScripts);
     const functions = Map.groupBy(entries.filter(({ name, parent }) => name !== null && parent !== null), ({ parent }) => parent!);
 
-    function add(kind: Kind, name: string, parent: number, detail = ''): number {
-        return rows.push({ kind, flags: 0, parent, key: rows.length, name, detail, hiddenViews: 0 }) - 1;
+    function add(kind: Kind, name: string, parent: number, detail = '', flags = 0): number {
+        return rows.push({ kind, flags, parent, key: rows.length, name, detail, hiddenViews: 0 }) - 1;
     }
 
     // adds a row with the rows below it, or no row when nothing is below it
@@ -83,9 +126,7 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
     }
 
     function listFunctionNames(code: number): string[] {
-        const names = (functions.get(code) ?? []).map(({ name }) => nameFunction(name!, entries[code].name!));
-
-        return names.filter(name => name !== undefined);
+        return nameFunctions((functions.get(code) ?? []).map(({ name }) => name!), entries[code].name!);
     }
 
     // adds a row for a code entry with a row for each function that the entry declares
@@ -95,10 +136,9 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         }
 
         listed.add(code);
-        const row = add(kind, name, parent, detail);
-        for (const functionName of listFunctionNames(code)) {
-            add('function', functionName, row);
-        }
+        const row = add(kind, name, parent, detail, documentFlags);
+        const functionRows = listFunctionNames(code).map(functionName => rows[add('function', functionName, row)]);
+        codes.set(row, { entry: code, functions: functionRows });
     }
 
     // finds the name of each script by its code entry without the functions, which a game also has as scripts since 2.3
@@ -123,7 +163,8 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         const functionNames = listFunctionNames(code);
         if (functionNames.length === 1 && functionNames[0] === name) {
             listed.add(code);
-            add('function', name, parent);
+            const row = add('function', name, parent, '', documentFlags);
+            codes.set(row, { entry: code, functions: [rows[row]] });
         } else {
             addCode(code, scriptFiles.has(code) ? 'resource' : 'function', name, parent);
         }
@@ -178,7 +219,7 @@ export function listRows({ entries, objects, rooms, scripts, globalScripts, time
         }
     });
 
-    return rows;
+    return { rows, codes };
 }
 
 /**

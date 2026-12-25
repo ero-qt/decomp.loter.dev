@@ -6,7 +6,7 @@ import { readReply } from '../shared/dotnet/replies';
 import { frameworkFolder } from './build';
 import { fixtureFolder, games } from './fixture';
 import { buildFixture, gameNames } from './fixture/build';
-import { decompileAll, loadTestRuntime, readListing } from './testing';
+import { breakFirstCode, decompileAll, findCodeEntry, loadTestRuntime, readListing } from './testing';
 
 const { exports: engine } = await loadTestRuntime();
 
@@ -17,14 +17,6 @@ async function open(fileId: number, file: File) {
 }
 
 const list = (fileId: number) => readListing(engine, fileId);
-
-// finds the code entry that the list in the CODE chunk points to with the pointer at the index
-function findCodeEntry(bytes: Uint8Array, index: number): { view: DataView; pointer: number; entry: number } {
-    const view = new DataView(bytes.buffer);
-    const pointer = Buffer.from(bytes).indexOf('CODE') + 12 + index * 4;
-
-    return { view, pointer, entry: view.getUint32(pointer, true) };
-}
 
 // reads the fixture's GML files of the folders by the names of their code entries
 async function readSources(...folders: string[]): Promise<Record<string, string>> {
@@ -73,15 +65,26 @@ test("List returns each function of a GameMaker Studio 2.3 game with the declari
     expect(entries.every(({ parent, canDecompile }) => canDecompile === (parent === null))).toBe(true);
     expect(functions.map(({ name, parent }) => [name, entries[parent!].name])).toEqual([
         ['gml_Script_scr_announce', 'gml_GlobalScript_scr_announce'],
+        ['gml_Script_Shape', 'gml_GlobalScript_scr_button'],
+        ['gml_Script_anon_Shape_gml_GlobalScript_scr_button_0_Shape_gml_GlobalScript_scr_button', 'gml_GlobalScript_scr_button'],
+        ['gml_Script_describe_Shape_gml_GlobalScript_scr_button', 'gml_GlobalScript_scr_button'],
+        ['gml_Script_Button', 'gml_GlobalScript_scr_button'],
+        ['gml_Script____struct___0_Button_gml_GlobalScript_scr_button', 'gml_GlobalScript_scr_button'],
+        [
+            'gml_Script_anon____struct___0_Button_gml_GlobalScript_scr_button_1____struct___0_Button_gml_GlobalScript_scr_button',
+            'gml_GlobalScript_scr_button',
+        ],
+        ['gml_Script_describe_Button_gml_GlobalScript_scr_button', 'gml_GlobalScript_scr_button'],
         ['gml_Script_scr_damage', 'gml_GlobalScript_scr_damage'],
         ['gml_Script_text_width', 'gml_GlobalScript_scr_text'],
         ['gml_Script_text_center', 'gml_GlobalScript_scr_text'],
         ['gml_Script_take_hit_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
         ['gml_Script_anon_gml_Object_obj_enemy_Create_0_0_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
-        ['gml_Script____struct___0_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
+        ['gml_Script____struct___1_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
     ]);
     expect(globalScripts.map(code => entries[code].name)).toEqual([
         'gml_GlobalScript_scr_announce',
+        'gml_GlobalScript_scr_button',
         'gml_GlobalScript_scr_damage',
         'gml_GlobalScript_scr_text',
     ]);
@@ -101,6 +104,13 @@ test('a constant of GameMaker 2022.3 decompiles to its name', async () => {
     expect(decompileAll(engine, 1)).toEqual(await readSources('studio2022'));
 });
 
+test('a template string of GameMaker 2023.4 decompiles to its source', async () => {
+    await open(1, games.studio2023);
+
+    expect(list(1).version).toBe('2023.4.0.0');
+    expect(decompileAll(engine, 1)).toEqual(await readSources('studio2023'));
+});
+
 test('Read returns an error for a function that a script declares, whose text is in the script', async () => {
     await open(1, games.studio2);
     const index = list(1).entries.findIndex(({ parent }) => parent !== null);
@@ -116,12 +126,7 @@ test('Read returns an error for an index without a code entry', async () => {
 });
 
 test("Read returns an error for bytecode that doesn't decompile and still reads the next code entry", async () => {
-    const bytes = await games.studio1.bytes();
-    const { view, entry } = findCodeEntry(bytes, 0);
-
-    // replaces the opcode of the first instruction, which the entry points to from its fourth field
-    bytes[entry + 12 + view.getInt32(entry + 12, true) + 3] = 0xff;
-    await open(1, new File([bytes], 'opcode.win'));
+    await open(1, new File([await breakFirstCode(games.studio1)], 'opcode.win'));
 
     expect(readReply(engine.Read(1, 0)).error).toBe("The engine can't write the GML of gml_Object_obj_player_Create_0.");
     expect(readReply<string>(engine.Read(1, 1)).value).toContain('if (keyboard_check(vk_left))');

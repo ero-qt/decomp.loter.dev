@@ -1,20 +1,22 @@
 import { failed, ok, type Reply } from '#contract/reply';
-import { type Row, writeRows } from '#contract/rows';
+import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { findDocumentRowReply } from '../shared/refusals';
+import { writeDocument } from './document';
 import { claimsGame, readGame, refusals } from './files';
 import manifest from './manifest.json' with { type: 'json' };
-import { type GameListing, listRows, writeNote } from './rows';
+import { type GameListing, type GameRows, listRows, writeNote } from './rows';
 import type { GameMakerRuntime } from './runtime';
 
 /** An open game, whose code the runtime keeps. */
-interface OpenGame {
+interface OpenGame extends GameRows {
     name: string;
-    rows: Row[];
     /** The text on the file's row. */
     note: string;
+    /** Whether the strings of the game's GML have escapes, which they don't have in GameMaker: Studio 1. */
+    hasEscapes: boolean;
 }
 
 // the views whose documents the engine writes
@@ -64,7 +66,13 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
                 return listing;
             }
 
-            games.set(fileId, { name, rows: listRows(listing.value), note: writeNote(listing.value) });
+            const { version } = listing.value;
+            games.set(fileId, {
+                name,
+                ...listRows(listing.value),
+                note: writeNote(listing.value),
+                hasEscapes: Number.parseInt(version) >= 2,
+            });
 
             return ok(undefined);
         },
@@ -82,10 +90,19 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
             return handleGame(fileId, ({ rows, note }) => ok({ ...writeRows(rows), note, missingFiles: [] }));
         },
         read(fileId, key, view) {
-            return handleGame(fileId, game => {
+            return handleGame(fileId, async game => {
                 const row = findDocumentRowReply(game, key, view, views, refusals);
+                if (row.error !== undefined) {
+                    return row;
+                }
 
-                return row.error === undefined ? refusals.noDocument(row.value.name) : row;
+                const { entry, functions } = game.codes.get(key)!;
+                const source = readReply<string>((await loadExports()).Read(fileId, entry));
+                if (source.error !== undefined) {
+                    return source;
+                }
+
+                return ok(writeDocument(fileId, source.value, game.hasEscapes, row.value, functions));
             });
         },
         describe(_, view) {

@@ -46,7 +46,7 @@ async function readTextures(textures: Uint8Array): Promise<number[]> {
     return [...new Uint32Array(value!.slice(24).buffer)];
 }
 
-test.each(['studio1', 'studio20', 'studio22', 'studio2', 'studio2022', 'native'] as const)('the %s game reads the same without its textures and sounds', async name => {
+test.each(Object.keys(games) as (keyof typeof games)[])('the %s game reads the same without its textures and sounds', async name => {
     const bytes = await readGame('cut.win', games[name]);
     exports.Reset();
 

@@ -1,4 +1,7 @@
+import { formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
+import { findDocumentRow, readRows } from '#contract/rows';
+import { flagsOf } from '#contract/symbols';
 import { useEngine } from '../shared/testing';
 import { zipFile } from '../shared/zip-testing';
 import { findCompileCommand } from './fixture/build';
@@ -44,4 +47,35 @@ export function packGame(entries: Record<string, string | Uint8Array>): File {
     });
 
     return new File([zipFile(packed)], 'game.love');
+}
+
+/**
+ * Opens a game and returns the text of each script by its path. The text has the function or the script that each
+ * linked name points at after the name, like `f<f>()`, `f<main.lua f>()` for a function of another script and
+ * `require 'a<a.lua>'` for a script.
+ */
+export async function readLinks(engine: Engine, entries: Record<string, string | Uint8Array>): Promise<Record<string, string>> {
+    const fileId = await engine.open('game.love', packGame(entries));
+    const rows = readRows(await engine.list(fileId));
+    const paths = rows.map(({ parent, name }) => (parent === -1 ? name : `${rows[parent].name}/${name}`));
+    const links: Record<string, string> = {};
+
+    for (const [scriptIndex, script] of rows.entries()) {
+        if (script.flags !== flagsOf('', 'document')) {
+            continue;
+        }
+
+        const document = await engine.read(fileId, script.key, 'lua');
+        const uses = readTokens(document).filter(({ kind, flags }) => (kind === 'function' || kind === 'resource') && flags === 0);
+
+        links[paths[scriptIndex]] = uses.reduceRight((text, { start, length, target }) => {
+            const index = rows.findIndex(({ key }) => formatTarget({ fileId, key }) === target);
+            const owner = findDocumentRow(rows, index)!;
+            const names = [owner === scriptIndex && index !== owner ? '' : paths[owner], index === owner ? '' : rows[index].name];
+
+            return `${text.slice(0, start + length)}<${names.join(' ').trim()}>${text.slice(start + length)}`;
+        }, document.text.trimEnd());
+    }
+
+    return links;
 }

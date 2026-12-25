@@ -1,7 +1,7 @@
 import { formatTarget, readTokens } from '#contract/document';
 import { failed } from '#contract/reply';
 import { readRows } from '#contract/rows';
-import { modifiersOf } from '#contract/symbols';
+import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, spyOn, test } from 'bun:test';
 import * as unluac from 'unluac-js';
 import { zipFile } from '../shared/zip-testing';
@@ -33,7 +33,7 @@ async function readRefusal(file: File): Promise<string | undefined> {
     return (await createLuaHandlers().open(1, file.name, file, signal)).error;
 }
 
-test("lua engine lists an archive's folders by path, then its scripts by path with the functions of the compiled ones", async () => {
+test("lua engine lists an archive's folders by path, then its scripts by path with their functions", async () => {
     const { rows, note } = await listGame({
         'main.lua': 'function start() end\n',
         'libs/hump/shapes.luac': compiled,
@@ -63,6 +63,7 @@ test("lua engine lists an archive's folders by path, then its scripts by path wi
         ['function', 'makeCounter', 11],
         ['function', 'describe', 11],
         ['resource', 'main.lua', -1],
+        ['function', 'start', 19],
     ]);
     expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
     expect(rows.map(row => modifiersOf(row.flags))).toEqual(rows.map(row => (row.kind === 'resource' ? ['document'] : [])));
@@ -89,7 +90,7 @@ test("lua engine lists an archive's other files by path with their sizes in a se
         ['folder', 'libs', '', -1, []],
         ['resource', 'shapes.lua', '', 4, ['document']],
     ]);
-    expect(rows.at(-1)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
+    expect(rows.at(-2)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
     expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
     expect(note).toBe("1 script that the engine can't read not shown");
 });
@@ -126,14 +127,20 @@ test("lua engine finds an archive's scripts by the extensions .lua and .luac in 
 });
 
 test("lua engine writes the documents of an archive's plain and compiled scripts with each script's own declarations", async () => {
-    const { engine, fileId, rows } = await listGame({ 'a.lua': 'print("a")\n', 'b.lua': compiled, 'c.lua': compiledForLuajit });
+    const { engine, fileId, rows } = await listGame({
+        'a.lua': 'local t = {} function t:area() end\n',
+        'b.lua': compiled,
+        'c.lua': compiledForLuajit,
+    });
 
     for (const [index, { key, kind }] of rows.entries()) {
         if (kind === 'resource') {
             const end = rows.findIndex((row, other) => other > index && row.kind === 'resource');
             const declared = rows.slice(index, end < 0 ? undefined : end).map(row => formatTarget({ fileId, key: row.key }));
             const document = await engine.read(fileId, key, 'lua');
-            const tokens = readTokens(document);
+            const tokens = readTokens(document).filter(({ kind, flags }) => {
+                return ['resource', 'function'].includes(kind) && hasModifier(flags, 'declaration');
+            });
 
             expect(tokens.map(token => token.target)).toEqual(declared);
             // the last part of the function's name, like `area` for `Shape.area`
@@ -145,7 +152,7 @@ test("lua engine writes the documents of an archive's plain and compiled scripts
 });
 
 for (const { title, source, text } of [
-    { title: 'as it is', source: '-- a comment\nlocal  x =  1\n', text: '-- a comment\nlocal  x =  1\n' },
+    { title: 'as it is', source: '-- a comment\nx  =  1\n', text: '-- a comment\nx  =  1\n' },
     { title: 'with a line end in place of each carriage return', source: 'a = 1\r\nb = 2\rc = 3\r\n', text: 'a = 1\nb = 2\nc = 3\n' },
     { title: 'with a line end after the last line', source: 'a = 1', text: 'a = 1\n' },
     { title: 'without a byte order mark', source: '\ufeffa = 1\n', text: 'a = 1\n' },

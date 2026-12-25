@@ -6,7 +6,9 @@ import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { describeTarget, findTargetRow } from './describe';
 import { writeScript } from './document';
 import { claimsFile, isArchive, maxScriptBytes, readArchive, readBytecode } from './files';
+import { readSharedNames, type SharedNames } from './links';
 import manifest from './manifest.json' with { type: 'json' };
+import { findUsers } from './references';
 import { findRowScript, listRows, type LuaRows } from './rows';
 import { listStrings } from './strings';
 import { loadUnluac } from './unluac';
@@ -16,6 +18,8 @@ export interface OpenFile extends LuaRows {
     name: string;
     /** The text on the file's row, which counts the scripts and functions with a problem. */
     note: string;
+    /** The names that the file's scripts share, or `undefined` before the first document or search for users. */
+    sharedNames?: SharedNames;
 }
 
 // the largest archive that the engine opens, because the engine reads the whole archive into memory
@@ -34,10 +38,16 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
     const files = new Map<number, OpenFile>();
     const loadDecompiler = loadOnce(load);
 
-    function handleFile<Value>(fileId: number, handle: (file: OpenFile) => Reply<Value>): Reply<Value> {
+    function handleFile<Result>(fileId: number, handle: (file: OpenFile) => Result): Result | Reply<never> {
         const file = files.get(fileId);
 
         return file ? handle(file) : refusals.file(fileId);
+    }
+
+    async function readNamesOnce(file: OpenFile, signal: AbortSignal): Promise<SharedNames> {
+        file.sharedNames ??= await readSharedNames(file.scripts, signal);
+
+        return file.sharedNames;
     }
 
     return refuseLoadErrors({
@@ -75,11 +85,14 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
         list(fileId) {
             return handleFile(fileId, ({ rows, note }) => ok({ ...writeRows(rows), note, missingFiles: [] }));
         },
-        read(fileId, key, view) {
-            return handleFile(fileId, file => {
+        read(fileId, key, view, signal) {
+            return handleFile(fileId, async file => {
                 const row = findDocumentRowReply(file, key, view, views, refusals);
+                if (row.error !== undefined) {
+                    return row;
+                }
 
-                return row.error === undefined ? ok(writeScript(fileId, file.rows, findRowScript(file, key)!)) : row;
+                return ok(writeScript(fileId, file.rows, findRowScript(file, key)!, await readNamesOnce(file, signal)));
             });
         },
         describe(target, view) {
@@ -88,9 +101,14 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
         resolve(target) {
             return ok(findTargetRow(files, target) ? target : null);
         },
-        // returns an empty list because unluac-js doesn't give the places that use a function
-        findReferences(_, view) {
-            return views.includes(view) ? ok([]) : refusals.view(view);
+        async findReferences(target, view, signal) {
+            if (!views.includes(view)) {
+                return refusals.view(view);
+            }
+
+            const found = findTargetRow(files, target);
+
+            return ok(found ? await findUsers(found, readNamesOnce, signal) : []);
         },
         listStrings(fileId) {
             return handleFile(fileId, file => ok(listStrings(fileId, file)));

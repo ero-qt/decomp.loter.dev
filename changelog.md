@@ -10,8 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - The site opens the .NET assemblies in a NuGet package when you drop or pick its `.nupkg` file. It asks for the target framework when the package has assemblies for more than one.
 - You can search nuget.org with Open NuGet Package in the Symbols view and open a package without downloading its file yourself. The site asks for the version. Your browser downloads the package directly from nuget.org.
-- The site decompiles compiled Lua scripts, like `.luac` files from Lua 5.1, Lua 5.4 and LuaJIT. The functions of a script show up in the Symbols view.
-- LÖVE games open from their `.love` file. The scripts are in the Symbols view by folder, plain ones as they are and compiled ones decompiled. Images, sounds and other files are listed with their sizes under Resources.
+- The site decompiles compiled Lua scripts, like `.luac` files from Lua 5.1, Lua 5.4 and LuaJIT. The functions of a script show up in the Symbols view. Hover, Go to definition and Find references work for functions, parameters and local variables.
+- LÖVE games open from their `.love` file. The scripts are in the Symbols view by folder with their functions, plain ones as they are and compiled ones decompiled. Hover, Go to definition and Find references work across a game's scripts, also through `require`. Images, sounds and other files are listed with their sizes under Resources.
 
 ### Changed
 

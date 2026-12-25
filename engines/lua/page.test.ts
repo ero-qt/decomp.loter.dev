@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { readCursor, readHover, readLines, readResults, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import {
+    findWord,
+    readCursor,
+    readHover,
+    readLines,
+    readReferences,
+    readResults,
+    readUntil,
+    readWordColor,
+    waitForTabs,
+} from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
 import { fixture } from './fixture';
@@ -71,6 +81,19 @@ test("hover on a function's name shows the declaration, the script and the lines
     expect(await readHover(page, 'function Shape:area()', 'area')).toEqual(['function Shape:area()', 'in shapes.lua', 'lines 24-26']);
 }, testTimeoutMs);
 
+test("F12 on a parameter's use moves the cursor to the parameter's declaration", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+    await findRow(page, 'multiply').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+
+    await findWord(page, 'return left * right', 'right').click();
+    await page.keyboard.press('F12');
+
+    expect(await readUntil(() => readCursor(page), 'Ln 6, Col 31')).toBe('Ln 6, Col 31');
+}, testTimeoutMs);
+
 test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the script with the cursor on the string', async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
@@ -89,7 +112,7 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
 test('dropped LÖVE game lists its folder, resources and scripts and only opens the plain and the compiled script', async () => {
     const { page, violations } = await openWorkbench();
     const game = packGame({
-        'main.lua': '-- starts the game\nlocal title = "Shapes"',
+        'main.lua': '-- starts the game\nlocal title = "Shapes"\nfunction love.draw() end',
         'libs/shapes.lua': await fixture.file.bytes(),
         'images/player.png': 'an image',
     });
@@ -113,9 +136,52 @@ test('dropped LÖVE game lists its folder, resources and scripts and only opens 
     expect(await readUntil(async () => (await readLines(page))[1], 'local title = "Shapes"')).toBe('local title = "Shapes"');
     expect(await readUntil(() => readWordColor(page, 'local title', 'local'), '#609fd2')).toBe('#609fd2');
 
+    await expandRows(page, 'main.lua');
+    await findRow(page, 'love.draw').click();
+    expect(await readUntil(() => readCursor(page), 'Ln 3, Col 15')).toBe('Ln 3, Col 15');
+
     await findRow(page, 'shapes.lua').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test('F12 on a call in a LÖVE game opens the script with the function and Shift+F12 lists the calls', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({
+        'main.lua': 'function love.load()\n    Timer.after(1)\nend',
+        'timer.lua': 'Timer = {}\nfunction Timer.after(delay)\nend',
+    });
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+
+    await findWord(page, 'Timer.after(1)', 'after').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'main.lua', 'timer.lua');
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 16')).toBe('Ln 2, Col 16');
+
+    await page.keyboard.press('Shift+F12');
+    expect((await readReferences(page)).filter(row => row.includes('.lua'))).toEqual(['main.lua 1', 'timer.lua 1']);
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test('F12 on a function of a required script in a LÖVE game opens the script with the function', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({
+        'main.lua': "local Timer = require 'hump.timer'\nTimer.after(1)",
+        'hump/timer.lua': 'local Timer = {}\nfunction Timer.after(delay)\nend\nreturn Timer',
+    });
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+
+    await findWord(page, 'Timer.after(1)', 'after').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'main.lua', 'timer.lua');
+    expect(await readUntil(() => readCursor(page), 'Ln 2, Col 16')).toBe('Ln 2, Col 16');
     expect(violations).toEqual([]);
 }, testTimeoutMs);
 

@@ -1,15 +1,12 @@
 import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
-import type { UnluacProtoMeta } from 'unluac-js';
-import { type Declaration, findDeclarations } from './document';
+import type { Declaration } from './document';
 import type { Resource, Script } from './files';
 
 /** A script with its row, which the rows of the script's functions follow in the order of the text. */
-export interface ListedScript extends Omit<Script, 'functions'> {
+export interface ListedScript extends Script {
     /** The index of the script's row. */
     firstRow: number;
-    /** The function of each row after the script's row. */
-    rowFunctions: UnluacProtoMeta[];
     /** The declaration of each row from the script's row on. */
     declarations: Declaration[];
 }
@@ -27,6 +24,13 @@ export function findRowScript({ scripts }: LuaRows, index: number): ListedScript
     return scripts.findLast(({ firstRow }) => firstRow <= index);
 }
 
+/** Lists the functions of a script by the end of their parameters, each with the index of its row. */
+export function listFunctionRows({ firstRow, declarations }: ListedScript): Map<number, number> {
+    const rows = declarations.map(({ nameLength, parametersEnd }, index) => ({ nameLength, parametersEnd, row: firstRow + index }));
+
+    return new Map(rows.filter(({ nameLength }) => nameLength > 0).map(({ parametersEnd, row }) => [parametersEnd, row]));
+}
+
 /**
  * Lists the section `Resources` with a row for each resource when the file has resources, then a flat row for each
  * folder with its whole path, then a row for each script, which has its own document, with a row for each of the
@@ -40,25 +44,6 @@ export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
         return rows.push({ ...row, key: rows.length, detail, hiddenViews: 0 }) - 1;
     }
 
-    // adds the rows of the functions inside a function, with the function of each row in `rowFunctions`
-    function addInnerFunctions(functions: UnluacProtoMeta[], { children }: UnluacProtoMeta, parent: number, rowFunctions: UnluacProtoMeta[]) {
-        // sorts the functions by their lines because LuaJIT stores the functions backwards. A function that the text
-        // leaves out doesn't have a line or a name
-        const inner = children
-            .map(id => functions[id])
-            .sort((first, second) => (first.generatedLineStart ?? 0) - (second.generatedLineStart ?? 0));
-
-        for (const child of inner) {
-            let innerParent = parent;
-            if (child.name) {
-                innerParent = add({ kind: 'function', flags: 0, name: child.name, parent });
-                rowFunctions.push(child);
-            }
-
-            addInnerFunctions(functions, child, innerParent, rowFunctions);
-        }
-    }
-
     if (resources.length > 0) {
         const parent = add({ kind: 'section', flags: 0, name: 'Resources', parent: -1 });
         for (const { name, size } of resources) {
@@ -70,15 +55,17 @@ export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
     // folder's path -> the index of the folder's row
     const folderRows = new Map(folders.map(name => [name, add({ kind: 'folder', flags: 0, name, parent: -1 })]));
 
-    const listed = scripts.map(({ functions, ...script }) => {
+    const listed = scripts.map(script => {
         const parent = folderRows.get(script.folder) ?? -1;
         const firstRow = add({ kind: 'resource', flags: flagsOf('', 'document'), name: script.name, parent });
-        const rowFunctions: UnluacProtoMeta[] = [];
-        if (functions.length > 0) {
-            addInnerFunctions(functions, functions[0], firstRow, rowFunctions);
+        for (const { name, parent: outer } of script.functions) {
+            // puts a function with the parent -1 below the script's row
+            add({ kind: 'function', flags: 0, name, parent: firstRow + 1 + outer });
         }
 
-        return { ...script, firstRow, rowFunctions, declarations: findDeclarations(script.text, rowFunctions) };
+        const declaration = { start: 0, nameStart: 0, nameLength: 0, parametersEnd: 0, end: script.text.length };
+
+        return { ...script, firstRow, declarations: [declaration, ...script.functions] };
     });
 
     return { rows, scripts: listed };

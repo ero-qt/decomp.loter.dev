@@ -22,7 +22,7 @@ test("gamemaker engine keeps each open game's rows apart and refuses a closed ga
 
     await Promise.all([handlers.open(1, 'first.win', games.studio1, signal), handlers.open(2, 'second.win', games.studio2, signal)]);
 
-    expect([await countRows(1), await countRows(2)]).toEqual([27, 47]);
+    expect([await countRows(1), await countRows(2)]).toEqual([28, 48]);
 
     const refusal = failed("The GameMaker engine doesn't have an open file with the id 1.");
 
@@ -32,7 +32,7 @@ test("gamemaker engine keeps each open game's rows apart and refuses a closed ga
     expect(await handlers.read(1, 0, 'gml', signal)).toEqual(refusal);
     expect(await handlers.listStrings(1, signal)).toEqual(refusal);
     expect(await handlers.provide(1, fixture.file.name, fixture.file, signal)).toEqual(refusal);
-    expect(await countRows(2)).toBe(47);
+    expect(await countRows(2)).toBe(48);
     expect(await handlers.open(1, 'first.win', games.studio1, signal)).toEqual(ok(undefined));
 });
 
@@ -42,7 +42,7 @@ test('gamemaker engine refuses the second of 2 games that open under the same id
     const opened = await Promise.all([handlers.open(1, 'first.win', games.studio1, signal), handlers.open(1, 'second.win', games.studio2, signal)]);
 
     expect(opened).toEqual([ok(undefined), failed('The GameMaker engine already has an open file with the id 1.')]);
-    expect(readRows((await handlers.list(1, signal)).value!)).toHaveLength(27);
+    expect(readRows((await handlers.list(1, signal)).value!)).toHaveLength(28);
 });
 
 test('gamemaker engine shows where the code is for a native game whose bytecode chunks are empty', async () => {
@@ -62,7 +62,7 @@ test("gamemaker engine refuses other files, the document of an object, an unknow
 
     expect(await handlers.provide(1, 'other.win', games.studio2, signal)).toEqual(failed("The GameMaker engine doesn't take other files."));
     expect(await handlers.read(1, objectKey, 'gml', signal)).toEqual(failed("obj_player doesn't have its own document."));
-    expect(await handlers.read(1, 27, 'gml', signal)).toEqual(failed("data.win doesn't have a symbol with the key 27."));
+    expect(await handlers.read(1, 28, 'gml', signal)).toEqual(failed("data.win doesn't have a symbol with the key 28."));
     expect(await handlers.read(1, 0, 'bytecode', signal)).toEqual(failed("The GameMaker engine doesn't have the view bytecode."));
 });
 

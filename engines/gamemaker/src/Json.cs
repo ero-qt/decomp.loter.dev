@@ -124,10 +124,29 @@ internal sealed record FontItem(
     float? Size);
 
 /// <summary>
+///     A code entry whose bytecode uses a function. <c>NeedsCheck</c> is <see langword="true"/> when only the entry's
+///     GML shows whether the entry really uses the function, because the entry declares the function or has a number
+///     that can be the script's number.
+/// </summary>
+internal sealed record FunctionUser(
+    int Code,
+    bool NeedsCheck);
+
+/// <summary>
+///     The strings that the bytecode of a code entry pushes. <c>Codes</c> has the entry and then the entries around its
+///     bytecode, from the innermost to the outermost.
+/// </summary>
+internal sealed record CodeStrings(
+    List<int> Codes,
+    List<string> Strings);
+
+/// <summary>
 ///     Writes the replies with serializers that the build generates, because the trimmer then keeps them.
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(Reply<bool>))]
+[JsonSerializable(typeof(Reply<List<CodeStrings>>))]
+[JsonSerializable(typeof(Reply<List<FunctionUser>>))]
 [JsonSerializable(typeof(Reply<ListingReply>))]
 [JsonSerializable(typeof(Reply<string>))]
 internal sealed partial class ReplyJson : JsonSerializerContext

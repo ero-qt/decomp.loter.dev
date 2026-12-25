@@ -54,7 +54,8 @@ const partPattern = new RegExp(
         String.raw`(?<number>(?:0x|\$)[\da-f_]+|#(?:[\da-f]{8}|[\da-f]{6})(?!\w)|0b[01_]+|\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)`,
         // takes the names that the decompiler writes for the compiler's functions too, like `@@This@@`
         String.raw`(?<identifier>[a-z_]\w*|@[\w@]*)`,
-        String.raw`\?\?=?|[<>=!+\-*/%&|^:]=|\+\+|--|&&|\|\||\^\^|<<|>>|<>|\[[|?#@$]|[^]`,
+        // leaves the `$` of `[$"` to the template string because the decompiler writes an array like `[$"{hp}!", 1]`
+        String.raw`\?\?=?|[<>=!+\-*/%&|^:]=|\+\+|--|&&|\|\||\^\^|<<|>>|<>|\[(?:[|?#@]|\$(?!"))|[^]`,
     ].join('|'),
     'iuy',
 );

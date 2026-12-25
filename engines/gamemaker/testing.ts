@@ -1,11 +1,13 @@
+import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
-import { beforeAll } from 'bun:test';
+import type { Row } from '#contract/rows';
+import { beforeAll, expect } from 'bun:test';
 import { pathToFileURL } from 'node:url';
 import { readReply } from '../shared/dotnet/replies';
 import { useEngine } from '../shared/testing';
 import { frameworkFolder, publishEngine } from './build';
-import { createGameMakerHandlers } from './handlers';
-import type { GameListing } from './rows';
+import { createGameMakerHandlers, type OpenGame } from './handlers';
+import { type GameListing, listRows } from './rows';
 import { type GameMakerExports, type GameMakerRuntime, loadRuntime } from './runtime';
 
 /** The options that a test connects the engine with. */
@@ -77,4 +79,107 @@ export function writeChunks(name: string, chunks: [name: string, body: Uint8Arra
     const length = new Blob(parts).size;
 
     return new File(['FORM', new Uint32Array([size ?? length]), ...parts], name);
+}
+
+/** The listing of a game without code and resources. */
+export const emptyListing: GameListing = {
+    displayName: null,
+    version: '2.3.0.0',
+    bytecodeVersion: 17,
+    isNative: false,
+    entries: [],
+    objects: [],
+    rooms: [],
+    scripts: [],
+    globalScripts: [],
+    timelines: [],
+    resources: {
+        sprites: [],
+        backgrounds: [],
+        sounds: [],
+        fonts: [],
+        paths: [],
+        shaders: [],
+        sequences: [],
+        animationCurves: [],
+        particleSystems: [],
+        extensions: [],
+    },
+};
+
+const eventTypes = { Create: 0, Destroy: 1, Step: 3 };
+
+/** The code of a test's game, with the names of the functions that each script or event declares. */
+export interface GameCode {
+    /** The scripts of a game before GameMaker Studio 2.3, each of which is 1 function. */
+    oldScripts?: string[];
+    /** Script file -> its functions, where `describe Button` is a function inside `Button`. */
+    scripts?: Record<string, string[]>;
+    /** Object -> its events -> the event's functions. */
+    objects?: Record<string, Partial<Record<keyof typeof eventTypes, string[]>>>;
+}
+
+/** Makes an open game whose GML the test writes itself. */
+export function createGame({ oldScripts = [], scripts = {}, objects = {} }: GameCode): OpenGame {
+    const entries: GameListing['entries'] = [];
+
+    function addEntry(name: string, functions: string[]): number {
+        const parent = entries.push({ name, parent: null, canDecompile: true }) - 1;
+        for (const functionName of functions) {
+            const isGlobal = name.startsWith('gml_GlobalScript_') && !functionName.includes(' ');
+            const suffix = isGlobal ? '' : `_${name}`;
+            entries.push({ name: `gml_Script_${functionName.replace(' ', '_')}${suffix}`, parent, canDecompile: false });
+        }
+
+        return parent;
+    }
+
+    const listing: GameListing = {
+        ...emptyListing,
+        entries,
+        scripts: oldScripts.map(name => ({ name, code: addEntry(`gml_Script_${name}`, []) })),
+        globalScripts: Object.entries(scripts).map(([name, functions]) => addEntry(`gml_GlobalScript_${name}`, functions)),
+        objects: Object.entries(objects).map(([name, events]) => ({
+            name,
+            events: Object.entries(events).map(([event, functions]) => {
+                const type = eventTypes[event as keyof typeof eventTypes];
+
+                return { type, subtype: 0, code: addEntry(`gml_Object_${name}_${event}_0`, functions) };
+            }),
+        })),
+    };
+
+    return { name: 'data.win', note: '', hasEscapes: true, ...listRows(listing) };
+}
+
+/** Finds the row whose path ends with the names, like `obj_enemy Create take_hit` or only `take_hit`. */
+export function findPath(rows: Row[], path: string): Row {
+    const row = rows.find(({ key }) => ` ${writePath(rows, key)}`.endsWith(` ${path}`));
+    if (!row) {
+        throw new Error(`the game doesn't have the row ${path}`);
+    }
+
+    return row;
+}
+
+/** Writes the names from the object, room or script of a row down to the row, like `obj_enemy Create take_hit`. */
+export function writePath(rows: Row[], key: number): string {
+    const { name, parent } = rows[key];
+
+    return parent < 0 || ['folder', 'section'].includes(rows[parent].kind) ? name : `${writePath(rows, parent)} ${name}`;
+}
+
+/**
+ * Returns the text of a document with the path of the function that each linked name points at after the name, like
+ * `take_hit<obj_enemy Create take_hit>(1)`.
+ */
+export function writeLinks(document: Document, fileId: number, rows: Row[]): string {
+    const links = readTokens(document).filter(({ flags }) => flags === 0);
+
+    return links.reduceRight((text, { start, length, kind, target }) => {
+        const row = rows.find(({ key }) => formatTarget({ fileId, key }) === target)!;
+        expect(kind).toBe('function');
+
+        return `${text.slice(0, start + length)}<${writePath(rows, row.key)}>${text.slice(start + length)}`;
+    }, document.text);
 }

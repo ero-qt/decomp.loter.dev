@@ -34,21 +34,40 @@ export interface GameListing {
     resources: ResourceLists;
 }
 
+/** A function that a code entry declares. */
+export interface RowFunction {
+    /** The function's row, which is the code's own row for a script with 1 function. */
+    row: Row;
+    /** The index of the function's own code entry. */
+    entry: number;
+    /** Whether the function isn't inside another function. */
+    isOutermost: boolean;
+}
+
 /** The code of a row with its own document. */
 export interface RowCode {
     /** The index of the code entry, which the export `Read` takes. */
     entry: number;
-    /** The rows of the functions that the code declares, which are the code's own row for a script with 1 function. */
-    functions: Row[];
+    functions: RowFunction[];
 }
+
+/** A name -> the row of the function that code can call by the name, or `null` when 2 functions have the name. */
+export type FunctionNames = Map<string, Row | null>;
 
 /** The rows of a game with the code of each row that has its own document and the facts of each resource's row. */
 export interface GameRows {
     rows: Row[];
     /** Row's key -> the row's code. */
     codes: Map<number, RowCode>;
+    /** The scripts and the functions of scripts that all code of the game can call. */
+    globals: FunctionNames;
     /** Row's key -> the facts that the row's description shows. */
     facts: Map<number, Facts>;
+}
+
+/** A function by its name in the GML, before the function has a row. */
+interface NamedFunction extends Omit<RowFunction, 'row'> {
+    name: string;
 }
 
 const scriptPrefix = 'gml_GlobalScript_';
@@ -65,6 +84,19 @@ function nameScript(name: string): string {
     return removePrefix(removePrefix(name, scriptPrefix), functionPrefix);
 }
 
+/**
+ * Finds the key of the row whose document has the text of a row's function, which is the function's own row or the row
+ * above.
+ */
+export function findCodeKey({ codes }: GameRows, { key, parent }: Row): number {
+    return codes.has(key) ? key : parent;
+}
+
+/** Adds a function's name, or drops the row of a name that another function has too. */
+export function addName(names: FunctionNames, row: Row) {
+    names.set(row.name, names.has(row.name) ? null : row);
+}
+
 // removes the function around a function from the end of its name, like `Button` from `draw_Button`
 function removeOuterName(name: string, functionNames: Set<string>): string {
     // starts at the first `_` because the names of the functions around the outer function follow its name
@@ -77,16 +109,16 @@ function removeOuterName(name: string, functionNames: Set<string>): string {
     return name;
 }
 
-// returns the names of the functions that a code entry declares without the entry and the function around them, which
-// the compiler writes after an `@` since 2024 and at the end before that. Leaves out each function and struct whose
-// name the compiler made up
-function nameFunctions(names: string[], parentName: string): string[] {
+// returns the functions that a code entry declares, each with its name without the entry and the function around it,
+// which the compiler writes after an `@` since 2024 and at the end before that. Leaves out each function and struct
+// whose name the compiler made up
+function nameFunctions(declared: { name: string; entry: number }[], parentName: string): NamedFunction[] {
     const isScript = parentName.startsWith(scriptPrefix);
-    const functions = names.map(name => {
+    const functions = declared.map(({ name, entry }) => {
         const [ownName, ...declarers] = removePrefix(name, functionPrefix).split('@');
         const endsWithParent = ownName.endsWith(`_${parentName}`);
 
-        return { name: endsWithParent ? ownName.slice(0, -parentName.length - 1) : ownName, declarers, endsWithParent };
+        return { name: endsWithParent ? ownName.slice(0, -parentName.length - 1) : ownName, entry, declarers, endsWithParent };
     });
     const functionNames = new Set(functions.map(({ name }) => name));
 
@@ -101,7 +133,12 @@ function nameFunctions(names: string[], parentName: string): string[] {
             || declarers.includes('anon')
         ))
         // leaves the name of an event's function alone because it ends with the event outside of another function too
-        .map(({ name, endsWithParent }) => isScript && endsWithParent ? removeOuterName(name, functionNames) : name);
+        .map(({ name, entry, declarers, endsWithParent }) => ({
+            name: isScript && endsWithParent ? removeOuterName(name, functionNames) : name,
+            entry,
+            // the name of a script's function only has the script when the function is inside another function
+            isOutermost: isScript ? !endsWithParent && declarers.length === 0 : declarers.length <= 1,
+        }));
 }
 
 /** Returns whether GameMaker: Studio 1 or an older version compiled a game. */
@@ -119,10 +156,12 @@ export function listRows(listing: GameListing): GameRows {
     const { entries, objects, rooms, scripts, globalScripts, timelines, resources } = listing;
     const rows: Row[] = [];
     const codes = new Map<number, RowCode>();
+    const globals: FunctionNames = new Map();
     const facts = new Map<number, Facts>();
     const listed = new Set<number>();
     const scriptFiles = new Set(globalScripts);
-    const functions = Map.groupBy(entries.filter(({ name, parent }) => name !== null && parent !== null), ({ parent }) => parent!);
+    const declaredFunctions = entries.flatMap(({ name, parent }, entry) => name === null || parent === null ? [] : [{ name, parent, entry }]);
+    const functions = Map.groupBy(declaredFunctions, ({ parent }) => parent);
 
     function add(kind: Kind, name: string, parent: number, detail = '', flags = 0): number {
         return rows.push({ kind, flags, parent, key: rows.length, name, detail, hiddenViews: 0 }) - 1;
@@ -137,8 +176,21 @@ export function listRows(listing: GameListing): GameRows {
         }
     }
 
-    function listFunctionNames(code: number): string[] {
-        return nameFunctions((functions.get(code) ?? []).map(({ name }) => name!), entries[code].name!);
+    function listFunctions(code: number): NamedFunction[] {
+        return nameFunctions(functions.get(code) ?? [], entries[code].name!);
+    }
+
+    // adds the code of a row and the names that all code of the game can call, which are the functions of a script or
+    // the script itself before 2.3
+    function setCode(row: number, entry: number, declared: RowFunction[]) {
+        codes.set(row, { entry, functions: declared });
+        if (entries[entry].name!.startsWith(scriptPrefix)) {
+            for (const { row: functionRow } of declared.filter(({ isOutermost }) => isOutermost)) {
+                addName(globals, functionRow);
+            }
+        } else if (rows[row].kind === 'function') {
+            addName(globals, rows[row]);
+        }
     }
 
     // adds a row for a code entry with a row for each function that the entry declares
@@ -149,8 +201,10 @@ export function listRows(listing: GameListing): GameRows {
 
         listed.add(code);
         const row = add(kind, name, parent, detail, documentFlags);
-        const functionRows = listFunctionNames(code).map(functionName => rows[add('function', functionName, row)]);
-        codes.set(row, { entry: code, functions: functionRows });
+        const declared = listFunctions(code).map(({ name: functionName, entry, isOutermost }) => {
+            return { row: rows[add('function', functionName, row)], entry, isOutermost };
+        });
+        setCode(row, code, declared);
     }
 
     // finds the name of each script by its code entry without the functions, which a game also has as scripts since 2.3
@@ -172,11 +226,12 @@ export function listRows(listing: GameListing): GameRows {
 
     // adds 1 row for a script file whose only function has the file's name, because the visitor reads the same text
     function addScript(code: number, name: string, parent: number) {
-        const functionNames = listFunctionNames(code);
-        if (functionNames.length === 1 && functionNames[0] === name) {
+        const declared = listFunctions(code);
+        if (declared.length === 1 && declared[0].name === name) {
+            const [{ entry, isOutermost }] = declared;
             listed.add(code);
             const row = add('function', name, parent, '', documentFlags);
-            codes.set(row, { entry: code, functions: [rows[row]] });
+            setCode(row, code, [{ row: rows[row], entry, isOutermost }]);
         } else {
             addCode(code, scriptFiles.has(code) ? 'resource' : 'function', name, parent);
         }
@@ -241,7 +296,7 @@ export function listRows(listing: GameListing): GameRows {
         }
     });
 
-    return { rows, codes, facts };
+    return { rows, codes, globals, facts };
 }
 
 /**

@@ -99,6 +99,27 @@ test('tokenize reads the code in the fields of a template string', () => {
     ]);
 });
 
+test('tokenize reads a template string at the start of an array', () => {
+    expect(readTokens('[$"{f("a")}", b] list[$ "c"]')).toEqual([
+        'symbol [',
+        'string $"',
+        'symbol {',
+        'identifier f',
+        'symbol (',
+        'string "a"',
+        'symbol )',
+        'symbol }',
+        'string "',
+        'symbol ,',
+        'identifier b',
+        'symbol ]',
+        'identifier list',
+        'symbol [$',
+        'string "c"',
+        'symbol ]',
+    ]);
+});
+
 test('tokenize reads the rest of a text with an unclosed string, comment or field', () => {
     expect(readTokens('a "b')).toEqual(['identifier a', 'string "b']);
     expect(readTokens('a "b\\')).toEqual(['identifier a', 'string "b\\']);

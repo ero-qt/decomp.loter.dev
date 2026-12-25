@@ -3,34 +3,9 @@ import { hasModifier } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { games } from './fixture';
 import { type GameListing, listRows, writeNote } from './rows';
-import { useGameMakerEngine } from './testing';
+import { emptyListing, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
-
-const emptyListing: GameListing = {
-    displayName: null,
-    version: '2.3.0.0',
-    bytecodeVersion: 17,
-    isNative: false,
-    entries: [],
-    objects: [],
-    rooms: [],
-    scripts: [],
-    globalScripts: [],
-    timelines: [],
-    resources: {
-        sprites: [],
-        backgrounds: [],
-        sounds: [],
-        fonts: [],
-        paths: [],
-        shaders: [],
-        sequences: [],
-        animationCurves: [],
-        particleSystems: [],
-        extensions: [],
-    },
-};
 
 // writes the entries of a listing from the name and the parent of each
 function writeEntries(...entries: [name: string | null, parent?: number][]): GameListing['entries'] {
@@ -78,6 +53,7 @@ test('rows of a GameMaker: Studio 1.4 game are its resources, objects with their
             'folder Objects',
             '  class obj_player',
             '    event Create',
+            '    event Alarm 0',
             '    event Step',
             'folder Rooms',
             '  resource room0',
@@ -125,6 +101,7 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '    event Create',
             '      function take_hit',
             '    event Destroy',
+            '    event Step',
             'folder Rooms',
             '  resource room0',
             '    event Creation Code',
@@ -347,7 +324,7 @@ test('only the row of a code entry has its own document, whose code is the entry
     const { rows, codes } = listRows({ ...emptyListing, entries, objects, rooms });
 
     expect(rows.filter(({ flags }) => hasModifier(flags, 'document')).map(({ name }) => name)).toEqual(['Create', 'Destroy', 'Creation Code']);
-    expect([...codes].map(([key, { entry, functions }]) => [key, entry, functions.map(row => row.key)])).toEqual([
+    expect([...codes].map(([key, { entry, functions }]) => [key, entry, functions.map(({ row }) => row.key)])).toEqual([
         [2, 0, [3]],
         [4, 0, [5]],
         [8, 2, []],
@@ -359,7 +336,7 @@ test('a script with only the function of its name has the document that declares
     const { rows, codes } = listRows({ ...emptyListing, entries, globalScripts: [0] });
 
     expect(rows[1]).toMatchObject({ kind: 'function', name: 'scr_hit' });
-    expect(codes.get(1)).toEqual({ entry: 0, functions: [rows[1]] });
+    expect(codes.get(1)).toEqual({ entry: 0, functions: [{ row: rows[1], entry: 1, isOutermost: true }] });
 });
 
 test("a script's row leaves out the prefix that the compiler adds, also for a script without a name", () => {

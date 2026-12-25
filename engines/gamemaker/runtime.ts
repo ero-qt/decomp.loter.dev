@@ -9,6 +9,10 @@ export interface GameMakerExports {
     List(fileId: number): string;
     /** Writes the GML of the code entry with the index. */
     Read(fileId: number, index: number): string;
+    /** Finds the code entries whose bytecode uses the function of the code entry with the index. */
+    FindUsers(fileId: number, index: number): string;
+    /** Lists the strings that the bytecode of each code entry pushes. */
+    ListStrings(fileId: number): string;
 }
 
 /** The .NET runtime in wasm with the engine's exports. */

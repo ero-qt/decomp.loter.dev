@@ -3,10 +3,12 @@ import { formatTarget } from '#contract/document';
 import type { Description, Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows, type Row } from '#contract/rows';
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
+import { describeRow } from './describe';
 import { games } from './fixture';
 import { createGameMakerHandlers } from './handlers';
-import { loadTestRuntime, useGameMakerEngine } from './testing';
+import type { GameMakerExports } from './runtime';
+import { createGame, findPath, loadTestRuntime, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
 
@@ -18,14 +20,52 @@ async function openGame(engine: Engine, file: File) {
     return { fileId, rows: readRows(await engine.list(fileId)), describe };
 }
 
-test("gamemaker engine describes each row of a game with the row's name and the row above", async () => {
+test("gamemaker engine describes each row that isn't a function with the row's name and the row above", async () => {
     const { rows, describe } = await openGame(connect(), games.studio2);
+    const others = rows.filter(({ kind }) => kind !== 'function');
 
-    const described = await Promise.all(rows.map(describe));
+    const described = await Promise.all(others.map(describe));
 
     expect(described.map(description => [description?.text, description?.container])).toEqual(
-        rows.map(({ name, parent }) => [name, rows[parent]?.name ?? null]),
+        others.map(({ name, parent }) => [name, rows[parent]?.name ?? null]),
     );
+});
+
+test("gamemaker engine describes a function with the function's declaration and the row above", async () => {
+    const { rows, describe } = await openGame(connect(), games.studio2);
+
+    const described = await Promise.all(rows.filter(({ kind }) => kind === 'function').map(describe));
+
+    expect(described.map(description => [description?.text, description?.container])).toEqual([
+        ['function take_hit(arg0)', 'Create'],
+        ['function scr_announce(arg0, arg1)', 'Scripts'],
+        ['function Shape(arg0) constructor', 'scr_button'],
+        ['function describe()', 'scr_button'],
+        ['function Button(arg0) : Shape(arg0) constructor', 'scr_button'],
+        ['function describe()', 'scr_button'],
+        ['function scr_damage(arg0, arg1)', 'Scripts'],
+        ['function text_width(arg0)', 'scr_text'],
+        ['function text_center(arg0)', 'scr_text'],
+    ]);
+});
+
+test('gamemaker engine describes a script of GameMaker: Studio 1 with its name', async () => {
+    const { rows, describe } = await openGame(connect(), games.studio1);
+
+    expect(await describe(rows.find(({ name }) => name === 'scr_damage')!)).toEqual({
+        text: 'scr_damage', container: 'Scripts', facts: [], missingFile: null,
+    });
+});
+
+test("gamemaker engine describes a function of code that doesn't decompile with the function's name", async () => {
+    const read = mock((_: number, _index: number) => JSON.stringify({ error: "The engine can't write the GML." }));
+    const game = createGame({ scripts: { scr_text: ['text_width', 'text_center'] } });
+    const row = findPath(game.rows, 'text_width');
+
+    const description = await describeRow({ fileId: 1, game, row }, async () => ({ Read: read }) as Partial<GameMakerExports> as GameMakerExports);
+
+    expect(description.text).toBe('text_width');
+    expect(read.mock.calls).toEqual([[1, 0]]);
 });
 
 test('gamemaker engine describes a resource with its facts and any other row without facts', async () => {
@@ -41,7 +81,7 @@ test('gamemaker engine describes a resource with its facts and any other row wit
     expect(await describeName('fnt_menu')).toEqual(createDescription('fnt_menu', 'Fonts', ['font', 'Arial 12']));
     expect(await describeName('pth_patrol')).toEqual(createDescription('pth_patrol', 'Paths'));
     expect(await describeName('Resources')).toEqual(createDescription('Resources', null));
-    expect(await describeName('take_hit')).toEqual(createDescription('take_hit', 'Create'));
+    expect(await describeName('take_hit')).toEqual(createDescription('function take_hit(arg0)', 'Create'));
 });
 
 test("gamemaker engine doesn't describe a local, a symbol outside the open files, an unknown row or a closed game's row", async () => {

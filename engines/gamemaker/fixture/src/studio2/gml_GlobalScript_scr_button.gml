@@ -22,6 +22,7 @@ function Button(arg0) : Shape(arg0) constructor
             draw_text(8, 8, "Button");
         }
     };
+    title = describe();
     
     function describe()
     {

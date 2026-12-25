@@ -1,88 +1,88 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
 import type { Row } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
-import { type GmlToken, tokenize } from './gml';
+import { type GmlFunction, readFunctions } from './functions';
+import type { OpenGame } from './handlers';
+import { findFunction, listObjectNames } from './links';
+import type { RowFunction } from './rows';
 
-// finds the last token of the function at the index, which is the first `}` outside the function's other brackets, or
-// the last token of the text for an unclosed function
-function findFunctionEnd(tokens: GmlToken[], start: number): number {
-    let depth = 0;
-    for (let index = start; index < tokens.length; index++) {
-        const { type, text } = tokens[index];
-        if (type !== 'symbol') {
-            continue;
-        }
+// ends an empty text with a line end too because the page takes an empty text for a document that it still reads
+function normalizeLineEnds(source: string): string {
+    const lines = source.replace(/\r\n?/g, '\n');
 
-        if (text === '(' || text === '{') {
-            depth++;
-        } else if (text === ')' || text === '}') {
-            depth--;
-            if (depth === 0 && text === '}') {
-                return index;
-            }
-        }
-    }
-
-    return tokens.length - 1;
+    return lines.endsWith('\n') ? lines : `${lines}\n`;
 }
 
-// finds the names at which a text declares its functions, each with its places in the order of the text. Skips the
-// functions inside a function without a name because they don't have a row. Puts a name after `function` before a name
-// that gets a function as its value, like `area` in `area = function()`, because the compiler makes up the name of such
-// a function before 2024
-function findNames(text: string, hasEscapes: boolean): Map<string, GmlToken[]> {
-    const tokens = tokenize(text, hasEscapes).filter(({ type }) => type !== 'comment');
-    const declared: GmlToken[] = [];
-    const assigned: GmlToken[] = [];
+// finds the row of each function in the order of the text. Skips the functions inside a function without a name because
+// they don't have a row. Puts a name after `function` before a name that gets a function as its value, like `area` in
+// `area = function()`, because the compiler makes up the name of such a function before 2024
+function matchRows(functions: GmlFunction[], rowFunctions: RowFunction[]): Map<GmlFunction, Row> {
+    const named = functions.filter(({ name, isInUnnamed }) => name && !isInUnnamed);
+    const ordered = [...named.filter(({ isDeclared }) => isDeclared), ...named.filter(({ isDeclared }) => !isDeclared)];
+    const functionsByName = Map.groupBy(ordered, ({ name }) => name!.text);
+    const matched = new Map<GmlFunction, Row>();
 
-    for (let index = 0; index < tokens.length; index++) {
-        if (tokens[index].type !== 'keyword' || tokens[index].text !== 'function') {
-            continue;
+    for (const { row } of rowFunctions) {
+        const gmlFunction = functionsByName.get(row.name)?.shift();
+        if (gmlFunction) {
+            matched.set(gmlFunction, row);
         }
-
-        const next = tokens[index + 1];
-        if (next?.type === 'identifier') {
-            declared.push(next);
-            continue;
-        }
-
-        const name = tokens[index - 2];
-        const sign = tokens[index - 1]?.text;
-        // leaves out the `b` of `a ? b : function()`, which isn't the name of a struct's member
-        const isMember = sign === ':' && ['{', ','].includes(tokens[index - 3]?.text);
-        if (name?.type === 'identifier' && (sign === '=' || isMember)) {
-            assigned.push(name);
-        }
-
-        index = findFunctionEnd(tokens, index);
     }
 
-    return Map.groupBy([...declared, ...assigned], ({ text }) => text);
+    return matched;
 }
 
 /**
- * Writes the document of a code entry's row from the entry's GML, with a token at the name of each function. Declares
- * the row itself and each function without a name in the text with an empty token at the start of the text. A script
- * with 1 function can have the same row as that function.
+ * Lists the tokens of the document of a code entry's row with the document's text, from the entry's GML. Declares the
+ * row itself and each function without a name in the text with an empty token at the start of the text. A script with 1
+ * function can have the same row as that function. Links each other name that means a function to the function's row.
  */
-export function writeDocument(fileId: number, source: string, hasEscapes: boolean, row: Row, functions: Row[]): Document {
-    // ends an empty text with a line end too because the page takes an empty text for a document that it still reads
-    const lines = source.replace(/\r\n?/g, '\n');
-    const text = lines.endsWith('\n') ? lines : `${lines}\n`;
+export function listTokens(fileId: number, source: string, game: OpenGame, key: number): { text: string; tokens: Token[] } {
+    const text = normalizeLineEnds(source);
+    const row = game.rows[key];
+    const rowFunctions = game.codes.get(key)!.functions;
+    const { functions, names } = readFunctions(text, game.hasEscapes);
+    const functionRows = matchRows(functions, rowFunctions);
 
-    function declare({ kind, key }: Row, start = 0, length = 0): Token {
-        return { start, length, kind, flags: flagsOf('', 'declaration'), target: formatTarget({ fileId, key }) };
-    }
+    const places = new Map([...functionRows].map(([{ name }, functionRow]) => [functionRow, name!]));
+    const declaredRows = new Set([row, ...rowFunctions.map(({ row: functionRow }) => functionRow)]);
+    const tokens = [...declaredRows].map((declared): Token => {
+        const name = places.get(declared);
+        const target = formatTarget({ fileId, key: declared.key });
 
-    const names = findNames(text, hasEscapes);
-    const tokens = functions.includes(row) ? [] : [declare(row)];
-    for (const functionRow of functions) {
-        const name = names.get(functionRow.name)?.shift();
-        tokens.push(declare(functionRow, name?.start, name?.text.length));
+        return { start: name?.start ?? 0, length: name?.text.length ?? 0, kind: declared.kind, flags: flagsOf('', 'declaration'), target };
+    });
+
+    const objectNames = listObjectNames(game, row);
+    for (const name of names) {
+        const used = findFunction(name, functionRows, game.globals, objectNames);
+        if (used) {
+            const { start, text: { length } } = name.token;
+            tokens.push({ start, length, kind: 'function', flags: 0, target: formatTarget({ fileId, key: used.key }) });
+        }
     }
 
     // puts the empty tokens before a name that is at the start of the text too
     tokens.sort((first, second) => first.start - second.start || first.length - second.length);
 
+    return { text, tokens };
+}
+
+/** Writes the document of a code entry's row from the entry's GML. */
+export function writeDocument(fileId: number, source: string, game: OpenGame, key: number): Document {
+    const { text, tokens } = listTokens(fileId, source, game, key);
+
     return writeTokens(text, tokens, []);
+}
+
+/**
+ * Finds the declaration of a function in the GML of the code entry that declares the function, like
+ * `function scr_damage(arg0, arg1)`. Returns `undefined` for a function without a name in the text.
+ */
+export function findDeclaration(source: string, hasEscapes: boolean, rowFunctions: RowFunction[], row: Row): string | undefined {
+    const text = normalizeLineEnds(source);
+    const matched = matchRows(readFunctions(text, hasEscapes).functions, rowFunctions);
+    const [gmlFunction] = [...matched].find(([, functionRow]) => functionRow === row) ?? [];
+
+    return gmlFunction && text.slice(gmlFunction.start, gmlFunction.end);
 }

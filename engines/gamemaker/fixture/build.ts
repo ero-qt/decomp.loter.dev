@@ -18,6 +18,7 @@ export const gameNames = [
     'studio2.win',
     'studio2022.win',
     'studio2023.win',
+    'studio2024.win',
     'native.win',
 ];
 

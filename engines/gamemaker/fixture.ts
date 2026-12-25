@@ -27,6 +27,8 @@ export const games = {
     studio2022: await readGame('studio2022.win'),
     /** A game like GameMaker 2023.4 writes, whose code has template strings. */
     studio2023: await readGame('studio2023.win'),
+    /** A game like GameMaker 2024.4 writes, whose code pushes a function as a reference. */
+    studio2024: await readGame('studio2024.win'),
     /** A game like YoYo Compiler writes, without bytecode because its code is native. */
     native: await readGame('native.win'),
 };
@@ -40,4 +42,5 @@ export const fixture = {
     // the start of an AIFF sound file, which has the same magic as a game
     foreign: new File(['FORM', new Uint8Array([0, 0, 0, 30]), 'AIFFCOMM'], 'sound.aiff'),
     symbol: 'Objects.obj_player.Create',
+    string: 'héllo ✓',
 } satisfies Fixture;

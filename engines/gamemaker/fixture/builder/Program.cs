@@ -24,6 +24,7 @@ internal static class Program
         Write(BuildStudio2(sources), Path.Join(output, "studio2.win"));
         Write(BuildStudio2022(sources), Path.Join(output, "studio2022.win"));
         Write(BuildStudio2023(sources), Path.Join(output, "studio2023.win"));
+        Write(BuildStudio2024(sources), Path.Join(output, "studio2024.win"));
         Write(BuildNative(), Path.Join(output, "native.win"));
     }
 
@@ -134,6 +135,21 @@ internal static class Program
 
         ImportCode(data, Path.Join(sources, "studio2023"));
         AddMedia(data, textureCount: 1);
+
+        return data;
+    }
+
+    // builds a game like GameMaker 2024.4, whose version only shows in the references to functions that its code pushes
+    private static UndertaleData BuildStudio2024(string sources)
+    {
+        UndertaleData data = CreateGame("Studio 2024 fixture");
+        MakeStudio2(data, new(major: 2024, minor: 4));
+        data.SetLTS(false);
+        data.Functions.EnsureDefined("method", data.Strings);
+
+        // compiles the script first because the compiler only writes a reference to a function whose script the game has
+        ImportCode(data, Path.Join(sources, "studio2023"));
+        ImportCode(data, Path.Join(sources, "studio2024"));
 
         return data;
     }

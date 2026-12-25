@@ -44,4 +44,16 @@ public static partial class Exports
     {
         return ReplyJson.Write(() => _session.Read(fileId, index), ReplyJson.Default.ReplyString);
     }
+
+    [JSExport]
+    public static string FindUsers(int fileId, int index)
+    {
+        return ReplyJson.Write(() => _session.FindUsers(fileId, index), ReplyJson.Default.ReplyListFunctionUser);
+    }
+
+    [JSExport]
+    public static string ListStrings(int fileId)
+    {
+        return ReplyJson.Write(() => _session.ListStrings(fileId), ReplyJson.Default.ReplyListCodeStrings);
+    }
 }

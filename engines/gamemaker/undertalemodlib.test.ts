@@ -6,6 +6,8 @@ import { readReply } from '../shared/dotnet/replies';
 import { frameworkFolder } from './build';
 import { fixtureFolder, games } from './fixture';
 import { buildFixture, gameNames } from './fixture/build';
+import type { FunctionUser } from './references';
+import type { CodeStrings } from './strings';
 import { breakFirstCode, decompileAll, findItem, loadTestRuntime, readListing } from './testing';
 
 const { exports: engine } = await loadTestRuntime();
@@ -41,10 +43,11 @@ test('a GameMaker: Studio 1.4 game opens with its version, its code entries and 
         { name: 'gml_RoomCC_room0_0_Create', parent: null, canDecompile: true },
         { name: 'gml_Room_room0_Create', parent: null, canDecompile: true },
         { name: 'gml_Timeline_tl_intro_30', parent: null, canDecompile: true },
+        { name: 'gml_Object_obj_player_Alarm_0', parent: null, canDecompile: true },
         { name: 'gml_Script_scr_announce', parent: null, canDecompile: true },
         { name: 'gml_Script_scr_damage', parent: null, canDecompile: true },
     ]);
-    expect(objects).toEqual([{ name: 'obj_player', events: [{ type: 0, subtype: 0, code: 0 }, { type: 3, subtype: 0, code: 1 }] }]);
+    expect(objects).toEqual([{ name: 'obj_player', events: [{ type: 0, subtype: 0, code: 0 }, { type: 2, subtype: 0, code: 5 }, { type: 3, subtype: 0, code: 1 }] }]);
     expect(rooms).toEqual([
         { name: 'room0', creationCode: 3, instances: [{ id: 100000, object: 'obj_player', creationCode: 2, preCreateCode: null }] },
     ]);
@@ -202,7 +205,7 @@ test('Read returns an error for a function that a script declares, whose text is
 test('Read returns an error for an index without a code entry', async () => {
     await open(1, games.studio1);
 
-    expect(readReply(engine.Read(1, 7)).error).toBe("studio1.win doesn't have a code entry with the index 7.");
+    expect(readReply(engine.Read(1, 8)).error).toBe("studio1.win doesn't have a code entry with the index 8.");
     expect(readReply(engine.Read(1, -1)).error).toBe("studio1.win doesn't have a code entry with the index -1.");
 });
 
@@ -223,6 +226,83 @@ test('Read returns an error for a code entry without a name', async () => {
 
     expect(list(2).entries[index]).toEqual({ name: null, parent: null, canDecompile: false });
     expect(readReply(engine.Read(2, index)).error).toBe(`nameless.win has a code entry without a name at the index ${index}.`);
+});
+
+test.each([
+    [
+        'studio1',
+        'gml_Script_scr_damage',
+        [['gml_Object_obj_player_Step_0', false], ['gml_Timeline_tl_intro_30', false], ['gml_Object_obj_player_Alarm_0', true]],
+    ],
+    // leaves out the timeline, which passes the number of scr_announce to another script
+    [
+        'studio1',
+        'gml_Script_scr_announce',
+        [['gml_Room_room0_Create', false], ['gml_Object_obj_player_Alarm_0', true], ['gml_Script_scr_damage', false]],
+    ],
+    [
+        'studio2',
+        'gml_Script_scr_damage',
+        [['gml_Object_obj_player_Step_0', false], ['gml_Timeline_tl_intro_30', false], ['gml_GlobalScript_scr_damage', true]],
+    ],
+    ['studio2', 'gml_Script_text_width', [['gml_GlobalScript_scr_text', true]]],
+    ['studio2023', 'gml_Script_write_score', [['gml_GlobalScript_scr_score', true], ['gml_Object_obj_player_Create_0', false]]],
+    [
+        'studio2024',
+        'gml_Script_write_score',
+        [['gml_GlobalScript_scr_score', true], ['gml_Object_obj_player_Create_0', false], ['gml_Object_obj_player_Step_0', false]],
+    ],
+] as const)('FindUsers finds the code entries of the %s game that call or push %s', async (game, name, expected) => {
+    await open(1, games[game]);
+    const { entries } = list(1);
+
+    const users = readReply<FunctionUser[]>(engine.FindUsers(1, entries.findIndex(entry => entry.name === name))).value!;
+
+    expect(users.map(({ code, needsCheck }) => [entries[code].name, needsCheck])).toEqual(expected.map(user => [...user]));
+});
+
+test("FindUsers finds a call that a game's list of functions leaves out", async () => {
+    const bytes = await games.studio2023.bytes();
+    const view = new DataView(bytes.buffer);
+    // leaves out the last of the 2 places that use `gml_Script_write_score`, the third function of the list
+    const count = Buffer.from(bytes).indexOf('FUNC') + 12 + 2 * 12 + 4;
+    expect(view.getUint32(count, true)).toBe(2);
+    view.setUint32(count, 1, true);
+    await open(1, new File([bytes], 'functions.win'));
+
+    expect(decompileAll(engine, 1)).toEqual(await readSources('studio2023'));
+    expect(readReply<FunctionUser[]>(engine.FindUsers(1, 1)).value).toEqual([{ code: 0, needsCheck: true }, { code: 2, needsCheck: false }]);
+});
+
+test("ListStrings returns each entry's own strings with the entries around it", async () => {
+    await open(1, games.studio2);
+    const { entries } = list(1);
+
+    const listed = readReply<CodeStrings[]>(engine.ListStrings(1)).value!;
+
+    expect(listed.map(({ codes, strings }) => [...codes.map(code => entries[code].name), ...strings])).toEqual([
+        ['gml_Room_room0_Create', 'welcome'],
+        ['gml_Script_scr_announce', 'gml_GlobalScript_scr_announce', ': '],
+        ['gml_Script_describe_Shape_gml_GlobalScript_scr_button', 'gml_Script_Shape', 'gml_GlobalScript_scr_button', 'function fake()'],
+        [
+            'gml_Script_anon____struct___0_Button_gml_GlobalScript_scr_button_1____struct___0_Button_gml_GlobalScript_scr_button',
+            'gml_Script____struct___0_Button_gml_GlobalScript_scr_button',
+            'gml_Script_Button',
+            'gml_GlobalScript_scr_button',
+            'Button',
+        ],
+        ['gml_Script_describe_Button_gml_GlobalScript_scr_button', 'gml_Script_Button', 'gml_GlobalScript_scr_button', 'Button'],
+        ['gml_Script_scr_damage', 'gml_GlobalScript_scr_damage', 'héllo ✓'],
+    ]);
+});
+
+test('FindUsers and ListStrings return an error for a closed game and FindUsers for an index without a code entry', async () => {
+    await open(1, games.native);
+
+    expect(readReply(engine.ListStrings(1))).toEqual({ value: [] });
+    expect(readReply(engine.FindUsers(1, 0)).error).toBe("native.win doesn't have a code entry with the index 0.");
+    expect(readReply(engine.ListStrings(2)).error).toBe("The GameMaker engine doesn't have an open file with the id 2.");
+    expect(readReply(engine.FindUsers(2, 0)).error).toBe("The GameMaker engine doesn't have an open file with the id 2.");
 });
 
 test('Open returns an error for a game with the same code entry twice', async () => {

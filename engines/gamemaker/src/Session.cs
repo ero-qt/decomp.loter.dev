@@ -69,6 +69,26 @@ internal sealed class Session
         return FindGame(fileId).Decompile(index);
     }
 
+    /// <summary>
+    ///     Finds the code entries whose bytecode uses the function of a code entry.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    ///     The session doesn't have a game with the id, or the game doesn't have a code entry with the index.
+    /// </exception>
+    public List<FunctionUser> FindUsers(int fileId, int index)
+    {
+        return FindGame(fileId).FindUsers(index);
+    }
+
+    /// <summary>
+    ///     Lists the strings that the bytecode of each code entry pushes.
+    /// </summary>
+    /// <exception cref="ArgumentException">The session doesn't have a game with the id.</exception>
+    public List<CodeStrings> ListStrings(int fileId)
+    {
+        return FindGame(fileId).ListStrings();
+    }
+
     private Game FindGame(int fileId)
     {
         if (!_games.TryGetValue(fileId, out Game? game))

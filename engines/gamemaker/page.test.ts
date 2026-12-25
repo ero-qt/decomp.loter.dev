@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readCursor, readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import { findWord, readCursor, readHover, readLines, readReferences, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
 import { dropFiles, expandRows, findRow, readRowTexts } from '../../shell/tree-testing';
 import { games } from './fixture';
@@ -88,6 +88,33 @@ test("clicked function opens the code that declares it with the cursor on the fu
     await findRow(page, 'scr_damage').click();
     await waitForTabs(page, 'About', 'scr_damage.gml');
     expect(await readUntil(() => readCursor(page), 'Ln 1, Col 10')).toBe('Ln 1, Col 10');
+}, testTimeoutMs * 2);
+
+test("hover on a call shows the function's declaration, F12 opens the function and Shift+F12 lists its users", async () => {
+    const { page, violations } = await openWorkbench();
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Objects', 'obj_player');
+    await findRow(page, 'Step').dblclick();
+    await waitForTabs(page, 'About', 'obj_player Step.gml');
+
+    // waits for the grammar's colors because the hover needs the name in an element of its own
+    await readUntil(async () => (await readWordColor(page, 'scr_damage(id, 3)', 'scr_damage')) !== undefined, true);
+
+    expect(await readHover(page, 'scr_damage(id, 3)', 'scr_damage')).toEqual(['function scr_damage(arg0, arg1)', 'in Scripts']);
+
+    await findWord(page, 'scr_damage(id, 3)', 'scr_damage').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'obj_player Step.gml', 'scr_damage.gml');
+    expect(await readUntil(() => readCursor(page), 'Ln 1, Col 10')).toBe('Ln 1, Col 10');
+
+    await page.keyboard.press('Shift+F12');
+    expect(await readReferences(page)).toEqual([
+        'obj_player Step.gml 1',
+        'scr_damage.gml 1',
+        'function scr_damage(arg0, arg1)',
+        'tl_intro Moment 30.gml 1',
+    ]);
+    expect(violations).toEqual([]);
 }, testTimeoutMs * 2);
 
 test("tab of an event's or an instance's code shows the object or the room too", async () => {

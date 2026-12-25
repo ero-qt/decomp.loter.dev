@@ -4,15 +4,17 @@ import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { findDocumentRowReply } from '../shared/refusals';
-import { describeTarget } from './describe';
+import { describeRow, findTargetRow } from './describe';
 import { writeDocument } from './document';
 import { claimsGame, readGame, refusals } from './files';
 import manifest from './manifest.json' with { type: 'json' };
+import { findUsers } from './references';
 import { type GameListing, type GameRows, isBeforeStudio2, listRows, writeNote } from './rows';
 import type { GameMakerRuntime } from './runtime';
+import { type CodeStrings, listStrings } from './strings';
 
 /** An open game, whose code the runtime keeps. */
-interface OpenGame extends GameRows {
+export interface OpenGame extends GameRows {
     name: string;
     /** The text on the file's row. */
     note: string;
@@ -96,26 +98,41 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
                     return row;
                 }
 
-                const { entry, functions } = game.codes.get(key)!;
-                const source = readReply<string>((await loadExports()).Read(fileId, entry));
+                const source = readReply<string>((await loadExports()).Read(fileId, game.codes.get(key)!.entry));
                 if (source.error !== undefined) {
                     return source;
                 }
 
-                return ok(writeDocument(fileId, source.value, game.hasEscapes, row.value, functions));
+                return ok(writeDocument(fileId, source.value, game, key));
             });
         },
-        describe(target, view) {
-            return views.includes(view) ? ok(describeTarget(games, target)) : refusals.view(view);
+        async describe(target, view) {
+            if (!views.includes(view)) {
+                return refusals.view(view);
+            }
+
+            const found = findTargetRow(games, target);
+
+            return ok(found ? await describeRow(found, loadExports) : null);
         },
-        resolve() {
-            return ok(null);
+        resolve(target) {
+            return ok(findTargetRow(games, target) ? target : null);
         },
-        findReferences(_, view) {
-            return views.includes(view) ? ok([]) : refusals.view(view);
+        async findReferences(target, view, signal) {
+            if (!views.includes(view)) {
+                return refusals.view(view);
+            }
+
+            const found = findTargetRow(games, target);
+
+            return ok(found ? await findUsers(await loadExports(), found, signal) : []);
         },
         listStrings(fileId) {
-            return handleGame(fileId, () => ok([]));
+            return handleGame(fileId, async game => {
+                const strings = readReply<CodeStrings[]>((await loadExports()).ListStrings(fileId));
+
+                return strings.error === undefined ? ok(listStrings(fileId, game, strings.value)) : strings;
+            });
         },
     });
 }

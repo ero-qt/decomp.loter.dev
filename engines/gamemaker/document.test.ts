@@ -1,31 +1,24 @@
 import { type Document, formatTarget, readTokens } from '#contract/document';
 import { findDocumentRow, readRows, type Row } from '#contract/rows';
-import { flagsOf, hasModifier, modifiersOf } from '#contract/symbols';
+import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { writeDocument } from './document';
+import { findDeclaration, writeDocument } from './document';
 import { games } from './fixture';
-import { useGameMakerEngine } from './testing';
+import type { OpenGame } from './handlers';
+import { createGame, findPath, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
 
-// makes the row of an event with the rows of the functions that it declares
-function makeRows(...functionNames: string[]): [row: Row, functions: Row[]] {
-    const [row, ...functions] = ['Create', ...functionNames].map((name, key): Row => ({
-        kind: key === 0 ? 'event' : 'function',
-        flags: key === 0 ? flagsOf('', 'document') : 0,
-        parent: key === 0 ? -1 : 0,
-        key,
-        name,
-        detail: '',
-        hiddenViews: 0,
-    }));
+// makes a game with an event that declares the functions
+function createEvent(...functionNames: string[]): [game: OpenGame, key: number] {
+    const game = createGame({ objects: { obj_player: { Create: functionNames } } });
 
-    return [row, functions];
+    return [game, findPath(game.rows, 'obj_player Create').key];
 }
 
-// reads each token as the name of the row that it declares, the text's line up to the token and the token's text
+// reads each declaration as the name of the row that it declares, the text's line up to the token and the token's text
 function readDeclarations({ text, ...document }: Document, fileId: number, rows: Row[]): [name: string, before: string, text: string][] {
-    return readTokens({ text, ...document }).map(({ start, length, kind, flags, target }) => {
+    return readTokens({ text, ...document }).filter(({ flags }) => flags !== 0).map(({ start, length, kind, flags, target }) => {
         const row = rows.find(({ key }) => formatTarget({ fileId, key }) === target)!;
         expect([kind, modifiersOf(flags)]).toEqual([row.kind, ['declaration']]);
 
@@ -34,9 +27,9 @@ function readDeclarations({ text, ...document }: Document, fileId: number, rows:
 }
 
 function declare(source: string, ...functionNames: string[]) {
-    const [row, functions] = makeRows(...functionNames);
+    const [game, key] = createEvent(...functionNames);
 
-    return readDeclarations(writeDocument(1, source, true, row, functions), 1, [row, ...functions]);
+    return readDeclarations(writeDocument(1, source, game, key), 1, game.rows);
 }
 
 async function openGame(file: File) {
@@ -73,7 +66,7 @@ test('gamemaker engine writes the GML of an event, an empty event and a timeline
 
     expect(await read('Alarm 0')).toBe('steps = 0;\n');
     expect(await read('Destroy')).toBe('\n');
-    expect(await read('Moment 30')).toBe('steps = 30;\n');
+    expect(await read('Moment 30')).toBe('steps = 30;\nscript_execute(scr_damage, id, 0);\n');
 });
 
 test.each([
@@ -89,7 +82,8 @@ test.each([
     const document = await engine.read(fileId, rows.find(row => row.name === 'Creation Code')!.key, 'gml');
 
     expect(document.text).toBe(`global.lives_left = 3;\nscr_announce(${literal}, global.lives_left);\n`);
-    expect(readTokens(document)).toHaveLength(1);
+    // has the event's own token and the link of `scr_announce`
+    expect(readTokens(document).map(({ start }) => start)).toEqual([0, document.text.indexOf('scr_announce')]);
 });
 
 test('writeDocument declares a function at the name that a variable, a static or a struct member gives it', () => {
@@ -159,7 +153,7 @@ function open() { function draw() {} }
         ['open', 'function ', 'open'],
         ['draw', 'function open() { function ', 'draw'],
     ]);
-    expect(readTokens(writeDocument(1, source, true, ...makeRows('react'))).at(-1)!.start).toBe(source.lastIndexOf('react'));
+    expect(readTokens(writeDocument(1, source, ...createEvent('react'))).at(-1)!.start).toBe(source.lastIndexOf('react'));
 });
 
 test('writeDocument declares a function after an unclosed function without a name at the start of the text', () => {
@@ -171,16 +165,40 @@ test('writeDocument declares a function whose name starts the text after the tok
 });
 
 test('writeDocument writes the line ends of strings and of the text as the page needs them', () => {
-    const [row, functions] = makeRows('hit');
-    const document = writeDocument(1, 'say("a\r\nb\rc\nfunction hit()")\r\nfunction hit()', false, row, functions);
+    const [game, key] = createEvent('hit');
+    const document = writeDocument(1, 'say("a\r\nb\rc\nfunction hit()")\r\nfunction hit()', { ...game, hasEscapes: false }, key);
 
     expect(document.text).toBe('say("a\nb\nc\nfunction hit()")\nfunction hit()\n');
     expect(readTokens(document).map(({ start }) => start)).toEqual([0, 37]);
 });
 
 test('writeDocument reads the strings of GameMaker: Studio 1 without escapes', () => {
-    const [row, functions] = makeRows('hit');
+    const [game, key] = createEvent('hit');
     const source = `path = "C:\\"; say('function hit()');\nfunction hit()\n`;
 
-    expect(readTokens(writeDocument(1, source, false, row, functions)).at(-1)!.start).toBe(source.lastIndexOf('hit'));
+    expect(readTokens(writeDocument(1, source, { ...game, hasEscapes: false }, key)).at(-1)!.start).toBe(source.lastIndexOf('hit'));
 });
+
+for (const { place, source, name, expected } of [
+    { place: 'a function', source: 'x = 1;\nfunction hit(arg0, arg1)\n{\n}', name: 'hit', expected: 'function hit(arg0, arg1)' },
+    {
+        place: 'a constructor that inherits from another one',
+        source: 'function Button(arg0) : Shape(arg0, {}) constructor\n{\n}',
+        name: 'Button',
+        expected: 'function Button(arg0) : Shape(arg0, {}) constructor',
+    },
+    { place: 'a function that a variable gets', source: 'static area = function()\n{\n};', name: 'area', expected: 'area = function()' },
+    {
+        place: 'a function in a struct',
+        source: 'loot = \n{\n    drop: function(arg0)\n    {\n    }\n};',
+        name: 'drop',
+        expected: 'drop: function(arg0)',
+    },
+    { place: 'a function whose name the text has only in a string', source: 'say("function hit()");', name: 'hit', expected: undefined },
+]) {
+    test(`findDeclaration returns the text before the code of ${place}`, () => {
+        const [{ rows, codes }, key] = createEvent(name);
+
+        expect(findDeclaration(source, true, codes.get(key)!.functions, findPath(rows, name))).toBe(expected!);
+    });
+}

@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Underanalyzer.Decompiler;
 using UndertaleModLib;
 using UndertaleModLib.Decompiler;
+using UndertaleModLib.Models;
 
 namespace Decomp.GameMaker;
 
@@ -71,10 +73,7 @@ internal sealed class Game
     /// <exception cref="BadImageFormatException">The code entry has bytecode that the engine can't read.</exception>
     public string Decompile(int index)
     {
-        if (_context is null || index < 0 || index >= _data.Code.Count || _data.Code[index] is not { } code)
-        {
-            throw new ArgumentException($"{_name} doesn't have a code entry with the index {index}.");
-        }
+        UndertaleCode code = FindCode(index);
 
         if (code.Name?.Content is not { } codeName)
         {
@@ -89,11 +88,38 @@ internal sealed class Game
         // wraps the decompiler's exception because it throws many types for bytecode that it can't read
         try
         {
-            return new DecompileContext(_context, code, new DecompileSettings()).DecompileToString();
+            return new DecompileContext(_context!, code, new DecompileSettings()).DecompileToString();
         }
         catch (Exception exception)
         {
             throw new BadImageFormatException($"The engine can't write the GML of {codeName}.", exception);
         }
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode uses the function of a code entry.
+    /// </summary>
+    /// <exception cref="ArgumentException">The game doesn't have a code entry with the index.</exception>
+    public List<FunctionUser> FindUsers(int index)
+    {
+        return new BytecodeReader(_data, _context).FindUsers(FindCode(index));
+    }
+
+    /// <summary>
+    ///     Lists the strings that the bytecode of each code entry pushes.
+    /// </summary>
+    public List<CodeStrings> ListStrings()
+    {
+        return new BytecodeReader(_data, _context).ListStrings();
+    }
+
+    private UndertaleCode FindCode(int index)
+    {
+        if (_context is null || index < 0 || index >= _data.Code.Count || _data.Code[index] is not { } code)
+        {
+            throw new ArgumentException($"{_name} doesn't have a code entry with the index {index}.");
+        }
+
+        return code;
     }
 }

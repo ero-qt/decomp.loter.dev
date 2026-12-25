@@ -96,9 +96,16 @@ export function findWord(page: Page, lineText: string, word: string): Locator {
 
 /** Moves the pointer over a word in the active editor and reads the hover's lines. */
 export async function readHover(page: Page, lineText: string, word: string): Promise<string[]> {
-    await findWord(page, lineText, word).hover();
     const hover = page.locator('.monaco-editor .monaco-hover-content').filter({ visible: true });
-    await hover.waitFor();
+
+    // moves the pointer again when no hover appears, because the editor drops a hover while it still colors the text
+    await readUntil(async () => {
+        await page.mouse.move(0, 0);
+        await findWord(page, lineText, word).hover();
+
+        return hover.waitFor({ timeout: 2000 }).then(() => true, () => false);
+    }, true);
+
     const text = await hover.innerText();
     await page.mouse.move(0, 0);
     await hover.waitFor({ state: 'detached' });

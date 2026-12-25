@@ -4,23 +4,15 @@ import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { findDocumentRowReply } from '../shared/refusals';
-import { describeRow, findTargetRow } from './describe';
+import { describeGlobal, describeRow, findTargetRow } from './describe';
 import { writeDocument } from './document';
 import { claimsGame, readGame, refusals } from './files';
+import { findGlobal } from './links';
 import manifest from './manifest.json' with { type: 'json' };
 import { findUsers } from './references';
-import { type GameListing, type GameRows, isBeforeStudio2, listRows, writeNote } from './rows';
+import { type GameListing, isBeforeStudio2, listRows, type OpenGame, writeNote } from './rows';
 import type { GameMakerRuntime } from './runtime';
 import { type CodeStrings, listStrings } from './strings';
-
-/** An open game, whose code the runtime keeps. */
-export interface OpenGame extends GameRows {
-    name: string;
-    /** The text on the file's row. */
-    note: string;
-    /** Whether the strings of the game's GML have escapes, which they don't have in GameMaker: Studio 1. */
-    hasEscapes: boolean;
-}
 
 // the views whose documents the engine writes
 const views = manifest.views.map(view => view.id);
@@ -112,8 +104,9 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
             }
 
             const found = findTargetRow(games, target);
+            const global = findGlobal(games, target);
 
-            return ok(found ? await describeRow(found, loadExports) : null);
+            return ok(found ? await describeRow(found, loadExports) : global ? describeGlobal(global) : null);
         },
         resolve(target) {
             return ok(findTargetRow(games, target) ? target : null);
@@ -123,7 +116,7 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
                 return refusals.view(view);
             }
 
-            const found = findTargetRow(games, target);
+            const found = findTargetRow(games, target) ?? findGlobal(games, target);
 
             return ok(found ? await findUsers(await loadExports(), found, signal) : []);
         },

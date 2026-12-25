@@ -35,9 +35,9 @@ internal static class Program
         data.GeneralInfo.Version = new(major: 1, build: 9999);
         data.GeneralInfo.BytecodeVersion = 16;
 
+        AddResources(data);
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio1"));
         LinkCode(data);
-        AddResources(data);
 
         return data;
     }
@@ -74,9 +74,9 @@ internal static class Program
         data.Functions.EnsureDefined("@@SetStatic@@", data.Strings);
         data.Functions.EnsureDefined("@@CopyStatic@@", data.Strings);
 
+        AddResources(data);
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio2"));
         LinkCode(data);
-        AddResources(data);
         AddMedia(data, textureCount: 1);
 
         return data;
@@ -249,7 +249,8 @@ internal static class Program
         });
     }
 
-    // adds a resource of each type that every version of GameMaker has, except a sound
+    // adds a resource of each type that every version of GameMaker has, except a sound. Runs before the import of the
+    // code because the compiler only finds a resource by its name when the game already has it
     private static void AddResources(UndertaleData data)
     {
         data.Sprites.Add(new()

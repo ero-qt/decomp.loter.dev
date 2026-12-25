@@ -30,6 +30,7 @@ internal sealed record ListingReply(
     List<ScriptItem> Scripts,
     List<int> GlobalScripts,
     List<TimelineItem> Timelines,
+    List<GlobalVariable> Variables,
     ResourceLists Resources);
 
 /// <summary>
@@ -83,6 +84,16 @@ internal sealed record TimelineMoment(
     int Code);
 
 /// <summary>
+///     A variable of <c>global</c> that the bytecode sets. <c>SetterCount</c> is the number of the code entries that
+///     set it, without the functions that other entries declare. <c>Codes</c> has the function or the entry that sets
+///     it first and then the entries around its bytecode, like <see cref="CodeStrings.Codes"/>.
+/// </summary>
+internal sealed record GlobalVariable(
+    string Name,
+    int SetterCount,
+    List<int> Codes);
+
+/// <summary>
 ///     A game's resources without code. The rows of a type with a list of strings only show the resource's name.
 /// </summary>
 internal sealed record ResourceLists(
@@ -124,11 +135,12 @@ internal sealed record FontItem(
     float? Size);
 
 /// <summary>
-///     A code entry whose bytecode uses a function. <c>NeedsCheck</c> is <see langword="true"/> when only the entry's
-///     GML shows whether the entry really uses the function, because the entry declares the function or has a number
-///     that can be the script's number.
+///     A code entry whose bytecode uses a function, a global variable or a resource. <c>NeedsCheck</c> is
+///     <see langword="true"/> when only the entry's GML shows whether the entry really uses the symbol, because the
+///     entry declares the function, has a number that can be the number of something else or uses a variable of the
+///     same name whose instance the instruction doesn't show.
 /// </summary>
-internal sealed record FunctionUser(
+internal sealed record CodeUser(
     int Code,
     bool NeedsCheck);
 
@@ -146,7 +158,7 @@ internal sealed record CodeStrings(
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(Reply<bool>))]
 [JsonSerializable(typeof(Reply<List<CodeStrings>>))]
-[JsonSerializable(typeof(Reply<List<FunctionUser>>))]
+[JsonSerializable(typeof(Reply<List<CodeUser>>))]
 [JsonSerializable(typeof(Reply<ListingReply>))]
 [JsonSerializable(typeof(Reply<string>))]
 internal sealed partial class ReplyJson : JsonSerializerContext

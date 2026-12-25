@@ -32,6 +32,7 @@ test('dropped data.win lists the resources, objects, rooms, scripts and timeline
         'obj_player 100000 Pre-Create',
         'Scripts',
         'scr_button',
+        'scr_scores',
         'scr_text',
         'text_center',
         'text_width',
@@ -114,6 +115,30 @@ test("hover on a call shows the function's declaration, F12 opens the function a
         'function scr_damage(arg0, arg1)',
         'tl_intro Moment 30.gml 1',
     ]);
+    expect(violations).toEqual([]);
+}, testTimeoutMs * 2);
+
+test('F12 on a global variable opens the line of another code entry that sets it and hovers show an object and a parameter', async () => {
+    const { page, violations } = await openWorkbench();
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Objects', 'obj_player');
+    await findRow(page, 'Draw GUI').dblclick();
+    await waitForTabs(page, 'About', 'obj_player Draw GUI.gml');
+    // waits for the grammar's colors because the click needs the name in an element of its own
+    await readUntil(async () => (await readWordColor(page, 'global.lives_left', 'lives_left')) !== undefined, true);
+
+    await findWord(page, 'global.lives_left', 'lives_left').click();
+    await page.keyboard.press('F12');
+    await waitForTabs(page, 'About', 'obj_player Draw GUI.gml', 'room0 Creation Code.gml');
+    expect(await readUntil(() => readCursor(page), 'Ln 1, Col 8')).toBe('Ln 1, Col 8');
+
+    await expandRows(page, 'Scripts');
+    await findRow(page, 'scr_damage').dblclick();
+    await waitForTabs(page, 'About', 'obj_player Draw GUI.gml', 'room0 Creation Code.gml', 'scr_damage.gml');
+    await readUntil(async () => (await readWordColor(page, 'instance_create_depth(', 'obj_player')) !== undefined, true);
+
+    expect(await readHover(page, 'instance_create_depth(', 'obj_player')).toEqual(['obj_player', 'in Objects']);
+    expect(await readHover(page, 'arg0.hp > total', 'arg0')).toEqual(['function scr_damage(arg0, arg1)']);
     expect(violations).toEqual([]);
 }, testTimeoutMs * 2);
 

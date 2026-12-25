@@ -1,10 +1,12 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
 import type { Row } from '#contract/rows';
-import { flagsOf } from '#contract/symbols';
+import { flagsOf, type Kind } from '#contract/symbols';
 import { type GmlFunction, readFunctions } from './functions';
-import type { OpenGame } from './handlers';
-import { findFunction, listObjectNames } from './links';
-import type { RowFunction } from './rows';
+import type { GmlToken } from './gml';
+import { findNamedRow, formatGlobalTarget, listObjectNames } from './links';
+import type { OpenGame, RowFunction } from './rows';
+
+const declarationFlags = flagsOf('', 'declaration');
 
 // ends an empty text with a line end too because the page takes an empty text for a document that it still reads
 function normalizeLineEnds(source: string): string {
@@ -32,47 +34,87 @@ function matchRows(functions: GmlFunction[], rowFunctions: RowFunction[]): Map<G
     return matched;
 }
 
+/** The text of a document with its tokens in the order of the text and the declarations of its local variables. */
+export interface ListedDocument {
+    text: string;
+    tokens: Token[];
+    locals: string[];
+}
+
 /**
  * Lists the tokens of the document of a code entry's row with the document's text, from the entry's GML. Declares the
- * row itself and each function without a name in the text with an empty token at the start of the text. A script with 1
- * function can have the same row as that function. Links each other name that means a function to the function's row.
+ * row itself, each function without a name in the text and each global variable that the text doesn't set with an empty
+ * token at the start of the text. A script with 1 function can have the same row as that function. Points every other
+ * name of a function, an asset or a global variable at its row and each name of a local variable at the variable.
  */
-export function listTokens(fileId: number, source: string, game: OpenGame, key: number): { text: string; tokens: Token[] } {
+export function listTokens(fileId: number, source: string, game: OpenGame, key: number): ListedDocument {
     const text = normalizeLineEnds(source);
     const row = game.rows[key];
-    const rowFunctions = game.codes.get(key)!.functions;
-    const { functions, names } = readFunctions(text, game.hasEscapes);
+    const { functions: rowFunctions, variables: variableRows } = game.codes.get(key)!;
+    const { functions, locals, globalVariables, names } = readFunctions(text, game.hasEscapes);
     const functionRows = matchRows(functions, rowFunctions);
+    // start of the name that declares a function -> the function's row
+    const functionStarts = new Map([...functionRows].map(([{ name }, functionRow]) => [name!.start, functionRow]));
 
     const places = new Map([...functionRows].map(([{ name }, functionRow]) => [functionRow, name!]));
-    const declaredRows = new Set([row, ...rowFunctions.map(({ row: functionRow }) => functionRow)]);
-    const tokens = [...declaredRows].map((declared): Token => {
-        const name = places.get(declared);
-        const target = formatTarget({ fileId, key: declared.key });
+    for (const { token } of globalVariables.filter(({ isSet }) => isSet)) {
+        const variableRow = game.variables.get(token.text)?.row;
+        if (variableRow && variableRows.includes(variableRow) && !places.has(variableRow)) {
+            // uses an empty token when the name already declares the function that the variable gets
+            places.set(variableRow, functionStarts.has(token.start) ? { ...token, text: '' } : token);
+        }
+    }
 
-        return { start: name?.start ?? 0, length: name?.text.length ?? 0, kind: declared.kind, flags: flagsOf('', 'declaration'), target };
-    });
+    const tokens: Token[] = [];
+    // adds a token unless the name already declares a function
+    function add({ start, text: { length } }: GmlToken, kind: Kind, target: string) {
+        if (!functionStarts.has(start)) {
+            tokens.push({ start, length, kind, flags: 0, target });
+        }
+    }
+
+    for (const declared of new Set([row, ...rowFunctions.map(({ row: functionRow }) => functionRow), ...variableRows])) {
+        const { start = 0, text: { length } = '' } = places.get(declared) ?? {};
+        tokens.push({ start, length, kind: declared.kind, flags: declarationFlags, target: formatTarget({ fileId, key: declared.key }) });
+    }
 
     const objectNames = listObjectNames(game, row);
     for (const name of names) {
-        const used = findFunction(name, functionRows, game.globals, objectNames);
+        const used = findNamedRow(name, functionRows, game.globals, objectNames);
         if (used) {
-            const { start, text: { length } } = name.token;
-            tokens.push({ start, length, kind: 'function', flags: 0, target: formatTarget({ fileId, key: used.key }) });
+            add(name.token, used.kind, formatTarget({ fileId, key: used.key }));
+        }
+    }
+
+    const declaredPlaces = new Set(places.values());
+    for (const { token } of globalVariables.filter(({ token: name }) => !declaredPlaces.has(name))) {
+        add(token, 'variable', formatGlobalTarget({ fileId, game, name: token.text }));
+    }
+
+    const declarations: string[] = [];
+    for (const { token, kind, declaration, uses } of locals) {
+        // points the names of a variable at the function that it gets when the function has a row
+        const functionRow = functionStarts.get(token.start);
+        const target = formatTarget(functionRow ? { fileId, key: functionRow.key } : { local: declarations.push(declaration) - 1 });
+        if (!functionRow) {
+            tokens.push({ start: token.start, length: token.text.length, kind, flags: declarationFlags, target });
+        }
+        for (const use of uses) {
+            add(use, functionRow?.kind ?? kind, target);
         }
     }
 
     // puts the empty tokens before a name that is at the start of the text too
     tokens.sort((first, second) => first.start - second.start || first.length - second.length);
 
-    return { text, tokens };
+    return { text, tokens, locals: declarations };
 }
 
 /** Writes the document of a code entry's row from the entry's GML. */
 export function writeDocument(fileId: number, source: string, game: OpenGame, key: number): Document {
-    const { text, tokens } = listTokens(fileId, source, game, key);
+    const { text, tokens, locals } = listTokens(fileId, source, game, key);
 
-    return writeTokens(text, tokens, []);
+    return writeTokens(text, tokens, locals);
 }
 
 /**

@@ -5,5 +5,6 @@ function text_width(arg0)
 
 function text_center(arg0)
 {
+    global.last_text = arg0;
     return text_width(arg0) / 2;
 }

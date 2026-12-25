@@ -48,7 +48,19 @@ public static partial class Exports
     [JSExport]
     public static string FindUsers(int fileId, int index)
     {
-        return ReplyJson.Write(() => _session.FindUsers(fileId, index), ReplyJson.Default.ReplyListFunctionUser);
+        return ReplyJson.Write(() => _session.FindUsers(fileId, index), ReplyJson.Default.ReplyListCodeUser);
+    }
+
+    [JSExport]
+    public static string FindGlobalUsers(int fileId, string name)
+    {
+        return ReplyJson.Write(() => _session.FindGlobalUsers(fileId, name), ReplyJson.Default.ReplyListCodeUser);
+    }
+
+    [JSExport]
+    public static string FindAssetUsers(int fileId, string name)
+    {
+        return ReplyJson.Write(() => _session.FindAssetUsers(fileId, name), ReplyJson.Default.ReplyListCodeUser);
     }
 
     [JSExport]

@@ -1,5 +1,16 @@
 import { type GmlToken, tokenize } from './gml';
 
+/** A parameter or a `var`, `static` or `catch` variable of a function or of the code outside the functions. */
+interface Local {
+    /** The first name that declares the variable. */
+    token: GmlToken;
+    kind: 'parameter' | 'local';
+    /** The part of the text that declares the variable, on 1 line, like `var total = 5`. */
+    declaration: string;
+    /** The variable's other names, also the ones before the declaration. */
+    uses: GmlToken[];
+}
+
 /** A function in a GML text, or the code outside the functions. */
 export interface GmlFunction {
     /** The function around this function, or the code outside the functions. `null` for that code itself. */
@@ -12,8 +23,8 @@ export interface GmlFunction {
     start: number;
     /** The end of the declaration, before the function's code. */
     end: number;
-    /** The names of the parameters and of the `var`, `catch` and `static` variables, except a `static` function. */
-    locals: Set<string>;
+    /** Name -> the function's own variable, without a `static` function. */
+    locals: Map<string, Local>;
     /** Name -> the function in the function's code that the code can call by the name, or `null` for 2 functions. */
     functions: Map<string, GmlFunction | null>;
     /** Whether the function is inside a function without a name after `function`. */
@@ -22,7 +33,7 @@ export interface GmlFunction {
     hasOtherSelf: boolean;
 }
 
-/** A name in a GML text that can be the use of a function. */
+/** A name in a GML text that can be the use of a function or an asset. */
 export interface UsedName {
     token: GmlToken;
     /** The innermost function around the name, or the code outside the functions. */
@@ -31,9 +42,19 @@ export interface UsedName {
     hasOtherSelf: boolean;
 }
 
-/** The functions of a GML text in the order of the text and the names that can be a use of a function. */
-export interface GmlCode {
+/** The name of a global variable after `global.`. */
+interface GlobalName {
+    token: GmlToken;
+    /** Whether the code sets the variable itself at the name and not only a part of its value. */
+    isSet: boolean;
+}
+
+/** The functions, the variables and the used names of a GML text. */
+interface GmlCode {
+    /** The functions in the order of the text. */
     functions: GmlFunction[];
+    locals: Local[];
+    globalVariables: GlobalName[];
     names: UsedName[];
 }
 
@@ -44,11 +65,23 @@ interface Block {
     /** The function whose parameters or code come next. */
     header?: GmlFunction;
     /** The keyword of the declaration that the block is in. */
-    declaration?: 'parameters' | 'static' | 'var';
+    declaration?: 'catch' | 'parameters' | 'static' | 'var';
+    /** The `var` or `static` variable whose value the block is in. */
+    declared?: Local;
     /** Whether the next name is a name that the declaration adds. */
     isNameNext: boolean;
     /** Whether the code of a `with` comes next. */
     isWithNext: boolean;
+}
+
+// the longest value of a variable or head of a function in a declaration, in UTF-16 code units
+const maxShownLength = 100;
+
+const assignmentSigns = new Set(['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '??=']);
+const countSigns = new Set(['++', '--']);
+
+function isShown(part: string): boolean {
+    return part !== '' && part.length <= maxShownLength && !part.includes('\n');
 }
 
 function createBlock(owner: GmlFunction, hasOtherSelf: boolean): Block {
@@ -75,7 +108,7 @@ function readFunction(tokens: GmlToken[], index: number, { owner, hasOtherSelf, 
         isDeclared,
         start,
         end: start,
-        locals: new Set(),
+        locals: new Map(),
         functions: new Map(),
         isInUnnamed: owner.outer !== null && (!owner.isDeclared || owner.isInUnnamed),
         hasOtherSelf,
@@ -92,26 +125,41 @@ function readFunction(tokens: GmlToken[], index: number, { owner, hasOtherSelf, 
     return created;
 }
 
-// returns whether the name at the index isn't a declaration, a member of a struct or an instance, or a variable that
-// gets a value
+// returns whether the name at the index isn't a function's declaration or a member of a struct or an instance
 function canBeUse(tokens: GmlToken[], index: number): boolean {
     const before = tokens[index - 1]?.text;
 
-    return before !== 'function' && before !== '.' && tokens[index + 1]?.text !== '=' && !isMemberSign(tokens, index + 1);
+    return before !== 'function' && before !== '.' && !isMemberSign(tokens, index + 1);
 }
 
-/** Reads the functions of a GML text and the names that can be a use of a function. */
+// returns whether the name at the index is the name of a global variable after `global.`
+function isGlobalName(tokens: GmlToken[], index: number): boolean {
+    return tokens[index - 1]?.text === '.' && tokens[index - 2]?.text === 'global' && tokens[index - 3]?.text !== '.';
+}
+
+// returns whether the code sets the global variable at the index and not only a part of its value, like in
+// `global.scores[0] = 1` or `++global.stats.count`
+function setsGlobal(tokens: GmlToken[], index: number): boolean {
+    const next = tokens[index + 1]?.text ?? '';
+    const isPartNext = ['.', '['].includes(next[0]);
+
+    return assignmentSigns.has(next) || countSigns.has(next) || (!isPartNext && countSigns.has(tokens[index - 3]?.text));
+}
+
+/** Reads the functions and the variables of a GML text and the names that can be a use of a function or an asset. */
 export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
     const tokens = tokenize(text, hasEscapes).filter(({ type }) => type !== 'comment');
     const functions: GmlFunction[] = [];
-    const names: UsedName[] = [];
+    const globalVariables: GlobalName[] = [];
+    // the names that can be a use of a variable too, each with whether it gets a value
+    const usedNames: (UsedName & { isSet: boolean })[] = [];
     const outside: GmlFunction = {
         outer: null,
         name: undefined,
         isDeclared: false,
         start: 0,
         end: 0,
-        locals: new Set(),
+        locals: new Map(),
         functions: new Map(),
         isInUnnamed: false,
         hasOtherSelf: false,
@@ -127,6 +175,12 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
         if (header && isBrace) {
             header.end = tokens[index - 1].start + tokens[index - 1].text.length;
             block.header = undefined;
+
+            const head = text.slice(header.start, header.end);
+            for (const local of isShown(head) ? header.locals.values() : []) {
+                local.declaration = head;
+            }
+
             blocks.push(createBlock(header, false));
         } else if (header) {
             // leaves out the arguments for the constructor that the function inherits from, like `: Shape(arg0)`
@@ -136,9 +190,44 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
             const isStruct = isBrace && isMemberSign(tokens, index + 2);
             const isCatch = tokens[index - 1]?.text === 'catch';
             const hasOtherSelf = block.hasOtherSelf || isStruct || (isBrace && block.isWithNext);
-            blocks.push({ ...createBlock(block.owner, hasOtherSelf), isNameNext: isCatch });
+            blocks.push({ ...createBlock(block.owner, hasOtherSelf), ...(isCatch && { declaration: 'catch', isNameNext: true }) });
             block.isWithNext &&= !isBrace;
         }
+    }
+
+    // declares the name at the index as a variable, or adds a use to the variable that the code declares with the name
+    // before it
+    function declare(index: number, { owner, declaration }: Block): Local {
+        const token = tokens[index];
+        const declared = owner.locals.get(token.text);
+        if (declared) {
+            declared.uses.push(token);
+
+            return declared;
+        }
+
+        const isParameter = declaration === 'parameters';
+        const local: Local = {
+            token,
+            kind: isParameter ? 'parameter' : 'local',
+            declaration: isParameter ? token.text : declaration === 'catch' ? `catch (${token.text})` : `${declaration} ${token.text}`,
+            uses: [],
+        };
+        owner.locals.set(token.text, local);
+
+        return local;
+    }
+
+    // adds the value to the declaration of the variable whose value ends before the token at the index
+    function endValue(index: number, block: Block) {
+        const { declared, declaration } = block;
+        const last = tokens[index - 1];
+        const value = declared && text.slice(declared.token.start, last.start + last.text.length);
+        if (value && isShown(value)) {
+            declared.declaration = `${declaration} ${value}`;
+        }
+
+        block.declared = undefined;
     }
 
     function readSymbol(index: number, block: Block) {
@@ -148,8 +237,10 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
         } else if (')]}'.includes(sign) && blocks.length > 1) {
             blocks.pop();
         } else if (sign === ',') {
+            endValue(index, block);
             block.isNameNext = block.declaration !== undefined;
         } else if (sign === ';') {
+            endValue(index, block);
             block.declaration = undefined;
             block.isNameNext = false;
         }
@@ -172,12 +263,26 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
         } else if (type === 'identifier' && block.header && part === 'constructor') {
             block.header.hasOtherSelf = true;
         } else if (type === 'identifier' && block.isNameNext) {
-            block.owner.locals.add(part);
+            const local = declare(index, block);
+            block.declared = local.token === token && local.kind === 'local' ? local : undefined;
             block.isNameNext = false;
+        } else if (type === 'identifier' && isGlobalName(tokens, index)) {
+            globalVariables.push({ token, isSet: setsGlobal(tokens, index) });
         } else if (type === 'identifier' && canBeUse(tokens, index)) {
-            names.push({ token, owner: block.owner, hasOtherSelf: block.hasOtherSelf });
+            usedNames.push({ token, owner: block.owner, hasOtherSelf: block.hasOtherSelf, isSet: tokens[index + 1]?.text === '=' });
         }
     }
 
-    return { functions, names };
+    // looks for each name's variable after the whole text because a `var` counts for the names before it too
+    const names: UsedName[] = [];
+    for (const { isSet, ...name } of usedNames) {
+        const local = name.owner.locals.get(name.token.text);
+        if (local) {
+            local.uses.push(name.token);
+        } else if (!isSet) {
+            names.push(name);
+        }
+    }
+
+    return { functions, locals: [outside, ...functions].flatMap(({ locals }) => [...locals.values()]), globalVariables, names };
 }

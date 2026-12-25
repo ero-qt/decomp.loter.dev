@@ -2,26 +2,29 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UndertaleModLib;
+using UndertaleModLib.Decompiler;
 using UndertaleModLib.Models;
 
 namespace Decomp.GameMaker;
 
 /// <summary>
-///     Lists a game's code entries with the objects, rooms, scripts and timelines that run them, and the game's other
-///     resources. The library reads a list as <see langword="null"/> when the game doesn't have the list's chunk, and
-///     an item as <see langword="null"/> when the list has an empty place.
+///     Lists a game's code entries with the objects, rooms, scripts and timelines that run them, the global variables
+///     that they set and the game's other resources. The library reads a list as <see langword="null"/> when the game
+///     doesn't have the list's chunk, and an item as <see langword="null"/> when the list has an empty place.
 /// </summary>
 internal sealed class ListingReader
 {
     private readonly UndertaleData _data;
+    private readonly GlobalDecompileContext? _context;
     private readonly Dictionary<UndertaleCode, int> _indexes = [];
 
     /// <exception cref="ArgumentException">
     ///     The game's list has the same code entry twice, which only a broken game has.
     /// </exception>
-    public ListingReader(UndertaleData data)
+    public ListingReader(UndertaleData data, GlobalDecompileContext? context)
     {
         _data = data;
+        _context = context;
 
         foreach ((int index, UndertaleCode? code) in (data.Code ?? []).Index())
         {
@@ -47,6 +50,7 @@ internal sealed class ListingReader
             [.. ReadScripts()],
             [.. SkipEmpty(_data.GlobalInitScripts).Select(script => FindIndex(script.Code)).OfType<int>()],
             [.. SkipEmpty(_data.Timelines).Select(ReadTimeline)],
+            new GlobalReader(_data, _context, _indexes).Read(),
             ReadResources());
     }
 

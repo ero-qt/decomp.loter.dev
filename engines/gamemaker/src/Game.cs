@@ -23,8 +23,8 @@ internal sealed class Game
     {
         _name = name;
         _data = data;
-        Listing = new ListingReader(data).Read();
         _context = data.IsYYC() ? null : new(data);
+        Listing = new ListingReader(data, _context).Read();
     }
 
     public ListingReply Listing { get; }
@@ -88,7 +88,10 @@ internal sealed class Game
         // wraps the decompiler's exception because it throws many types for bytecode that it can't read
         try
         {
-            return new DecompileContext(_context!, code, new DecompileSettings()).DecompileToString();
+            string gml = new DecompileContext(_context!, code, new DecompileSettings()).DecompileToString();
+
+            // writes the compiler's function as `global` because the decompiler only does that outside of array elements
+            return gml.Replace("@@Global@@().", "global.", StringComparison.Ordinal);
         }
         catch (Exception exception)
         {
@@ -100,9 +103,25 @@ internal sealed class Game
     ///     Finds the code entries whose bytecode uses the function of a code entry.
     /// </summary>
     /// <exception cref="ArgumentException">The game doesn't have a code entry with the index.</exception>
-    public List<FunctionUser> FindUsers(int index)
+    public List<CodeUser> FindUsers(int index)
     {
         return new BytecodeReader(_data, _context).FindUsers(FindCode(index));
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode uses a global variable.
+    /// </summary>
+    public List<CodeUser> FindGlobalUsers(string name)
+    {
+        return new BytecodeReader(_data, _context).FindGlobalUsers(name);
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode can use a resource, an object, a room or a timeline.
+    /// </summary>
+    public List<CodeUser> FindAssetUsers(string name)
+    {
+        return new BytecodeReader(_data, _context).FindAssetUsers(name);
     }
 
     /// <summary>

@@ -11,6 +11,10 @@ export interface GameMakerExports {
     Read(fileId: number, index: number): string;
     /** Finds the code entries whose bytecode uses the function of the code entry with the index. */
     FindUsers(fileId: number, index: number): string;
+    /** Finds the code entries whose bytecode uses the global variable with the name. */
+    FindGlobalUsers(fileId: number, name: string): string;
+    /** Finds the code entries whose bytecode can use the resource, the object, the room or the timeline with the name. */
+    FindAssetUsers(fileId: number, name: string): string;
     /** Lists the strings that the bytecode of each code entry pushes. */
     ListStrings(fileId: number): string;
 }

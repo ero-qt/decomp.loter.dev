@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Underanalyzer;
@@ -8,7 +9,8 @@ using UndertaleModLib.Models;
 namespace Decomp.GameMaker;
 
 /// <summary>
-///     Finds the functions and the strings that a game's bytecode uses without decompiling it.
+///     Finds the functions, the global variables, the assets and the strings that a game's bytecode uses without
+///     decompiling it.
 /// </summary>
 internal sealed class BytecodeReader(UndertaleData data, GlobalDecompileContext? context)
 {
@@ -25,13 +27,13 @@ internal sealed class BytecodeReader(UndertaleData data, GlobalDecompileContext?
     ///     Finds the code entries whose bytecode calls or pushes the function of a code entry. Leaves out the entries
     ///     that another entry declares as a function, because their bytecode is in that entry.
     /// </summary>
-    public List<FunctionUser> FindUsers(UndertaleCode function)
+    public List<CodeUser> FindUsers(UndertaleCode function)
     {
         HashSet<string?> names = [function.Name?.Content];
         HashSet<int> scriptNumbers = [];
-        for (int number = 0; number < data.Scripts.Count; number++)
+        foreach ((int number, UndertaleScript? script) in (data.Scripts ?? []).Index())
         {
-            if (data.Scripts[number] is { } script && script.Code == function)
+            if (script is not null && script.Code == function)
             {
                 names.Add(script.Name?.Content);
                 scriptNumbers.Add(number);
@@ -41,24 +43,55 @@ internal sealed class BytecodeReader(UndertaleData data, GlobalDecompileContext?
         // whether the bytecode pushes a script as the script's number
         bool hasScriptNumbers = !data.IsVersionAtLeast(2, 3);
         UndertaleCode declarer = function.ParentEntry ?? function;
-        List<FunctionUser> users = [];
 
-        for (int index = 0; index < data.Code.Count; index++)
+        return FindCodes(code =>
         {
-            if (data.Code[index] is not { ParentEntry: null } code)
-            {
-                continue;
-            }
-
             bool usesFunction = code.Instructions.Any(instruction => FindFunctionName(instruction) is { } name && names.Contains(name))
                 || (hasScriptNumbers && ExecutesScript(code, scriptNumbers));
-            if (usesFunction || (hasScriptNumbers && CanUseScript(code, scriptNumbers)))
-            {
-                users.Add(new(index, NeedsCheck: !usesFunction || code == declarer));
-            }
-        }
 
-        return users;
+            return usesFunction || (hasScriptNumbers && CanUseScript(code, scriptNumbers)) ? !usesFunction || code == declarer : null;
+        });
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode uses the global variable with the name. An entry with another variable
+    ///     of the name, like an element of an array, needs a check, because the instruction doesn't show the instance.
+    /// </summary>
+    public List<CodeUser> FindGlobalUsers(string name)
+    {
+        return FindCodes(code =>
+        {
+            bool? needsCheck = null;
+
+            foreach (UndertaleInstruction instruction in code.Instructions.Where(CodeInstructions.TakesVariable))
+            {
+                if (((IGMInstruction)instruction).TryFindVariable(context)?.Name?.Content != name)
+                {
+                    continue;
+                }
+
+                if (GlobalReader.IsPlainGlobal(instruction))
+                {
+                    return false;
+                }
+
+                needsCheck = true;
+            }
+
+            return needsCheck;
+        });
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode can use the resource, the object, the room or the timeline with the
+    ///     name. Each entry needs a check, because the bytecode only has a number that can be the number of something
+    ///     else.
+    /// </summary>
+    public List<CodeUser> FindAssetUsers(string name)
+    {
+        HashSet<int> numbers = FindAssetNumbers(name);
+
+        return FindCodes(code => code.Instructions.Any(instruction => CanUseAsset(instruction, numbers)) ? true : null);
     }
 
     /// <summary>
@@ -90,6 +123,67 @@ internal sealed class BytecodeReader(UndertaleData data, GlobalDecompileContext?
         }
 
         return listed;
+    }
+
+    // lists the code entries that `readNeedsCheck` returns a value for. Leaves out the entries that another entry
+    // declares as a function, because their bytecode is in that entry
+    private List<CodeUser> FindCodes(Func<UndertaleCode, bool?> readNeedsCheck)
+    {
+        List<CodeUser> users = [];
+
+        // a native game doesn't have code entries
+        foreach ((int index, UndertaleCode? code) in (data.Code ?? []).Index())
+        {
+            if (code is { ParentEntry: null } && readNeedsCheck(code) is { } needsCheck)
+            {
+                users.Add(new(index, needsCheck));
+            }
+        }
+
+        return users;
+    }
+
+    // finds the places of the name in the game's lists, because the bytecode has an asset as its place in the list
+    private HashSet<int> FindAssetNumbers(string name)
+    {
+        IEnumerable<UndertaleNamedResource?>?[] lists =
+        [
+            data.Sprites,
+            data.Backgrounds,
+            data.Sounds,
+            data.Fonts,
+            data.Paths,
+            data.Shaders,
+            data.Sequences,
+            data.AnimationCurves,
+            data.ParticleSystems,
+            data.GameObjects,
+            data.Rooms,
+            data.Timelines,
+        ];
+
+        return
+        [
+            .. from list in lists
+               from asset in (list ?? []).Index()
+               where asset.Item?.Name?.Content == name
+               select asset.Index,
+        ];
+    }
+
+    // returns whether an instruction can use an asset with one of the numbers: as a reference, which the game pushes
+    // since 2023.8, as a pushed number before that or as the object of a variable like `obj_player.hp`
+    private bool CanUseAsset(UndertaleInstruction instruction, HashSet<int> numbers)
+    {
+        return instruction switch
+        {
+            { ValueVariable: not null } =>
+                instruction.ReferenceType == UndertaleInstruction.VariableType.Normal && numbers.Contains((int)instruction.TypeInst),
+            // the highest byte is the asset's type
+            { Kind: UndertaleInstruction.Opcode.Break, ExtendedKind: (short)IGMInstruction.ExtendedOpcode.PushReference, ValueFunction: null } =>
+                numbers.Contains(instruction.IntArgument & 0xffffff),
+            _ => !data.IsVersionAtLeast(2023, 8) && IsPushedNumber(instruction, numbers),
+        };
     }
 
     // finds the name of a call's function like the decompiler, which reads the name from the call when the game's list of
@@ -133,52 +227,36 @@ internal sealed class BytecodeReader(UndertaleData data, GlobalDecompileContext?
 
     private static bool IsPushedNumber(UndertaleInstruction instruction, HashSet<int> numbers)
     {
-        return instruction.Kind == UndertaleInstruction.Opcode.PushI && numbers.Contains(instruction.ValueShort);
+        // a game before bytecode 15 doesn't have `PushI`
+        return instruction is
+            {
+                Kind: UndertaleInstruction.Opcode.PushI or UndertaleInstruction.Opcode.Push,
+                Type1: UndertaleInstruction.DataType.Int16,
+            }
+            && numbers.Contains(instruction.ValueShort);
     }
 
     // adds the strings of a code entry and of the functions in the entry, which share the instructions of the entry
     private static void AddStrings(UndertaleCode code, Dictionary<UndertaleCode, int> indexes, List<CodeStrings> listed)
     {
-        ILookup<uint, UndertaleCode> functions = code.ChildEntries.ToLookup(function => function.Offset);
         Dictionary<int, List<string>> strings = [];
 
-        // the entries around the instruction, each with the address after its last instruction
-        Stack<(int Index, long End)> around = new([(indexes[code], long.MaxValue)]);
-        uint address = 0;
-        long branchTarget = 0;
-
-        foreach (UndertaleInstruction instruction in code.Instructions)
+        foreach ((UndertaleInstruction instruction, Stack<int> around) in CodeInstructions.Enumerate(code, indexes))
         {
-            while (address >= around.Peek().End)
+            if (instruction.ValueString?.Resource?.Content is not { } text)
             {
-                around.Pop();
+                continue;
             }
 
-            // a branch before the first instruction of a function jumps over the function
-            foreach (UndertaleCode function in functions[address].Where(indexes.ContainsKey))
+            int index = around.Peek();
+            if (!strings.TryGetValue(index, out List<string>? texts))
             {
-                around.Push((indexes[function], branchTarget));
+                texts = [];
+                strings.Add(index, texts);
+                listed.Add(new([.. around], texts));
             }
 
-            if (instruction.ValueString?.Resource?.Content is { } text)
-            {
-                int index = around.Peek().Index;
-                if (!strings.TryGetValue(index, out List<string>? texts))
-                {
-                    texts = [];
-                    strings.Add(index, texts);
-                    listed.Add(new([.. around.Select(entry => entry.Index)], texts));
-                }
-
-                texts.Add(text);
-            }
-
-            if (instruction.Kind == UndertaleInstruction.Opcode.B)
-            {
-                branchTarget = address + (instruction.JumpOffset * 4L);
-            }
-
-            address += instruction.CalculateInstructionSize() * 4;
+            texts.Add(text);
         }
     }
 }

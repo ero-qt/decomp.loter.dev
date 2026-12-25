@@ -1,1 +1,1 @@
-other.take_hit(1);
+other.take_hit(global.damage);

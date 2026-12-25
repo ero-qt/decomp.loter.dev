@@ -58,6 +58,7 @@ test('rows of a GameMaker: Studio 1.4 game are its resources, objects with their
             'folder Rooms',
             '  resource room0',
             '    event Creation Code',
+            '      variable global.lives_left',
             '    event obj_player 100000 (Creation Code)',
             'folder Scripts',
             '  function scr_announce',
@@ -69,7 +70,7 @@ test('rows of a GameMaker: Studio 1.4 game are its resources, objects with their
     });
 });
 
-test('rows of a GameMaker Studio 2.3 game have the functions below the script or the event that declares them', async () => {
+test('rows of a GameMaker Studio 2.3 game have the functions and the global variables below the code that declares them', async () => {
     expect(await openGame(games.studio2)).toEqual({
         note: '',
         tree: [
@@ -105,6 +106,7 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             'folder Rooms',
             '  resource room0',
             '    event Creation Code',
+            '      variable global.lives_left',
             '    event obj_player 100000 (Creation Code)',
             '    event obj_player 100000 (Pre-Create)',
             'folder Scripts',
@@ -115,9 +117,17 @@ test('rows of a GameMaker Studio 2.3 game have the functions below the script or
             '    function Button',
             '    function describe',
             '  function scr_damage',
+            '  resource scr_scores',
+            '    function reset_scores',
+            '      variable global.scores',
+            '      variable global.rounds',
+            '      variable global.last_round',
+            '      variable global.resets',
+            '      variable global.on_reset',
             '  resource scr_text',
             '    function text_width',
             '    function text_center',
+            '      variable global.last_text',
             'folder Timelines',
             '  resource tl_intro',
             '    event Moment 30',
@@ -326,8 +336,8 @@ test('only the row of a code entry has its own document, whose code is the entry
     expect(rows.filter(({ flags }) => hasModifier(flags, 'document')).map(({ name }) => name)).toEqual(['Create', 'Destroy', 'Creation Code']);
     expect([...codes].map(([key, { entry, functions }]) => [key, entry, functions.map(({ row }) => row.key)])).toEqual([
         [2, 0, [3]],
-        [4, 0, [5]],
-        [8, 2, []],
+        [4, 0, []],
+        [7, 2, []],
     ]);
 });
 
@@ -336,7 +346,53 @@ test('a script with only the function of its name has the document that declares
     const { rows, codes } = listRows({ ...emptyListing, entries, globalScripts: [0] });
 
     expect(rows[1]).toMatchObject({ kind: 'function', name: 'scr_hit' });
-    expect(codes.get(1)).toEqual({ entry: 0, functions: [{ row: rows[1], entry: 1, isOutermost: true }] });
+    expect(codes.get(1)).toEqual({ entry: 0, functions: [{ row: rows[1], entry: 1, isOutermost: true }], variables: [] });
+});
+
+test('a function and a global variable have a row below the first event that shares the code entry and not below the second', () => {
+    const entries = writeEntries(
+        ['gml_Object_obj_door_Create_0'],
+        ['gml_GlobalScript_scr_hit'],
+        ['gml_Script_scr_hit', 1],
+        ['gml_Script_open_gml_Object_obj_door_Create_0', 0],
+    );
+    const objects = [{ name: 'obj_door', events: [{ type: 0, subtype: 0, code: 0 }, { type: 1, subtype: 0, code: 0 }] }];
+    const variables = [{ name: 'is_open', setterCount: 1, codes: [0] }, { name: 'hits', setterCount: 1, codes: [2, 1] }];
+
+    expect(listTree({ ...emptyListing, entries, objects, globalScripts: [1], variables })).toEqual([
+        'folder Objects',
+        '  class obj_door',
+        '    event Create',
+        '      function open',
+        '      variable global.is_open',
+        '    event Destroy',
+        'folder Scripts',
+        '  function scr_hit',
+        '    variable global.hits',
+    ]);
+});
+
+test('a global variable that a function without a row sets has a row below the function around it', () => {
+    const entries = writeEntries(
+        ['gml_Object_obj_door_Create_0'],
+        ['gml_Script_open_gml_Object_obj_door_Create_0', 0],
+        ['gml_Script_anon_open_gml_Object_obj_door_Create_0_42_open_gml_Object_obj_door_Create_0', 0],
+    );
+    const variables = [{ name: 'is_open', setterCount: 1, codes: [2, 1, 0] }];
+
+    expect(listTree({ ...emptyListing, entries, variables })).toEqual([
+        'folder Other Code',
+        '  resource gml_Object_obj_door_Create_0',
+        '    function open',
+        '      variable global.is_open',
+    ]);
+});
+
+test("a global variable that 2 code entries set or that code without a row sets doesn't have a row", () => {
+    const entries = writeEntries(['gml_Object_obj_door_Create_0'], [null]);
+    const variables = [{ name: 'hits', setterCount: 2, codes: [0] }, { name: 'is_open', setterCount: 1, codes: [1] }];
+
+    expect(listTree({ ...emptyListing, entries, variables })).toEqual(['folder Other Code', '  resource gml_Object_obj_door_Create_0']);
 });
 
 test("a script's row leaves out the prefix that the compiler adds, also for a script without a name", () => {

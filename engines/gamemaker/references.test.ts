@@ -1,25 +1,27 @@
 import { missingView } from '#contract/checking';
-import { formatTarget, readTokens } from '#contract/document';
+import { formatTarget, parseTarget, readTokens } from '#contract/document';
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { hasModifier } from '#contract/symbols';
 import { expect, mock, test } from 'bun:test';
 import { games } from './fixture';
-import type { OpenGame } from './handlers';
 import { findUsers } from './references';
+import type { OpenGame } from './rows';
 import type { GameMakerExports } from './runtime';
 import { breakFirstCode, createGame, findPath, useGameMakerEngine, writePath } from './testing';
 
 const connect = useGameMakerEngine();
 
-// opens a game and returns the function that lists the paths of the rows that use the row at a path
+// opens a game and returns the function that lists the paths of the rows that use the row at a path or the global
+// variable without a row
 async function openGame(file: File): Promise<(path: string) => Promise<string[]>> {
     const engine = connect();
     const fileId = await engine.open(file.name, file);
     const rows = readRows(await engine.list(fileId));
 
     return async path => {
-        const references = await engine.findReferences(formatTarget({ fileId, key: findPath(rows, path).key }), 'gml');
+        const target = path.startsWith('|') ? `|${fileId}:${path.slice(1)}` : formatTarget({ fileId, key: findPath(rows, path).key });
+        const references = await engine.findReferences(target, 'gml');
         expect(references.every(({ ranges }) => ranges === null)).toBe(true);
 
         return references.map(({ user }) => writePath(rows, rows.find(({ key }) => formatTarget({ fileId, key }) === user)!.key));
@@ -54,18 +56,44 @@ test("gamemaker engine finds the users of an event's function in the events of t
     expect(await findPaths('take_hit')).toEqual(['obj_enemy Step']);
 });
 
-test.each(Object.keys(games) as (keyof typeof games)[])('gamemaker engine finds each document of the %s game that links a function', async game => {
+test('gamemaker engine finds the code that uses a global variable, also the code that declares it when it uses the variable again', async () => {
+    const findPaths = await openGame(games.studio2);
+
+    expect(await findPaths('global.lives_left')).toEqual(['obj_player Draw GUI', 'room0 Creation Code']);
+    expect(await findPaths('global.scores')).toEqual(['scr_scores']);
+    expect(await findPaths('|global.totals')).toEqual(['scr_scores']);
+    expect(await findPaths('|global.jumps')).toEqual(['obj_player Key Press - Space', 'room0 obj_player 100000']);
+    expect(await findPaths('|global.damage')).toEqual(['obj_player Collision with obj_enemy']);
+    expect(await findPaths('|global.missing')).toEqual([]);
+});
+
+test.each([
+    ['studio1', { obj_player: ['scr_damage'], spr_enemy: ['obj_player Alarm 0'] }],
+    ['studio2', { obj_player: ['scr_damage'], spr_enemy: ['obj_enemy Create'], spr_player: [] }],
+    // has the object as a reference and not as a number
+    ['studio2024', { obj_player: ['obj_player Step'] }],
+] as const)('gamemaker engine finds the code of the %s game that uses an object or a sprite', async (game, users) => {
+    const findPaths = await openGame(games[game]);
+
+    for (const [name, paths] of Object.entries(users)) {
+        expect([name, await findPaths(name)]).toEqual([name, [...paths]]);
+    }
+});
+
+test.each(Object.keys(games) as (keyof typeof games)[])('gamemaker engine finds each document of the %s game that links a symbol', async game => {
     const engine = connect();
     const fileId = await engine.open('data.win', games[game]);
     const rows = readRows(await engine.list(fileId));
     const links: [target: string, user: string][] = [];
     for (const { key } of rows.filter(({ flags }) => hasModifier(flags, 'document'))) {
-        const linked = readTokens(await engine.read(fileId, key, 'gml')).filter(({ flags }) => flags === 0);
+        const linked = readTokens(await engine.read(fileId, key, 'gml')).filter(({ flags, target }) => {
+            return flags === 0 && !('local' in parseTarget(target!));
+        });
         links.push(...linked.map(({ target }): [string, string] => [target!, formatTarget({ fileId, key })]));
     }
 
-    // searches for all functions at once, like a visitor who doesn't wait for a search
-    const targets = rows.filter(({ kind }) => kind === 'function').map(({ key }) => formatTarget({ fileId, key }));
+    // searches for all symbols at once, like a visitor who doesn't wait for a search
+    const targets = [...new Set([...rows.map(({ key }) => formatTarget({ fileId, key })), ...links.map(([target]) => target)])];
     const found = await Promise.all(targets.map(target => engine.findReferences(target, 'gml')));
 
     expect(found.map(references => references.map(({ user }) => user))).toEqual(
@@ -86,10 +114,10 @@ test("gamemaker engine finds users and strings in a game with a code entry that 
     expect((await engine.listStrings(fileId)).map(({ text }) => text)).toContain('welcome');
 });
 
-test("gamemaker engine doesn't find users of a row that isn't a function", async () => {
+test("gamemaker engine doesn't find users of a folder, an event, a script file and a room without a use", async () => {
     const findPaths = await openGame(games.studio2);
 
-    for (const path of ['Objects', 'obj_player', 'obj_player Step', 'scr_button', 'spr_player']) {
+    for (const path of ['Objects', 'obj_player Step', 'scr_button', 'room0']) {
         expect([path, await findPaths(path)]).toEqual([path, []]);
     }
 });
@@ -146,4 +174,18 @@ test("findUsers skips code that doesn't decompile and stops for an aborted searc
 
     expect(await findUsers(exports, found, new AbortController().signal)).toEqual([]);
     await expect(findUsers(exports, found, AbortSignal.abort())).rejects.toThrow('aborted');
+});
+
+test('findUsers reads the code of a global variable that the bytecode only has as an array and the code that declares the variable', async () => {
+    const game = createGame({ oldScripts: ['scr_first', 'scr_second', 'scr_third'], variables: { marks: ['gml_Script_scr_first'] } });
+    const texts = ['global.marks = 1;', 'marks[0] = 1;', 'return global.marks;'];
+    const users = [{ code: 0, needsCheck: false }, { code: 1, needsCheck: true }, { code: 2, needsCheck: false }];
+    const exports = {
+        FindGlobalUsers: () => JSON.stringify({ value: users, error: null }),
+        Read: (_: number, entry: number) => JSON.stringify({ value: texts[entry], error: null }),
+    } as Partial<GameMakerExports> as GameMakerExports;
+
+    const references = await findUsers(exports, { fileId: 1, game, row: findPath(game.rows, 'global.marks') }, new AbortController().signal);
+
+    expect(references.map(({ user }) => user)).toEqual([formatTarget({ fileId: 1, key: findPath(game.rows, 'scr_third').key })]);
 });

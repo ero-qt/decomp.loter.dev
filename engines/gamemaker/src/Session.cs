@@ -75,9 +75,27 @@ internal sealed class Session
     /// <exception cref="ArgumentException">
     ///     The session doesn't have a game with the id, or the game doesn't have a code entry with the index.
     /// </exception>
-    public List<FunctionUser> FindUsers(int fileId, int index)
+    public List<CodeUser> FindUsers(int fileId, int index)
     {
         return FindGame(fileId).FindUsers(index);
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode uses a global variable.
+    /// </summary>
+    /// <exception cref="ArgumentException">The session doesn't have a game with the id.</exception>
+    public List<CodeUser> FindGlobalUsers(int fileId, string name)
+    {
+        return FindGame(fileId).FindGlobalUsers(name);
+    }
+
+    /// <summary>
+    ///     Finds the code entries whose bytecode can use a resource, an object, a room or a timeline.
+    /// </summary>
+    /// <exception cref="ArgumentException">The session doesn't have a game with the id.</exception>
+    public List<CodeUser> FindAssetUsers(int fileId, string name)
+    {
+        return FindGame(fileId).FindAssetUsers(name);
     }
 
     /// <summary>

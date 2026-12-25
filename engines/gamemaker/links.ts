@@ -1,6 +1,7 @@
+import { formatTarget, parseTarget } from '#contract/document';
 import type { Row } from '#contract/rows';
 import type { GmlFunction, UsedName } from './functions';
-import { addName, type FunctionNames, type GameRows, type RowCode } from './rows';
+import { addName, type GameRows, globalPrefix, type OpenGame, type RowCode, type RowNames } from './rows';
 
 /** Lists the codes of all events of an event row's object, or an empty list for the row of other code. */
 export function listEventCodes({ rows, codes }: GameRows, { parent }: Row): [key: number, code: RowCode][] {
@@ -21,8 +22,8 @@ export function listEventCodes({ rows, codes }: GameRows, { parent }: Row): [key
 }
 
 /** Lists the functions that the other events of the row's object declare for the whole object. */
-export function listObjectNames(game: GameRows, row: Row): FunctionNames {
-    const names: FunctionNames = new Map();
+export function listObjectNames(game: GameRows, row: Row): RowNames {
+    const names: RowNames = new Map();
     // reads each code entry once because 2 events can share an entry, also the row's own
     const read = new Set([game.codes.get(row.key)!.entry]);
 
@@ -39,20 +40,16 @@ export function listObjectNames(game: GameRows, row: Row): FunctionNames {
 }
 
 /**
- * Finds the row of the function that a name in a code entry means. Returns `undefined` for a local variable, for a name
- * without a function and for a name that can mean 2 functions or the function of another instance.
+ * Finds the row of the function or the asset that a name in a code entry means. Returns `undefined` for a name without
+ * a row and for a name that can mean 2 rows or the function of another instance.
  */
-export function findFunction(
+export function findNamedRow(
     { token: { text: name }, owner, hasOtherSelf }: UsedName,
     functionRows: Map<GmlFunction, Row>,
-    globals: FunctionNames,
-    objectNames: FunctionNames,
+    globals: RowNames,
+    objectNames: RowNames,
 ): Row | undefined {
-    if (owner.locals.has(name)) {
-        return undefined;
-    }
-
-    // the rows of the functions that the name can mean, with `null` for a function that the name can't lead to
+    // the rows that the name can mean, with `null` for a function that the name can't lead to
     const found = new Set<Row | null>();
     const global = globals.get(name);
     if (global !== undefined) {
@@ -81,4 +78,33 @@ export function findFunction(
     const [row] = found;
 
     return found.size === 1 && row ? row : undefined;
+}
+
+// the part of a target that `formatGlobalTarget` writes for a variable without a row
+const globalTarget = new RegExp(`^(\\d+):${RegExp.escape(globalPrefix)}(.+)$`);
+
+/** A global variable of an open game, by its name without `global.`. */
+export interface FoundGlobal {
+    fileId: number;
+    game: OpenGame;
+    name: string;
+}
+
+/**
+ * Writes the target of a global variable, which is the variable's row. The target of a variable without a row is outside
+ * the rows and has the file's id and the name.
+ */
+export function formatGlobalTarget({ fileId, game, name }: FoundGlobal): string {
+    const row = game.variables.get(name)?.row;
+
+    return formatTarget(row ? { fileId, key: row.key } : { outside: `${fileId}:${globalPrefix}${name}` });
+}
+
+/** Finds the global variable of a target outside the rows, or returns `undefined` for another target or a closed game. */
+export function findGlobal(games: Map<number, OpenGame>, target: string): FoundGlobal | undefined {
+    const parsed = parseTarget(target);
+    const [, fileId, name] = ('outside' in parsed && globalTarget.exec(parsed.outside)) || [];
+    const game = games.get(Number(fileId));
+
+    return game && { fileId: Number(fileId), game, name };
 }

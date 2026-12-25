@@ -1,10 +1,10 @@
-import { type Document, formatTarget, readTokens } from '#contract/document';
+import { type Document, formatTarget, parseTarget, readTokens } from '#contract/document';
 import { findDocumentRow, readRows, type Row } from '#contract/rows';
 import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { findDeclaration, writeDocument } from './document';
 import { games } from './fixture';
-import type { OpenGame } from './handlers';
+import type { OpenGame } from './rows';
 import { createGame, findPath, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
@@ -16,9 +16,11 @@ function createEvent(...functionNames: string[]): [game: OpenGame, key: number] 
     return [game, findPath(game.rows, 'obj_player Create').key];
 }
 
-// reads each declaration as the name of the row that it declares, the text's line up to the token and the token's text
+// reads each declaration of a row as the row's name, the text's line up to the token and the token's text
 function readDeclarations({ text, ...document }: Document, fileId: number, rows: Row[]): [name: string, before: string, text: string][] {
-    return readTokens({ text, ...document }).filter(({ flags }) => flags !== 0).map(({ start, length, kind, flags, target }) => {
+    const declarations = readTokens({ text, ...document }).filter(({ flags, target }) => flags !== 0 && 'fileId' in parseTarget(target!));
+
+    return declarations.map(({ start, length, kind, flags, target }) => {
         const row = rows.find(({ key }) => formatTarget({ fileId, key }) === target)!;
         expect([kind, modifiersOf(flags)]).toEqual([row.kind, ['declaration']]);
 
@@ -39,7 +41,7 @@ async function openGame(file: File) {
     return { engine, fileId, rows: readRows(await engine.list(fileId)) };
 }
 
-test.each(Object.entries(games))('every document of the %s game declares its row and each function at its name', async (_, file) => {
+test.each(Object.entries(games))('every document of the %s game declares its row, functions and global variables at their names', async (_, file) => {
     const { engine, fileId, rows } = await openGame(file);
     // the code of a native game isn't in the file
     expect(rows.some(({ flags }) => hasModifier(flags, 'document'))).toBe(file !== games.native);
@@ -52,10 +54,12 @@ test.each(Object.entries(games))('every document of the %s game declares its row
         const shown = rows.filter((_, shownIndex) => findDocumentRow(rows, shownIndex) === index);
         const declarations = readDeclarations(await engine.read(fileId, row.key, 'gml'), fileId, rows);
 
-        expect(declarations.map(([name]) => name)).toEqual(shown.map(({ name }) => name));
+        // sorts the names because the rows of the variables aren't always in the order of the text
+        expect(declarations.map(([name]) => name).sort()).toEqual(shown.map(({ name }) => name).sort());
         for (const [name, before, text] of declarations) {
-            // only the text of a function has the row's name
-            expect([name, before.trimStart(), text]).toEqual(text === '' ? [row.name, '', ''] : [name, 'function ', name]);
+            // only the text of a function or a variable has the row's name
+            const [prefix, shownName] = name.startsWith('global.') ? ['global.', name.slice(7)] : ['function ', name];
+            expect([name, before.trimStart().endsWith(prefix), text]).toEqual(text === '' ? [row.name, false, ''] : [name, true, shownName]);
         }
     }
 });
@@ -82,8 +86,13 @@ test.each([
     const document = await engine.read(fileId, rows.find(row => row.name === 'Creation Code')!.key, 'gml');
 
     expect(document.text).toBe(`global.lives_left = 3;\nscr_announce(${literal}, global.lives_left);\n`);
-    // has the event's own token and the link of `scr_announce`
-    expect(readTokens(document).map(({ start }) => start)).toEqual([0, document.text.indexOf('scr_announce')]);
+    // has the event's own token, the variable, the link of `scr_announce` and the variable again
+    expect(readTokens(document).map(({ start }) => start)).toEqual([
+        0,
+        document.text.indexOf('lives_left'),
+        document.text.indexOf('scr_announce'),
+        document.text.lastIndexOf('lives_left'),
+    ]);
 });
 
 test('writeDocument declares a function at the name that a variable, a static or a struct member gives it', () => {
@@ -153,7 +162,9 @@ function open() { function draw() {} }
         ['open', 'function ', 'open'],
         ['draw', 'function open() { function ', 'draw'],
     ]);
-    expect(readTokens(writeDocument(1, source, ...createEvent('react'))).at(-1)!.start).toBe(source.lastIndexOf('react'));
+    const tokens = readTokens(writeDocument(1, source, ...createEvent('react')));
+
+    expect(tokens.findLast(({ kind }) => kind === 'function')!.start).toBe(source.lastIndexOf('react'));
 });
 
 test('writeDocument declares a function after an unclosed function without a name at the start of the text', () => {
@@ -177,6 +188,25 @@ test('writeDocument reads the strings of GameMaker: Studio 1 without escapes', (
     const source = `path = "C:\\"; say('function hit()');\nfunction hit()\n`;
 
     expect(readTokens(writeDocument(1, source, { ...game, hasEscapes: false }, key)).at(-1)!.start).toBe(source.lastIndexOf('hit'));
+});
+
+test("writeDocument declares a global variable at the start of the text when the text doesn't set it", () => {
+    const game = createGame({ objects: { obj_player: { Create: [] } }, variables: { lives: ['gml_Object_obj_player_Create_0'] } });
+
+    const document = writeDocument(1, 'show(global.lives);', game, findPath(game.rows, 'obj_player Create').key);
+
+    expect(readDeclarations(document, 1, game.rows)).toEqual([['Create', '', ''], ['global.lives', '', '']]);
+    expect(readTokens(document).at(-1)!.start).toBe(12);
+});
+
+test('writeDocument declares a global variable and the function that it gets at the same place', () => {
+    const variables = { hit: ['gml_Object_obj_player_Create_0'] };
+    const game = createGame({ objects: { obj_player: { Create: ['hit'] } }, variables });
+
+    const document = writeDocument(1, 'global.hit = function() {}; global.hit();', game, findPath(game.rows, 'obj_player Create').key);
+
+    expect(readDeclarations(document, 1, game.rows)).toEqual([['Create', '', ''], ['global.hit', 'global.', ''], ['hit', 'global.', 'hit']]);
+    expect(readTokens(document).at(-1)).toMatchObject({ start: 35, kind: 'variable', flags: 0 });
 });
 
 for (const { place, source, name, expected } of [

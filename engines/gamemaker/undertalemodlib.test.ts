@@ -6,7 +6,8 @@ import { readReply } from '../shared/dotnet/replies';
 import { frameworkFolder } from './build';
 import { fixtureFolder, games } from './fixture';
 import { buildFixture, gameNames } from './fixture/build';
-import type { FunctionUser } from './references';
+import { readFunctions } from './functions';
+import type { CodeUser } from './references';
 import type { CodeStrings } from './strings';
 import { breakFirstCode, decompileAll, findItem, loadTestRuntime, readListing } from './testing';
 
@@ -36,7 +37,7 @@ test('a GameMaker: Studio 1.4 game opens with its version, its code entries and 
     const { entries, objects, rooms, scripts, timelines, resources, ...info } = list(1);
     const findIndex = (name: string) => entries.findIndex(entry => entry.name === name);
 
-    expect(info).toEqual({ displayName: 'Studio 1 fixture', version: '1.0.0.9999', bytecodeVersion: 16, isNative: false, globalScripts: [] });
+    expect(info).toMatchObject({ displayName: 'Studio 1 fixture', version: '1.0.0.9999', bytecodeVersion: 16, isNative: false, globalScripts: [] });
     expect(entries).toEqual([
         { name: 'gml_Object_obj_player_Create_0', parent: null, canDecompile: true },
         { name: 'gml_Object_obj_player_Step_0', parent: null, canDecompile: true },
@@ -160,6 +161,8 @@ test("List returns each function of a GameMaker Studio 2.3 game with the declari
         ],
         ['gml_Script_describe_Button_gml_GlobalScript_scr_button', 'gml_GlobalScript_scr_button'],
         ['gml_Script_scr_damage', 'gml_GlobalScript_scr_damage'],
+        ['gml_Script_reset_scores', 'gml_GlobalScript_scr_scores'],
+        ['gml_Script_anon_reset_scores_gml_GlobalScript_scr_scores_0_reset_scores_gml_GlobalScript_scr_scores', 'gml_GlobalScript_scr_scores'],
         ['gml_Script_text_width', 'gml_GlobalScript_scr_text'],
         ['gml_Script_text_center', 'gml_GlobalScript_scr_text'],
         ['gml_Script_take_hit_gml_Object_obj_enemy_Create_0', 'gml_Object_obj_enemy_Create_0'],
@@ -170,15 +173,73 @@ test("List returns each function of a GameMaker Studio 2.3 game with the declari
         'gml_GlobalScript_scr_announce',
         'gml_GlobalScript_scr_button',
         'gml_GlobalScript_scr_damage',
+        'gml_GlobalScript_scr_scores',
         'gml_GlobalScript_scr_text',
     ]);
     expect(entries[rooms[0].instances[0].preCreateCode!].name).toBe('gml_RoomCC_room0_0_PreCreate');
+});
+
+test.each([
+    [
+        'studio1',
+        [
+            ['lives_left', 1, 'gml_Room_room0_Create'],
+        ],
+    ],
+    [
+        'studio2',
+        [
+            ['lives_left', 1, 'gml_Room_room0_Create'],
+            ['scores', 1, 'gml_Script_reset_scores', 'gml_GlobalScript_scr_scores'],
+            ['rounds', 1, 'gml_Script_reset_scores', 'gml_GlobalScript_scr_scores'],
+            ['last_round', 1, 'gml_Script_reset_scores', 'gml_GlobalScript_scr_scores'],
+            [
+                'resets',
+                1,
+                'gml_Script_anon_reset_scores_gml_GlobalScript_scr_scores_0_reset_scores_gml_GlobalScript_scr_scores',
+                'gml_Script_reset_scores',
+                'gml_GlobalScript_scr_scores',
+            ],
+            ['on_reset', 1, 'gml_Script_reset_scores', 'gml_GlobalScript_scr_scores'],
+            ['last_text', 1, 'gml_Script_text_center', 'gml_GlobalScript_scr_text'],
+            ['jumps', 2, 'gml_Object_obj_player_KeyPress_32'],
+        ],
+    ],
+    ['studio2022', []],
+    ['studio2024', [['hero', 1, 'gml_Object_obj_player_Step_0'], ['combo', 1, 'gml_Object_obj_player_Step_0']]],
+] as const)('List returns the global variables of the %s game with the code that sets each first', async (game, expected) => {
+    await open(1, games[game]);
+    const { entries, variables } = list(1);
+
+    expect(variables.map(({ name, setterCount, codes }) => [name, setterCount, ...codes.map(code => entries[code].name)])).toEqual(
+        expected.map(variable => [...variable]),
+    );
+});
+
+test.each(['studio1', 'studio2', 'studio2024'] as const)('the global variables of the %s game are the ones that its GML sets', async game => {
+    await open(1, games[game]);
+
+    const setNames = Object.values(decompileAll(engine, 1)).flatMap(text => {
+        const { globalVariables } = readFunctions(text, game !== 'studio1');
+
+        return [...new Set(globalVariables.filter(({ isSet }) => isSet).map(({ token }) => token.text))];
+    });
+    const setterCounts = [...Map.groupBy(setNames, name => name)].map(([name, codes]) => [name, codes.length]);
+
+    expect(setterCounts.length).toBeGreaterThan(0);
+    expect(list(1).variables.map(({ name, setterCount }) => [name, setterCount]).sort()).toEqual(setterCounts.sort());
 });
 
 test.each(['studio1', 'studio2'] as const)('every code entry of the %s game decompiles to its source', async studio => {
     await open(1, games[studio]);
 
     expect(decompileAll(engine, 1)).toEqual(await readSources('shared', studio));
+});
+
+test('an element of a global array in a GameMaker 2024.4 game decompiles to `global` and the names after it', async () => {
+    await open(1, games.studio2024);
+
+    expect(decompileAll(engine, 1)).toMatchObject(await readSources('studio2024'));
 });
 
 test('a constant of GameMaker 2022.3 decompiles to its name', async () => {
@@ -256,9 +317,47 @@ test.each([
     await open(1, games[game]);
     const { entries } = list(1);
 
-    const users = readReply<FunctionUser[]>(engine.FindUsers(1, entries.findIndex(entry => entry.name === name))).value!;
+    const users = readReply<CodeUser[]>(engine.FindUsers(1, entries.findIndex(entry => entry.name === name))).value!;
 
     expect(users.map(({ code, needsCheck }) => [entries[code].name, needsCheck])).toEqual(expected.map(user => [...user]));
+});
+
+test.each([
+    ['studio1', 'FindGlobalUsers', 'lives_left', [['gml_Room_room0_Create', false], ['gml_Object_obj_player_Alarm_0', false]]],
+    ['studio2', 'FindGlobalUsers', 'lives_left', [['gml_Room_room0_Create', false], ['gml_Object_obj_player_Draw_64', false]]],
+    ['studio2', 'FindGlobalUsers', 'names', [['gml_GlobalScript_scr_scores', true]]],
+    ['studio2', 'FindGlobalUsers', 'missing', []],
+    ['studio1', 'FindAssetUsers', 'missing', []],
+    ['studio2024', 'FindAssetUsers', 'obj_player', [['gml_Object_obj_player_Step_0', true]]],
+] as const)('in the %s game %s finds the code entries with %s', async (game, method, name, expected) => {
+    await open(1, games[game]);
+    const { entries } = list(1);
+
+    const users = readReply<CodeUser[]>(engine[method](1, name)).value!;
+
+    expect(users.map(({ code, needsCheck }) => [entries[code].name, needsCheck])).toEqual(expected.map(user => [...user]));
+});
+
+test('FindUsers and FindAssetUsers find a number that a game before bytecode 15 pushes with the instruction for every type', async () => {
+    const bytes = await games.studio1.bytes();
+    const start = Buffer.from(bytes).indexOf('CODE') + 8;
+    const end = start + new DataView(bytes.buffer).getUint32(start - 4, true);
+    // changes the opcode of each `pushi.e` to `push.e`, which has the same length
+    for (let index = start; index < end; index += 4) {
+        if (bytes[index + 2] === 0x0f && bytes[index + 3] === 0x84) {
+            bytes[index + 3] = 0xc0;
+        }
+    }
+    await open(1, games.studio1);
+    await open(2, new File([bytes], 'older.win'));
+
+    expect(decompileAll(engine, 2).gml_Object_obj_player_Alarm_0).toContain('sprite_index = spr_enemy;');
+    for (const name of ['spr_enemy', 'obj_player']) {
+        expect(readReply(engine.FindAssetUsers(2, name))).toEqual(readReply(engine.FindAssetUsers(1, name)));
+    }
+    for (const index of list(1).entries.keys()) {
+        expect(readReply(engine.FindUsers(2, index))).toEqual(readReply(engine.FindUsers(1, index)));
+    }
 });
 
 test("FindUsers finds a call that a game's list of functions leaves out", async () => {
@@ -271,7 +370,7 @@ test("FindUsers finds a call that a game's list of functions leaves out", async 
     await open(1, new File([bytes], 'functions.win'));
 
     expect(decompileAll(engine, 1)).toEqual(await readSources('studio2023'));
-    expect(readReply<FunctionUser[]>(engine.FindUsers(1, 1)).value).toEqual([{ code: 0, needsCheck: true }, { code: 2, needsCheck: false }]);
+    expect(readReply<CodeUser[]>(engine.FindUsers(1, 1)).value).toEqual([{ code: 0, needsCheck: true }, { code: 2, needsCheck: false }]);
 });
 
 test("ListStrings returns each entry's own strings with the entries around it", async () => {
@@ -327,6 +426,7 @@ test('a game that was compiled to native code opens without code entries', async
         scripts: [],
         globalScripts: [],
         timelines: [],
+        variables: [],
         resources: addedResources,
     });
 });

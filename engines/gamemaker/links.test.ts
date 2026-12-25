@@ -2,7 +2,8 @@ import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { writeDocument } from './document';
 import { games } from './fixture';
-import { createGame, findPath, type GameCode, useGameMakerEngine, writeLinks } from './testing';
+import { listRows } from './rows';
+import { createGame, emptyListing, findPath, type GameCode, useGameMakerEngine, writeLinks, writeTargets } from './testing';
 
 const connect = useGameMakerEngine();
 
@@ -172,6 +173,159 @@ for (const { place, code = { scripts }, at = 'obj_player Step', source, expected
     });
 }
 
+const step = 'gml_Object_obj_player_Step_0';
+
+for (const { place, code = {}, at = 'obj_player Step', source, expected, locals = [] } of [
+    {
+        place: "a variable's names in the whole code to its first var, also before the var",
+        source: 'show(total); var total = 2 * 3; total += 1; if (ok) { var total; } total = [total];',
+        expected: 'show(total<L:0>); var total<=L:0> = 2 * 3; total<L:0> += 1; if (ok) { var total<L:0>; } total<L:0> = [total<L:0>];',
+        locals: ['var total = 2 * 3'],
+    },
+    {
+        place: 'the names of parameters',
+        code: { objects: { obj_player: { Step: ['take'] } } },
+        source: 'function take(arg0, arg1 = arg0) { arg0 = arg1; } arg0 = 1;',
+        expected: 'function take<=obj_player Step take>(arg0<=L:0>, arg1<=L:1> = arg0<L:0>) { arg0<L:0> = arg1<L:1>; } arg0 = 1;',
+        locals: ['function take(arg0, arg1 = arg0)', 'function take(arg0, arg1 = arg0)'],
+    },
+    {
+        place: 'the names of loop variables, of a second variable, of a catch and of a static',
+        source: 'for (var i = 0, last = [1, 2]; i < last; i++) {} try {} catch (error) { show(error); } static calls = 0; calls++;',
+        expected: 'for (var i<=L:0> = 0, last<=L:1> = [1, 2]; i<L:0> < last<L:1>; i<L:0>++) {}'
+            + ' try {} catch (error<=L:2>) { show(error<L:2>); } static calls<=L:3> = 0; calls<L:3>++;',
+        locals: ['var i = 0', 'var last = [1, 2]', 'catch (error)', 'static calls = 0'],
+    },
+    {
+        place: "no name in a function to a variable of the code around the function, but to the function's own",
+        source: 'var total = 1; on_hit = function() { total = 2; }; on_miss = function() { var total = 3; }; total = 4;',
+        expected: 'var total<=L:0> = 1; on_hit = function() { total = 2; }; on_miss = function() { var total<=L:1> = 3; }; total<L:0> = 4;',
+        locals: ['var total = 1', 'var total = 3'],
+    },
+    {
+        place: 'names in a with and in a struct to a variable, not a name after a dot and not the name of a struct member',
+        source: 'var total = 1; with (other) { total = 2; } loot = { total: total, coins: other.total }; other.total = 3;',
+        expected: 'var total<=L:0> = 1; with (other) { total<L:0> = 2; } loot = { total: total<L:0>, coins: other.total }; other.total = 3;',
+        locals: ['var total = 1'],
+    },
+    {
+        place: 'the names of parameters that a script and a sprite have too',
+        code: { scripts: { scr_hit: ['scr_hit'] }, objects: { obj_player: { Step: ['take'] } }, sprites: ['spr_enemy'] },
+        source: 'function take(scr_hit, spr_enemy) { scr_hit(spr_enemy); } scr_hit(spr_enemy);',
+        expected: 'function take<=obj_player Step take>(scr_hit<=L:0>, spr_enemy<=L:1>) { scr_hit<L:0>(spr_enemy<L:1>); }'
+            + ' scr_hit<scr_hit>(spr_enemy<spr_enemy>);',
+        locals: ['function take(scr_hit, spr_enemy)', 'function take(scr_hit, spr_enemy)'],
+    },
+    {
+        place: 'the names of parameters of a function whose declaration is too long to show',
+        code: { objects: { obj_player: { Step: ['take'] } } },
+        source: `function take(arg0, arg1 = "${'long '.repeat(30)}") { arg1 = arg0; }`,
+        expected: `function take<=obj_player Step take>(arg0<=L:0>, arg1<=L:1> = "${'long '.repeat(30)}") { arg1<L:1> = arg0<L:0>; }`,
+        locals: ['arg0', 'arg1'],
+    },
+    {
+        place: 'the names of variables with a value on 2 lines and a long value, which their declarations leave out',
+        source: `var loot = {\n coins: 1\n}; var text = "${'long '.repeat(30)}";`,
+        expected: `var loot<=L:0> = {\n coins: 1\n}; var text<=L:1> = "${'long '.repeat(30)}";`,
+        locals: ['var loot', 'var text'],
+    },
+    {
+        place: 'the names of a variable that gets a function with a row to the function',
+        code: { objects: { obj_player: { Step: ['draw'] } } },
+        source: 'var draw = function(arg0) {}; draw(1); draw = 2;',
+        expected: 'var draw<=obj_player Step draw> = function(arg0<=L:0>) {}; draw<obj_player Step draw>(1); draw<obj_player Step draw> = 2;',
+        locals: ['draw = function(arg0)'],
+    },
+    {
+        place: 'a global variable to the first place that sets it in the only code that does',
+        code: { variables: { lives: [step] } },
+        source: 'if (global.lives == 1) { show(global.lives.count); } global.lives.count = 2; global.lives += 1; global.lives = 3;',
+        expected: 'if (global.lives<obj_player Step global.lives> == 1) { show(global.lives<obj_player Step global.lives>.count); }'
+            + ' global.lives<obj_player Step global.lives>.count = 2; global.lives<=obj_player Step global.lives> += 1;'
+            + ' global.lives<obj_player Step global.lives> = 3;',
+    },
+    {
+        place: 'a global variable to the place that sets it and not to a place that sets an element of its array',
+        code: { variables: { marks: [step] } },
+        source: 'global.marks[| 0] = 1; global.marks[arg[1], 2][3] = 1; --global.marks[0]; global.marks = 2;',
+        expected: 'global.marks<obj_player Step global.marks>[| 0] = 1; global.marks<obj_player Step global.marks>[arg[1], 2][3] = 1;'
+            + ' --global.marks<obj_player Step global.marks>[0]; global.marks<=obj_player Step global.marks> = 2;',
+    },
+    {
+        place: 'a global variable to the place that counts it up or down before its name',
+        code: { variables: { lives: [step], hits: [step] } },
+        source: 'x = global.lives; ++global.lives; y = -global.hits; --global.hits;',
+        expected: 'x = global.lives<obj_player Step global.lives>; ++global.lives<=obj_player Step global.lives>;'
+            + ' y = -global.hits<obj_player Step global.hits>; --global.hits<=obj_player Step global.hits>;',
+    },
+    {
+        place: 'a global variable to the place that sets it and not to a place that counts up a part of its value',
+        code: { variables: { stats: [step] } },
+        source: 'x = ++global.stats.count; ++global.stats[0].count; global.stats = 1;',
+        expected: 'x = ++global.stats<obj_player Step global.stats>.count; ++global.stats<obj_player Step global.stats>[0].count;'
+            + ' global.stats<=obj_player Step global.stats> = 1;',
+    },
+    {
+        place: 'a global variable to the other code that sets it',
+        code: { objects: { obj_player: { Create: [], Step: [] } }, variables: { lives: ['gml_Object_obj_player_Create_0'] } },
+        source: 'show(global.lives); lives = 1; other.lives = 2;',
+        expected: 'show(global.lives<obj_player Create global.lives>); lives = 1; other.lives = 2;',
+    },
+    {
+        place: 'a global variable to the function of a script that sets it',
+        code: { scripts: { scr_save: ['save', 'load'] }, variables: { slot: ['gml_Script_load'] } },
+        at: 'scr_save',
+        source: 'function save() { return global.slot; } function load() { global.slot = 1; }',
+        expected: 'function save<=scr_save save>() { return global.slot<scr_save load global.slot>; }'
+            + ' function load<=scr_save load>() { global.slot<=scr_save load global.slot> = 1; }',
+    },
+    {
+        place: 'a global variable without a definition when 2 code entries set it and when none does',
+        code: { objects: { obj_player: { Create: [], Step: [] } }, variables: { hits: ['gml_Object_obj_player_Create_0', step] } },
+        source: 'global.hits = global.volume;',
+        expected: 'global.hits<|1:global.hits> = global.volume<|1:global.volume>;',
+    },
+    {
+        place: 'the name of an object and of a sprite with a row, not of an object without code',
+        code: { objects: { obj_player: { Step: [] }, obj_wall: {} }, sprites: ['spr_enemy'] },
+        source: 'sprite_index = spr_enemy; x = obj_player.x; with (obj_player) {} instance_create(obj_wall);',
+        expected: 'sprite_index = spr_enemy<spr_enemy>; x = obj_player<obj_player>.x; with (obj_player<obj_player>) {} instance_create(obj_wall);',
+    },
+    {
+        place: 'no name of a sprite after a dot, before the colon in a struct and for a name that a second row has',
+        code: { sprites: ['spr_enemy', 'spr_wall', 'spr_wall', 'obj_player'] },
+        source: 'x = other.spr_enemy; loot = { spr_enemy: spr_enemy }; y = [spr_wall, obj_player]; switch (y) { case spr_enemy: }',
+        expected: 'x = other.spr_enemy; loot = { spr_enemy: spr_enemy<spr_enemy> }; y = [spr_wall, obj_player];'
+            + ' switch (y) { case spr_enemy<spr_enemy>: }',
+    },
+    {
+        place: 'no variable to an extension of the same name, which code only has in strings',
+        code: { sprites: ['spr_enemy'], extensions: ['gamepad', 'spr_enemy'] },
+        source: 'gamepad = 1; x = gamepad; sprite_index = spr_enemy;',
+        expected: 'gamepad = 1; x = gamepad; sprite_index = spr_enemy<spr_enemy>;',
+    },
+] as { place: string; code?: GameCode; at?: string; source: string; expected: string; locals?: string[] }[]) {
+    test(`writeDocument points ${place}`, () => {
+        const game = createGame({ objects: { obj_player: { Step: [] } }, ...code });
+
+        const document = writeDocument(1, source, game, findPath(game.rows, at).key);
+
+        expect(writeTargets(document, 1, game.rows)).toBe(`${expected}\n`);
+        expect(document.locals).toEqual(locals);
+    });
+}
+
+test('writeDocument points a global variable in the second event that shares the code to the row below the first event', () => {
+    const entries = [{ name: 'gml_Object_obj_door_Create_0', parent: null, canDecompile: true }];
+    const objects = [{ name: 'obj_door', events: [{ type: 0, subtype: 0, code: 0 }, { type: 1, subtype: 0, code: 0 }] }];
+    const variables = [{ name: 'is_open', setterCount: 1, codes: [0] }];
+    const game = { name: 'data.win', note: '', hasEscapes: true, ...listRows({ ...emptyListing, entries, objects, variables }) };
+    const writeEvent = (path: string) => writeTargets(writeDocument(1, 'global.is_open = 1;', game, findPath(game.rows, path).key), 1, game.rows);
+
+    expect(writeEvent('obj_door Create')).toBe('global.is_open<=obj_door Create global.is_open> = 1;\n');
+    expect(writeEvent('obj_door Destroy')).toBe('global.is_open<obj_door Create global.is_open> = 1;\n');
+});
+
 test("writeDocument links 2 functions of the same name inside their own constructors to each constructor's function", () => {
     const game = createGame({ scripts: { scr_shapes: ['Shape', 'describe Shape', 'Button', 'describe Button'] } });
     const source = 'function Shape() constructor { describe(); function describe() {} }'
@@ -204,4 +358,26 @@ test.each([
     const document = await engine.read(fileId, findPath(rows, path).key, 'gml');
 
     expect(writeLinks(document, fileId, rows)).toContain(expected);
+});
+
+test.each([
+    ['studio1', 'obj_player Alarm 0', 'steps = global.lives_left<room0 Creation Code global.lives_left>;\n    sprite_index = spr_enemy<spr_enemy>;'],
+    ['studio1', 'obj_player Alarm 0', 'global.marks<|1:global.marks>[1, 2] = steps;'],
+    ['studio1', 'scr_damage', 'var total<=L:1> = argument1 * 2;\nif (target<L:0>.hp > total<L:1>)'],
+    ['studio1', 'scr_damage', 'instance_create(target<L:0>.x + i<L:2>, target<L:0>.y, obj_player<obj_player>);'],
+    ['studio2', 'obj_player Draw GUI', 'draw_text(8, 24, global.lives_left<room0 Creation Code global.lives_left>);'],
+    ['studio2', 'obj_player Key Press - Space', 'global.jumps<|1:global.jumps> += 1;'],
+    ['studio2', 'obj_player Collision with obj_enemy', 'other.take_hit(global.damage<|1:global.damage>);'],
+    ['studio2', 'scr_text', 'global.last_text<=scr_text text_center global.last_text> = arg0<L:1>;'],
+    ['studio2', 'scr_scores', 'global.scores<=scr_scores reset_scores global.scores> = names;\n    global.scores<scr_scores reset_scores global.scores>[1] = 0;'],
+    ['studio2', 'scr_damage', 'instance_create_depth(arg0<L:0>.x + i<L:3>, arg0<L:0>.y, 0, obj_player<obj_player>);'],
+    ['studio2024', 'obj_player Step', 'global.hero<=obj_player Step global.hero> = obj_player<obj_player>;'],
+] as const)('the GML of a %s game points the variables and the assets of %s at their rows', async (game, path, expected) => {
+    const engine = connect();
+    const fileId = await engine.open('data.win', games[game]);
+    const rows = readRows(await engine.list(fileId));
+
+    const document = await engine.read(fileId, findPath(rows, path).key, 'gml');
+
+    expect(writeTargets(document, fileId, rows)).toContain(expected);
 });

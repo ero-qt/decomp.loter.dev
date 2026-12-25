@@ -44,6 +44,7 @@ test("gamemaker engine describes a function with the function's declaration and 
         ['function Button(arg0) : Shape(arg0) constructor', 'scr_button'],
         ['function describe()', 'scr_button'],
         ['function scr_damage(arg0, arg1)', 'Scripts'],
+        ['function reset_scores(arg0)', 'scr_scores'],
         ['function text_width(arg0)', 'scr_text'],
         ['function text_center(arg0)', 'scr_text'],
     ]);
@@ -82,6 +83,16 @@ test('gamemaker engine describes a resource with its facts and any other row wit
     expect(await describeName('pth_patrol')).toEqual(createDescription('pth_patrol', 'Paths'));
     expect(await describeName('Resources')).toEqual(createDescription('Resources', null));
     expect(await describeName('take_hit')).toEqual(createDescription('function take_hit(arg0)', 'Create'));
+});
+
+test('gamemaker engine describes a global variable without a row with the count of the code entries that set it', async () => {
+    const engine = connect();
+    const { fileId } = await openGame(engine, games.studio2);
+    const createDescription = (text: string, ...facts: Description['facts']) => ({ text, container: null, facts, missingFile: null });
+
+    expect(await engine.describe(`|${fileId}:global.jumps`, 'gml')).toEqual(createDescription('global.jumps', ['set in', '2 code entries']));
+    expect(await engine.describe(`|${fileId}:global.damage`, 'gml')).toEqual(createDescription('global.damage'));
+    expect(await engine.describe(`|${fileId + 1}:global.jumps`, 'gml')).toBeNull();
 });
 
 test("gamemaker engine doesn't describe a local, a symbol outside the open files, an unknown row or a closed game's row", async () => {

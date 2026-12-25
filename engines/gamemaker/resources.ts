@@ -39,7 +39,7 @@ export interface ResourceLists {
 }
 
 /** A resource with the texts of its row and its description. */
-export interface ListedResource {
+interface ListedResource {
     name: string | null;
     detail: string;
     facts: Facts;

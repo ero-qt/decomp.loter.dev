@@ -1,4 +1,5 @@
 hp = 5;
+sprite_index = spr_enemy;
 
 function take_hit(arg0)
 {

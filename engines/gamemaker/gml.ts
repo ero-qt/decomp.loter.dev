@@ -1,5 +1,5 @@
 /** The type of a part of a GML text. Every sign that isn't part of another type is a symbol. */
-export type GmlTokenType = 'identifier' | 'keyword' | 'string' | 'number' | 'comment' | 'symbol';
+type GmlTokenType = 'identifier' | 'keyword' | 'string' | 'number' | 'comment' | 'symbol';
 
 /** A part of a GML text at its place, in UTF-16 code units. */
 export interface GmlToken {

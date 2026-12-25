@@ -1,17 +1,18 @@
-import { type Document, formatTarget, readTokens } from '#contract/document';
+import { type Document, formatTarget, readTokens, type Token } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import type { Row } from '#contract/rows';
-import { beforeAll, expect } from 'bun:test';
+import { hasModifier } from '#contract/symbols';
+import { beforeAll } from 'bun:test';
 import { pathToFileURL } from 'node:url';
 import { readReply } from '../shared/dotnet/replies';
 import { useEngine } from '../shared/testing';
 import { frameworkFolder, publishEngine } from './build';
-import { createGameMakerHandlers, type OpenGame } from './handlers';
-import { type GameListing, listRows } from './rows';
+import { createGameMakerHandlers } from './handlers';
+import { type GameListing, listRows, type OpenGame } from './rows';
 import { type GameMakerExports, type GameMakerRuntime, loadRuntime } from './runtime';
 
 /** The options that a test connects the engine with. */
-export const connectOptions = { timeLimitMs: 120000, cancelLimitMs: 10000 };
+const connectOptions = { timeLimitMs: 120000, cancelLimitMs: 10000 };
 
 let runtimeLoad: Promise<GameMakerRuntime> | undefined;
 
@@ -93,6 +94,7 @@ export const emptyListing: GameListing = {
     scripts: [],
     globalScripts: [],
     timelines: [],
+    variables: [],
     resources: {
         sprites: [],
         backgrounds: [],
@@ -117,10 +119,14 @@ export interface GameCode {
     scripts?: Record<string, string[]>;
     /** Object -> its events -> the event's functions. */
     objects?: Record<string, Partial<Record<keyof typeof eventTypes, string[]>>>;
+    /** Global variable -> the code entries and the functions that set it, like `gml_Object_obj_player_Step_0`. */
+    variables?: Record<string, string[]>;
+    sprites?: string[];
+    extensions?: string[];
 }
 
 /** Makes an open game whose GML the test writes itself. */
-export function createGame({ oldScripts = [], scripts = {}, objects = {} }: GameCode): OpenGame {
+export function createGame({ oldScripts = [], scripts = {}, objects = {}, variables = {}, sprites = [], extensions = [] }: GameCode): OpenGame {
     const entries: GameListing['entries'] = [];
 
     function addEntry(name: string, functions: string[]): number {
@@ -132,6 +138,14 @@ export function createGame({ oldScripts = [], scripts = {}, objects = {} }: Game
         }
 
         return parent;
+    }
+
+    // lists the code entry with the name and the entry that declares it as a function
+    function listAround(name: string): number[] {
+        const index = entries.findIndex(entry => entry.name === name);
+        const { parent } = entries[index];
+
+        return parent === null ? [index] : [index, parent];
     }
 
     const listing: GameListing = {
@@ -147,7 +161,9 @@ export function createGame({ oldScripts = [], scripts = {}, objects = {} }: Game
                 return { type, subtype: 0, code: addEntry(`gml_Object_${name}_${event}_0`, functions) };
             }),
         })),
+        resources: { ...emptyListing.resources, sprites: sprites.map(name => ({ name, width: 1, height: 1, frames: 1 })), extensions },
     };
+    listing.variables = Object.entries(variables).map(([name, setters]) => ({ name, setterCount: setters.length, codes: listAround(setters[0]) }));
 
     return { name: 'data.win', note: '', hasEscapes: true, ...listRows(listing) };
 }
@@ -169,17 +185,29 @@ export function writePath(rows: Row[], key: number): string {
     return parent < 0 || ['folder', 'section'].includes(rows[parent].kind) ? name : `${writePath(rows, parent)} ${name}`;
 }
 
+// returns the text of a document with the target of each token that the filter keeps after the token, as the path of a
+// row or as the target itself. Puts a `=` before the target of a declaration
+function writeTargetsOf(document: Document, fileId: number, rows: Row[], isShown: (token: Token) => boolean): string {
+    return readTokens(document).filter(isShown).reduceRight((text, { start, length, flags, target }) => {
+        const row = rows.find(({ key }) => formatTarget({ fileId, key }) === target);
+        const sign = hasModifier(flags, 'declaration') ? '=' : '';
+
+        return `${text.slice(0, start + length)}<${sign}${row ? writePath(rows, row.key) : target}>${text.slice(start + length)}`;
+    }, document.text);
+}
+
 /**
  * Returns the text of a document with the path of the function that each linked name points at after the name, like
  * `take_hit<obj_enemy Create take_hit>(1)`.
  */
 export function writeLinks(document: Document, fileId: number, rows: Row[]): string {
-    const links = readTokens(document).filter(({ flags }) => flags === 0);
+    return writeTargetsOf(document, fileId, rows, ({ kind, flags }) => kind === 'function' && flags === 0);
+}
 
-    return links.reduceRight((text, { start, length, kind, target }) => {
-        const row = rows.find(({ key }) => formatTarget({ fileId, key }) === target)!;
-        expect(kind).toBe('function');
-
-        return `${text.slice(0, start + length)}<${writePath(rows, row.key)}>${text.slice(start + length)}`;
-    }, document.text);
+/**
+ * Returns the text of a document with the target of each name after the name, like `var total<=L:0> = arg1<L:1>`, where
+ * the `=` marks the declaration.
+ */
+export function writeTargets(document: Document, fileId: number, rows: Row[]): string {
+    return writeTargetsOf(document, fileId, rows, ({ length }) => length > 0);
 }

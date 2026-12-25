@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
 ### Added
 
 - The site opens the .NET assemblies in a NuGet package when you drop or pick its `.nupkg` file. It asks for the target framework when the package has assemblies for more than one.
@@ -226,7 +228,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.5.0...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.6.0...HEAD
+[1.6.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.5.0...1.6.0
 [1.5.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.3...1.5.0
 [1.4.3]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.2...1.4.3
 [1.4.2]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.1...1.4.2

@@ -753,6 +753,10 @@ The Lua engine decompiles scripts with [unluac-js](https://github.com/x3zvawq/un
 
 The Lua engine finds the functions of plain scripts and the names in all scripts with [luaparse](https://github.com/fstirlitz/luaparse). Its copyright line is "Copyright (c) Oskar Schöldström 2012-2014". It's under the MIT License, whose text is at the end of this file.
 
+## wasmparser
+
+The WebAssembly engine reads modules and writes their WAT with [wasmparser](https://github.com/wasdk/wasmparser). Its files start with the copyright line "Copyright 2016 Mozilla Foundation". It's under the Apache License 2.0, whose text is at the end of this file.
+
 ## VS Code
 
 The site's workbench and editor are VS Code's, built for the browser by [@codingame/monaco-vscode-api](https://github.com/CodinGame/monaco-vscode-api) and its service override packages. These packages bundle VS Code's [vscode-textmate](https://github.com/microsoft/vscode-textmate) and [vscode-oniguruma](https://github.com/microsoft/vscode-oniguruma), which color code with TextMate grammars. Their package files list the MIT License, whose text is at the end of this file. VS Code's files start with this copyright line, "Copyright (c) Microsoft Corporation. All rights reserved."

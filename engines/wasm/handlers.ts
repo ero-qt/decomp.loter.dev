@@ -1,7 +1,7 @@
 import { type Document, formatTarget } from '#contract/document';
 import type { Reference } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
-import { writeRows } from '#contract/rows';
+import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
@@ -75,9 +75,18 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return ok(undefined);
     }
 
-    async function read(fileId: number, file: OpenFile, key: number, signal: AbortSignal): Promise<Reply<Document>> {
+    async function read(fileId: number, file: OpenFile, { key, name }: Row, signal: AbortSignal): Promise<Reply<Document>> {
         const { writeWat } = await loadParser();
-        const text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
+        let text: string;
+        try {
+            text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
+        } catch (error) {
+            signal.throwIfAborted();
+            // the disassembler doesn't check whether the module has the types and entries that the code uses
+            const reason = error instanceof Error && !(error instanceof TypeError) ? error.message : 'the module is damaged';
+
+            return failed(`The engine can't read ${name}: ${reason}`);
+        }
 
         return ok(writeWatTokens(fileId, file, key, text));
     }
@@ -128,7 +137,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
 
             const row = findDocumentRowReply(file, key, view, views, refusals);
 
-            return row.error === undefined ? read(fileId, file, key, signal) : row;
+            return row.error === undefined ? read(fileId, file, row.value, signal) : row;
         },
         describe(target, view) {
             return views.includes(view) ? ok(describeTarget(files, target)) : refusals.view(view);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { buildWasm, requireWat2wasm } from './fixture/build';
 import { createWasmHandlers } from './handlers';
 import { readModule, writeLeb } from './module';
-import { readFixture, useWasmEngine, writeModule, writeProposalsModule } from './testing';
+import { damageFunction, readFixture, useWasmEngine, writeModule, writeProposalsModule } from './testing';
 import { writeModuleWat, writeWat } from './wat';
 
 const connect = useWasmEngine();
@@ -63,15 +63,6 @@ async function openFile(file: File): Promise<{ rows: Row[]; read(path: string): 
 
 async function readDocument(file: File, path: string): Promise<string> {
     return (await openFile(file)).read(path);
-}
-
-// replaces the operator before the function's last `end` with 0xff, which isn't an operator
-async function damageFunction(name: string): Promise<File> {
-    const bytes = await (await readFixture('shapes.wasm')).bytes();
-    const { body } = readModule(bytes).entries.function.find(entry => entry.name === name)!;
-    bytes[body!.end - 2] = 0xff;
-
-    return new File([bytes], 'damaged.wasm');
 }
 
 // writes a text as its length and its bytes, like the fields of an import
@@ -344,6 +335,41 @@ test("wasm engine cuts a data segment's line after 4,096 bytes and notes how man
     expect(line).toBe(`(data (i32.const 0) "${'ab'.repeat(2048)}") ;; 905 more bytes`);
 });
 
+test("wasm engine refuses a function whose code is damaged and keeps the module open", async () => {
+    const engine = connect();
+    const file = await damageFunction('area');
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+    const read = (path: string) => engine.read(fileId, findRow(rows, path, file.name).key, 'wat');
+
+    await expect(read('Functions.area')).rejects.toThrow(/^The engine can't read area: Unknown operator/);
+    expect((await read('Functions.perimeter')).text).toStartWith('(func $perimeter ');
+});
+
+test("wasm engine refuses a function that uses a type which the module doesn't have", async () => {
+    // a block whose type is the module's type 5
+    const body = [0, 0x02, 5, 0x0b, 0x0b];
+    const bytes = writeModule([
+        [1, [1, 0x60, 0, 0]],
+        [3, [1, 0]],
+        [10, [1, body.length, ...body]],
+    ]);
+
+    await expect(readDocument(new File([bytes], 'untyped.wasm'), 'Functions.func0')).rejects.toThrow(
+        /^The engine can't read func0: the module is damaged$/,
+    );
+});
+
+test("wasm engine doesn't turn a cancel into a refusal", async () => {
+    const handlers = createWasmHandlers();
+    const file = await readFixture('shapes.wasm');
+    const { signal } = new AbortController();
+    await handlers.open(1, file.name, file, signal);
+    const rows = readRows((await handlers.list(1, signal)).value!);
+
+    await expect(handlers.read(1, findRow(rows, 'Functions.area', file.name).key, 'wat', AbortSignal.abort())).rejects.toThrow('aborted');
+});
+
 test('wasm engine reads a function of a module whose other function has damaged code', async () => {
     const { read } = await openFile(await damageFunction('area'));
 
@@ -378,7 +404,7 @@ test('wasm engine reads a function of a module whose other function has damaged 
     ]);
 });
 
-test('wasm engine throws for a function with an unknown operator and for one whose code ends inside an operator', async () => {
+test('wasm engine refuses a function with an unknown operator and one whose code ends inside an operator', async () => {
     // a `br_table` with 127 targets and without the bytes for them
     const cutBody = [0, 0x0e, 0x7f];
     const cut = writeModule([
@@ -391,7 +417,7 @@ test('wasm engine throws for a function with an unknown operator and for one who
     await expect(readDocument(new File([cut], 'cut.wasm'), 'Functions.func0')).rejects.toThrow("The module's code ends inside an operator.");
 });
 
-test("wasm engine throws for a function that the module's code section leaves out", async () => {
+test("wasm engine refuses a function that the module's code section leaves out", async () => {
     const file = new File(
         [
             writeModule([

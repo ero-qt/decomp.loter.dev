@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { useEngine } from '../shared/testing';
 import { buildFixture } from './fixture/build';
 import { createWasmHandlers } from './handlers';
-import { writeLeb } from './module';
+import { readModule, writeLeb } from './module';
 
 const connectOptions = { timeLimitMs: 60000, cancelLimitMs: 10000 };
 let fixtureBuild: Promise<string> | undefined;
@@ -15,6 +15,15 @@ export async function readFixture(name: string): Promise<File> {
     const folder = await fixtureBuild;
 
     return new File([await Bun.file(join(folder, name)).bytes()], name);
+}
+
+/** Replaces the operator before the last `end` of a function in `shapes.wasm` with 0xff, which isn't an operator. */
+export async function damageFunction(name: string): Promise<File> {
+    const bytes = await (await readFixture('shapes.wasm')).bytes();
+    const { body } = readModule(bytes).entries.function.find(entry => entry.name === name)!;
+    bytes[body!.end - 2] = 0xff;
+
+    return new File([bytes], 'damaged.wasm');
 }
 
 /**

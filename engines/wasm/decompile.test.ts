@@ -191,7 +191,145 @@ test("wasm engine writes a section's document as its title in a comment and its 
         '',
     ]);
     expect(await readDocument(file, 'Elements')).toBe(';; Elements\n(elem $elem0 (i32.const 0) funcref (ref.func $area) (ref.func $perimeter))\n');
-    expect((await readDocument(file, 'Functions')).split('\n').filter(line => line.startsWith('(func'))).toHaveLength(4);
+});
+
+test("wasm engine lists the module's functions without their code in the Functions section's document", async () => {
+    expect((await readDocument(await readFixture('shapes.wasm'), 'Functions')).split('\n')).toEqual([
+        ';; Functions',
+        '(func $area (param i32 i32) (result i32))',
+        '(func $perimeter (param i32 i32) (result i32))',
+        '(func $describe (param i32 i32) (result i32))',
+        '(func $func4 (result i32))',
+        '',
+    ]);
+    expect((await readDocument(await readFixture('shapes-unnamed.wasm'), 'Functions')).split('\n')).toEqual([
+        ';; Functions',
+        '(func $area (param i32 i32) (result i32))',
+        '(func $func2 (param i32 i32) (result i32))',
+        '(func $describe (param i32 i32) (result i32))',
+        '(func $func4 (result i32))',
+        '',
+    ]);
+});
+
+test("wasm engine lists functions with damaged code, without code and without an entry for their type", async () => {
+    const file = new File(
+        [
+            writeModule([
+                [1, [1, 0x60, 0, 0]],
+                [3, [3, 0, 5, 0]],
+                [10, [2, 2, 0, 0xff, 2, 0, 0x0b]],
+            ]),
+        ],
+        'untyped.wasm',
+    );
+
+    expect(await readDocument(file, 'Functions')).toBe(';; Functions\n(func $func0)\n(func $func1 (type $type5))\n(func $func2)\n');
+});
+
+test("wasm engine stops a section's document at the last line end within 10 MB and notes that it leaves out the rest", async () => {
+    // 1,000 passive data segments of 4,096 zeros, which each take 12,298 characters
+    const segment = [1, ...writeLeb(4096), ...new Array<number>(4096).fill(0)];
+    const line = `(data "${'\\00'.repeat(4096)}")\n`;
+    const file = new File([writeModule([[11, [...writeLeb(1000), ...new Array<number[]>(1000).fill(segment).flat()]]])], 'zeros.wasm');
+    const text = await readDocument(file, 'Data');
+    const shownLines = Math.floor((10 * 1024 * 1024 - ';; Data\n'.length) / line.length);
+
+    expect(text.length).toBeLessThan(10 * 1024 * 1024 + 100);
+    expect(text === `;; Data\n${line.repeat(shownLines)};; the rest of the section isn't shown\n`).toBeTrue();
+});
+
+test('wasm engine writes a section whose text is as long as the limit whole and stops reading a longer section', async () => {
+    // 5,000 passive data segments of 100 bytes, which are 8 chunks
+    const segment = [1, 100, ...new Array<number>(100).fill(0x61)];
+    const bytes = writeModule([[11, [...writeLeb(5000), ...new Array<number[]>(5000).fill(segment).flat()]]]);
+    const module = readModule(bytes);
+    let turns = 0;
+    const readData = (maxLength?: number) => writeWat(bytes, module, module.sections[0], async () => void turns++, maxLength);
+
+    const whole = await readData();
+    expect(turns).toBe(8);
+    expect(await readData(whole.length)).toBe(whole);
+
+    const lastLine = whole.lastIndexOf('\n', whole.length - 2) + 1;
+    expect(await readData(whole.length - 1)).toBe(`${whole.slice(0, lastLine)};; the rest of the section isn't shown\n`);
+
+    turns = 0;
+    const firstLines = whole.split('\n').slice(0, 10);
+    expect((await readData(1000)).split('\n')).toEqual([...firstLines, ";; the rest of the section isn't shown", '']);
+    expect(turns).toBe(0);
+});
+
+test('wasm engine stops the list of functions at the limit and gives a cancel a turn between 2 functions', async () => {
+    const bytes = writeModule([
+        [1, [1, 0x60, 2, 0x7f, 0x7f, 0]],
+        [3, [3, 0, 0, 0]],
+    ]);
+    const module = readModule(bytes);
+    const section = module.sections.find(({ title }) => title === 'Functions')!;
+    let turns = 0;
+    const readFunctions = (maxLength?: number) => writeWat(bytes, module, section, async () => void turns++, maxLength);
+
+    const lines = [0, 1, 2].map(index => `(func $func${index} (param i32 i32))\n`);
+    const whole = `;; Functions\n${lines.join('')}`;
+    expect(await readFunctions(whole.length)).toBe(whole);
+    expect(turns).toBe(3);
+
+    turns = 0;
+    expect(await readFunctions(whole.length - 1)).toBe(`;; Functions\n${lines[0]}${lines[1]};; the rest of the section isn't shown\n`);
+    expect(await readFunctions(20)).toBe(";; Functions\n;; the rest of the section isn't shown\n");
+    expect(turns).toBe(2);
+});
+
+test('wasm engine stops inside an element segment whose line gets longer than the limit', async () => {
+    // a segment with 1 function and a segment with 200,000 functions, which is 4 chunks
+    const start = [0, 0x41, 0, 0x0b];
+    const segments = [...start, 1, 0, ...start, ...writeLeb(200000), ...new Array<number>(200000).fill(0)];
+    const bytes = writeModule([
+        [1, [1, 0x60, 0, 0]],
+        [3, [1, 0]],
+        [9, [2, ...segments]],
+    ]);
+    const module = readModule(bytes);
+    let turns = 0;
+    const text = await writeWat(bytes, module, module.sections.at(-1)!, async () => void turns++, 1000);
+
+    expect(text).toBe(";; Elements\n(elem $elem0 (i32.const 0) funcref (ref.func $func0))\n;; the rest of the section isn't shown\n");
+    expect(turns).toBe(0);
+});
+
+test('wasm engine shows the start of a section whose line would be longer than a string can be', async () => {
+    // a segment that uses a function with a name of 60,000 characters 40,000 times, which would be 2.4 GB
+    const nameLength = writeLeb(60000);
+    const names = [1, 0, ...nameLength, ...new Array<number>(60000).fill(0x61)];
+    const file = new File(
+        [
+            writeModule([
+                [1, [1, 0x60, 0, 0]],
+                [3, [1, 0]],
+                [9, [1, 0, 0x41, 0, 0x0b, ...writeLeb(40000), ...new Array<number>(40000).fill(0)]],
+                [0, [4, ...new TextEncoder().encode('name'), 1, ...writeLeb(names.length), ...names]],
+            ]),
+        ],
+        'named.wasm',
+    );
+
+    expect(await readDocument(file, 'Elements')).toBe(";; Elements\n;; the rest of the section isn't shown\n");
+});
+
+test('wasm engine writes an element section whose text is as long as the limit whole', async () => {
+    const segment = [1, 0, 1, 0];
+    const bytes = writeModule([
+        [1, [1, 0x60, 0, 0]],
+        [3, [1, 0]],
+        [9, [...writeLeb(200), ...new Array<number[]>(200).fill(segment).flat()]],
+    ]);
+    const module = readModule(bytes);
+    const readElements = (maxLength?: number) => writeWat(bytes, module, module.sections.at(-1)!, async () => {}, maxLength);
+    const whole = await readElements();
+
+    expect(whole.split('\n')).toHaveLength(202);
+    expect(await readElements(whole.length)).toBe(whole);
 });
 
 test("wasm engine cuts a data segment's line after 4,096 bytes and notes how many bytes it leaves out", async () => {
@@ -305,7 +443,7 @@ test('wasm engine writes the same documents for reads that run beside each other
     const keys = ['Functions', 'Functions.func3', 'Functions.func200', 'Imports'].map(path => findRow(rows, path, 'long.wasm').key);
     const read = async (key: number) => (await handlers.read(1, key, 'wat', signal)).value!.text;
 
-    const canceled = expect(handlers.read(1, keys[0], 'wat', AbortSignal.abort())).rejects.toThrow('aborted');
+    const canceled = expect(handlers.read(1, keys[2], 'wat', AbortSignal.abort())).rejects.toThrow('aborted');
     const beside = await Promise.all(keys.map(read));
     await canceled;
 
@@ -314,7 +452,7 @@ test('wasm engine writes the same documents for reads that run beside each other
     }
 });
 
-test("wasm engine's section documents add up to the module's WAT, and its function documents add up to the Functions section", async () => {
+test("wasm engine's function documents and section documents without the Functions section add up to the module's WAT", async () => {
     const files = [
         await readFixture('shapes.wasm'),
         await readFixture('shapes-unnamed.wasm'),
@@ -326,7 +464,7 @@ test("wasm engine's section documents add up to the module's WAT, and its functi
         const bytes = await file.bytes();
         const { rows, read } = await openFile(file);
         const sections = new Map<string, string>();
-        for (const { name } of rows.filter(row => row.kind === 'section')) {
+        for (const { name } of rows.filter(row => row.kind === 'section' && row.name !== 'Functions')) {
             sections.set(name, (await read(name)).replace(`;; ${name}\n`, ''));
         }
 
@@ -336,10 +474,10 @@ test("wasm engine's section documents add up to the module's WAT, and its functi
         }
 
         // the module's code section is after every other section except the data section
-        const inCodeOrder = [...sections.keys()].filter(name => name !== 'Functions' && name !== 'Data').concat('Functions');
-        const lines = [...inCodeOrder, 'Data'].flatMap(name => (sections.get(name) ?? '').split('\n').slice(0, -1));
+        const data = sections.get('Data') ?? '';
+        sections.delete('Data');
+        const lines = [...sections.values(), ...functions, data].flatMap(text => text.split('\n').slice(0, -1));
 
         expect(['(module', ...lines.map(line => `  ${line}`), ')', ''].join('\n')).toBe(writeModuleWat(bytes, readModule(bytes)));
-        expect(functions.join('')).toBe(sections.get('Functions')!);
     }
 });

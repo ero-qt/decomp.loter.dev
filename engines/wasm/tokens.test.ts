@@ -72,3 +72,12 @@ test("wasm engine declares a section's entries in the section's document and the
     expect(describeLine(data, '(data (i32.const 16)')).toEqual([`data resource ${shapes.targetOf('Data.data1')} declaration`]);
     expect(describeLine(await shapes.read('Exports'), '(export "area"')).toEqual([`$area function ${shapes.targetOf('Functions.area')}`]);
 });
+
+test("wasm engine points the names in the Functions section's document at the functions' own documents", async () => {
+    const shapes = await openModule('shapes.wasm');
+    const functions = await shapes.read('Functions');
+
+    expect(describeLine(functions, ';; Functions')).toEqual([`Functions section ${shapes.targetOf('Functions')} declaration`]);
+    expect(describeLine(functions, '(func $area')).toEqual([`$area function ${shapes.targetOf('Functions.area')}`]);
+    expect(describeLine(functions, '(func $func4')).toEqual([`$func4 function ${shapes.targetOf('Functions.func4')}`]);
+});

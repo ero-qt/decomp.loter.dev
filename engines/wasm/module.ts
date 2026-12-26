@@ -50,7 +50,7 @@ export interface ModuleEntry {
     signature?: { params: Type[]; results: Type[] };
 }
 
-/** A section of a module with its bytes, where the Functions section has the bytes of the code section. */
+/** A section of a module with its bytes. */
 export interface ModuleSection extends ByteRange {
     id: number;
     title: string;
@@ -217,10 +217,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 const isNameSection = id === sectionIds.custom && bytesToString(name) === 'name';
                 if (id === sectionIds.code) {
                     codeCountEnd = skipLeb(bytes, reader.position);
-                    current = sections.find(section => section.id === sectionIds.function);
-                    if (current) {
-                        current.start = start;
-                    }
+                    current = undefined;
                     break;
                 }
 

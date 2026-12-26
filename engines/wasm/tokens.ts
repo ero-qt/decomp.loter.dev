@@ -1,4 +1,5 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
+import { findDocumentRow } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
 import type { OpenFile } from './handlers';
 import type { ModuleEntry, Space } from './module';
@@ -54,7 +55,6 @@ function describeLocal(text: string, word: Word): [declaration: string, kind: Ki
  */
 export function writeWatTokens(fileId: number, file: OpenFile, key: number, text: string): Document {
     const item = file.items[key];
-    const declarable = new Set([key, ...file.rows.flatMap((row, index) => (row.parent === key ? [index] : []))]);
     // local's name -> its number in `locals` and its kind
     const localTokens = new Map<string, [number, Kind]>();
     const locals: string[] = [];
@@ -66,7 +66,7 @@ export function writeWatTokens(fileId: number, file: OpenFile, key: number, text
             return undefined;
         }
 
-        const flags = isDefinition && declarable.has(index) ? declaration : 0;
+        const flags = isDefinition && findDocumentRow(file.rows, index) === key ? declaration : 0;
 
         return { kind: spaceKinds[entry.space], flags, target: formatTarget({ fileId, key: index }) };
     }

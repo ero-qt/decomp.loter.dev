@@ -3,7 +3,8 @@ import type { Description } from '#contract/engine';
 import type { Type } from 'wasmparser/dist/esm/WasmParser.js';
 import { formatType } from './details';
 import type { OpenFile } from './handlers';
-import type { ModuleEntry, Space, WasmModule } from './module';
+import type { ModuleEntry, WasmModule } from './module';
+import { keywords } from './names';
 
 /** The open modules by their file ids. */
 export type OpenFiles = Map<number, OpenFile>;
@@ -14,18 +15,6 @@ export interface FoundRow {
     file: OpenFile;
     index: number;
 }
-
-// space -> the WAT keyword of an entry's definition
-const keywords: Record<Space, string> = {
-    type: 'type',
-    function: 'func',
-    table: 'table',
-    memory: 'memory',
-    global: 'global',
-    tag: 'tag',
-    element: 'elem',
-    data: 'data',
-};
 
 /** Finds the row of a row target, or returns `undefined` for another target and a row that no open module has. */
 export function findTargetRow(files: OpenFiles, target: string): FoundRow | undefined {
@@ -68,7 +57,7 @@ function writeEntryType(module: WasmModule, entry: ModuleEntry): string {
         case 'global':
             return entry.detail.startsWith('mut ') ? ` (mut ${entry.detail.slice('mut '.length)})` : ` ${entry.detail}`;
         case 'table':
-            return ` ${entry.detail}`;
+            return ` ${entry.detail.replace('..', ' ')}`;
         default:
             return '';
     }
@@ -81,9 +70,7 @@ export function writeDefinition(module: WasmModule, entry: ModuleEntry): string 
         return definition;
     }
 
-    const dot = entry.imported.indexOf('.');
-
-    return `(import ${JSON.stringify(entry.imported.slice(0, dot))} ${JSON.stringify(entry.imported.slice(dot + 1))} ${definition})`;
+    return `(import ${JSON.stringify(entry.imported.module)} ${JSON.stringify(entry.imported.field)} ${definition})`;
 }
 
 function listFacts(entry: ModuleEntry): [string, string][] {

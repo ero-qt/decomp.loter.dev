@@ -36,6 +36,11 @@ const views = manifest.views.map(view => view.id);
 
 const refusals = createRefusals('WebAssembly');
 
+// wasmparser doesn't check whether the module has the types and entries that its other parts use
+function writeReason(error: unknown): string {
+    return error instanceof Error && !(error instanceof TypeError) ? error.message : 'the module is damaged';
+}
+
 async function importParser(): Promise<Parser> {
     try {
         return await import('./parser');
@@ -67,7 +72,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         try {
             module = parser.readModule(bytes);
         } catch (error) {
-            return failed(`The engine can't read ${name}: ${error instanceof Error ? error.message : error}`);
+            return failed(`The engine can't read ${name}: ${writeReason(error)}`);
         }
 
         files.set(fileId, { name, bytes, module, ...listRows(module) });
@@ -82,10 +87,8 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
             text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
         } catch (error) {
             signal.throwIfAborted();
-            // the disassembler doesn't check whether the module has the types and entries that the code uses
-            const reason = error instanceof Error && !(error instanceof TypeError) ? error.message : 'the module is damaged';
 
-            return failed(`The engine can't read ${name}: ${reason}`);
+            return failed(`The engine can't read ${name}: ${writeReason(error)}`);
         }
 
         return ok(writeWatTokens(fileId, file, key, text));

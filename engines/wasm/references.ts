@@ -5,7 +5,7 @@ import { type ByteRange, createReader, type ModuleEntry, type WasmModule, writeL
 /** Entry -> the functions whose code uses the entry. */
 export type EntryUsers = Map<ModuleEntry, Set<ModuleEntry>>;
 
-// the operators between 2 turns of the worker's message loop, so a cancel stops a long pass
+// the operators between 2 turns of the worker's message loop, so the page can cancel a long search
 const operatorsPerTurn = 100_000;
 
 // reads the operators of a function's body as a module of its own, up to the first operator that is damaged
@@ -17,12 +17,16 @@ function* readOperators(bytes: Uint8Array<ArrayBuffer>, { start, end }: ByteRang
     code.set(bytes.subarray(start, end), 8 + codeStart.length);
 
     const reader = createReader(code);
-    while (reader.read()) {
-        const state = reader.state as number;
-        if (state === readerStates.error || state === readerStates.endWasm) {
-            return;
+    // the reader throws for some damaged operators and has the error state for the others
+    const readNext = () => {
+        try {
+            return reader.read() && (reader.state as number) !== readerStates.error;
+        } catch {
+            return false;
         }
-        if (state === readerStates.codeOperator) {
+    };
+    while (readNext()) {
+        if ((reader.state as number) === readerStates.codeOperator) {
             yield reader.result as IOperatorInformation;
         }
     }

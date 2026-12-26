@@ -1,7 +1,7 @@
 // copies the numbers of wasmparser's `const enum`s that the engine reads, because `isolatedModules` doesn't let code
 // read a `const enum` from a package's types
 
-/** The states of wasmparser's `BinaryReader` after a read. */
+/** The states of wasmparser's `BinaryReader` after each `read` call. */
 export const readerStates = {
     error: -1,
     endWasm: 2,

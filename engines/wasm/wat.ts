@@ -14,11 +14,11 @@ interface Excerpt {
     content: Uint8Array<ArrayBuffer>;
 }
 
-// the bytes that a read gives the disassembler at a time, so a long disassembly gives the worker turns between them
+// the bytes that the disassembler gets at a time, so the worker has turns between them
 const chunkBytes = 64 * 1024;
 const moduleIndent = '  ';
-// the most characters of a section's document, because a damaged module can make it hundreds of MB long
-const maxSectionLength = 10 * 1024 * 1024;
+// the most characters of a document, because a damaged module can make it hundreds of MB long
+const maxTextLength = 10 * 1024 * 1024;
 
 function createDisassembler(module: WasmModule, skippedFunctions = 0): WasmDisassembler {
     const disassembler = new WasmDisassembler();
@@ -57,41 +57,33 @@ function takeExcerpt(bytes: Uint8Array<ArrayBuffer>, { sections }: WasmModule, i
     return { context: [...context, functionSection, codeStart], content };
 }
 
-// counts the bytes of a data segment's string from the index to its closing quote, where an escape like `\c3` is 1
-// byte, like the disassembler writes a byte outside printable ASCII
-function countDataBytes(line: string, start: number): number {
-    let bytes = 0;
-    for (let index = start; index < line.length && line[index] !== '"'; index += line[index] === '\\' ? 3 : 1) {
-        bytes++;
-    }
-
-    return bytes;
-}
-
-/** Cuts the string of a data segment's line after `maxDataBytes` bytes and notes how many bytes it leaves out. */
-export function cutDataLine(line: string): string {
-    const stringStart = line.indexOf('"');
-    if (!line.startsWith('(data') || stringStart < 0) {
-        return line;
-    }
-
-    let index = stringStart + 1;
-    for (let bytes = 0; bytes < maxDataBytes && index < line.length && line[index] !== '"'; bytes++) {
-        index += line[index] === '\\' ? 3 : 1;
-    }
-
-    const rest = countDataBytes(line, index);
-
-    return rest === 0 ? line : `${line.slice(0, index)}") ;; ${rest.toLocaleString('en-US')} more bytes`;
-}
-
 function joinLines(lines: string[]): string {
-    return lines.map(line => `${cutDataLine(line.startsWith(moduleIndent) ? line.slice(moduleIndent.length) : line)}\n`).join('');
+    return lines.map(line => `${line.startsWith(moduleIndent) ? line.slice(moduleIndent.length) : line}\n`).join('');
 }
 
-// cuts a section's document at the last line end within the limit
-function cutSection(text: string, maxLength: number): string {
-    return `${text.slice(0, text.lastIndexOf('\n', maxLength - 1) + 1)};; the rest of the section isn't shown\n`;
+// cuts a document at the last line end within the limit
+function cutText(text: string, maxLength: number, item: 'section' | 'function'): string {
+    return `${text.slice(0, text.lastIndexOf('\n', maxLength - 1) + 1)};; the rest of the ${item} isn't shown\n`;
+}
+
+// makes the disassembler write only the first `maxDataBytes` bytes of a data segment and the number of the bytes that
+// it leaves out
+function cutSegments(disassembler: WasmDisassembler) {
+    const printString = disassembler['printString'].bind(disassembler);
+    const newLine = disassembler['newLine'].bind(disassembler);
+    let cutBytes = 0;
+    disassembler['printString'] = (bytes: Uint8Array) => {
+        cutBytes = Math.max(0, bytes.length - maxDataBytes);
+        printString(bytes.subarray(0, maxDataBytes));
+    };
+    disassembler['newLine'] = () => {
+        if (cutBytes > 0) {
+            disassembler['appendBuffer'](` ;; ${cutBytes.toLocaleString('en-US')} more bytes`);
+            cutBytes = 0;
+        }
+
+        newLine();
+    };
 }
 
 async function listFunctions(module: WasmModule, title: string, yieldTurn: () => Promise<void>, maxLength: number): Promise<string> {
@@ -99,7 +91,7 @@ async function listFunctions(module: WasmModule, title: string, yieldTurn: () =>
     for (const entry of module.entries.function.filter(entry => entry.imported === undefined)) {
         text += `${writeDefinition(module, entry)}\n`;
         if (text.length > maxLength) {
-            return cutSection(text, maxLength);
+            return cutText(text, maxLength, 'section');
         }
 
         await yieldTurn();
@@ -110,8 +102,8 @@ async function listFunctions(module: WasmModule, title: string, yieldTurn: () =>
 
 /**
  * Writes the document of a function or of a section, which starts with a comment with the section's title. The Functions
- * section's document only lists the functions' definitions. A section's document stops at the last line end within
- * `maxLength` characters. Awaits `yieldTurn` after each chunk or listed function, which throws once the call is
+ * section's document only lists the functions' definitions. A document stops at the last line end within `maxLength`
+ * characters. Awaits `yieldTurn` after each chunk or listed function, which throws once the call is
  * canceled.
  */
 export async function writeWat(
@@ -119,7 +111,7 @@ export async function writeWat(
     module: WasmModule,
     item: ModuleSection | ModuleEntry,
     yieldTurn: () => Promise<void>,
-    maxLength = maxSectionLength,
+    maxLength = maxTextLength,
 ): Promise<string> {
     const isSection = 'title' in item;
     let text = isSection ? `;; ${item.title}\n` : '';
@@ -133,14 +125,26 @@ export async function writeWat(
     // writes the types only for the Types section, because writing a module's types can take longer than a function
     disassembler.skipTypes = !(isSection && item.id === sectionIds.type);
 
-    // stops the text inside a chunk too, because a chunk can use a long name or type thousands of times
-    let charactersLeft = 0;
+    if (isSection && item.id === sectionIds.data) {
+        cutSegments(disassembler);
+    }
+
+    // throws inside a chunk once the text is long enough, because a chunk can use a long name thousands of times or
+    // declare millions of locals. Leaves room for the indents.
+    let charactersLeft = 2 * maxLength;
+    let isWriting = false;
     const append = disassembler['appendBuffer'].bind(disassembler);
     disassembler['appendBuffer'] = (piece: string) => {
-        if (charactersLeft > 0) {
-            charactersLeft -= piece.length;
-            append(piece);
+        if (!isWriting) {
+            return;
         }
+
+        charactersLeft -= piece.length;
+        if (charactersLeft < 0) {
+            throw new Error('The text is longer than the limit.');
+        }
+
+        append(piece);
     };
 
     const reader = new BinaryReader();
@@ -150,11 +154,7 @@ export async function writeWat(
     }
     // drops the context's lines, which don't have any text
     disassembler.getResult();
-
-    // leaves room for the indents and for a data segment's string, which has up to 3 characters per byte until
-    // `cutDataLine` cuts it
-    const uncutLength = isSection && item.id === sectionIds.data ? 3 * content.length : 0;
-    charactersLeft = isSection ? 2 * maxLength + uncutLength : Infinity;
+    isWriting = true;
 
     const contentEnd = content.byteOffset + content.length;
     let position = content.byteOffset;
@@ -167,14 +167,21 @@ export async function writeWat(
 
         end = Math.min(end + chunkBytes, contentEnd);
         reader.setData(content.buffer, position, end, end === contentEnd);
-        isDone = disassembler.disassembleChunk(reader);
+        try {
+            isDone = disassembler.disassembleChunk(reader);
+        } catch (error) {
+            if (charactersLeft >= 0) {
+                throw error;
+            }
+        }
         position = reader.position;
 
-        const { lines } = disassembler.getResult();
+        // takes all lines at the limit, because `getResult` leaves out the lines after a block that isn't closed yet
+        const lines = charactersLeft < 0 ? disassembler['_lines'] : disassembler.getResult().lines;
         // leaves out the last line, which closes the module
         text += joinLines(isDone ? lines.slice(0, -1) : lines);
-        if (isSection && (text.length > maxLength || charactersLeft <= 0)) {
-            return cutSection(text, maxLength);
+        if (charactersLeft < 0 || text.length > maxLength) {
+            return cutText(text, maxLength, isSection ? 'section' : 'function');
         }
 
         await yieldTurn();

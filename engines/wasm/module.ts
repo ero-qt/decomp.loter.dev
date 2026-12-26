@@ -33,8 +33,8 @@ export interface ByteRange {
 export interface ModuleEntry {
     space: Space;
     index: number;
-    /** The module and field of an import, like `env.log`, or `undefined` for an entry that the module defines. */
-    imported?: string;
+    /** The module and field that an entry is imported from, or `undefined` for an entry that the module defines. */
+    imported?: { module: string; field: string };
     exportNames: string[];
     /** The entry's type as text, like `(i32, i32) -> i32` for a function or `mut i32` for a global. */
     detail: string;
@@ -98,10 +98,20 @@ const nameSpaces: Record<number, Space> = {
 // the version word of a module, which a component replaces with its own version and layer
 const moduleVersion = '01000000';
 
-/** Creates a reader over all of a module's bytes. */
+/** Creates a reader over all of a module's bytes, which throws at their end. */
 export function createReader(bytes: Uint8Array<ArrayBuffer>): BinaryReader {
     const reader = new BinaryReader();
     reader.setData(bytes.buffer, bytes.byteOffset, bytes.byteOffset + bytes.length);
+
+    // stops a list whose count is too high, because wasmparser reads on after the last byte
+    const readByte = reader['readUint8'].bind(reader);
+    reader['readUint8'] = () => {
+        if (!reader.hasMoreBytes()) {
+            throw new Error('The module ends inside a list or a number.');
+        }
+
+        return readByte();
+    };
 
     return reader;
 }
@@ -130,7 +140,7 @@ export function writeLeb(value: number): number[] {
 
 /** Checks whether a file with the module's magic has another version word, like a component. */
 export function hasOtherVersion(bytes: Uint8Array): boolean {
-    return Array.from(bytes.subarray(4, 8), byte => byte.toString(16).padStart(2, '0')).join('') !== moduleVersion;
+    return bytes.length >= 8 && Array.from(bytes.subarray(4, 8), byte => byte.toString(16).padStart(2, '0')).join('') !== moduleVersion;
 }
 
 /** Reads a module's sections and entries with their names, but skips the functions' code until a document needs it. */
@@ -153,6 +163,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
     const imports: ModuleEntry[] = [];
     const definedFunctions: ModuleEntry[] = [];
     let current: ModuleSection | undefined;
+    let isInNames = false;
     let codeIndex = 0;
     let codeCountEnd = 0;
     let start = 0;
@@ -166,7 +177,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
     }
 
     function readImport({ module, field, kind, funcTypeIndex, type }: IImportEntry) {
-        const imported = `${bytesToString(module)}.${bytesToString(field)}`;
+        const imported = { module: bytesToString(module), field: bytesToString(field) };
         const space = externalKinds[kind];
         if (space === 'function') {
             imports.push(add(space, (_, functionType) => functionType(funcTypeIndex!), { imported, typeIndex: funcTypeIndex }));
@@ -199,13 +210,23 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
 
     for (;;) {
         start = reader.position;
-        if (!reader.read()) {
-            throw new Error(reader.error?.message ?? 'The module ends before its last section.');
+        let isRead = false;
+        let error: unknown;
+        try {
+            isRead = reader.read();
+            error = reader.error;
+        } catch (thrown) {
+            error = thrown;
         }
 
         const { state, result } = reader as { state: number; result: unknown };
-        if (state === readerStates.error) {
-            throw reader.error;
+        if (!isRead || state === readerStates.error) {
+            // keeps a module whose names are damaged, because a module works without them
+            if (isInNames) {
+                break;
+            }
+
+            throw error ?? new Error('The module ends before its last section.');
         }
         if (state === readerStates.endWasm) {
             break;
@@ -214,7 +235,7 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
         switch (state) {
             case readerStates.beginSection: {
                 const { id, name } = result as ISectionInformation;
-                const isNameSection = id === sectionIds.custom && bytesToString(name) === 'name';
+                isInNames = id === sectionIds.custom && bytesToString(name) === 'name';
                 if (id === sectionIds.code) {
                     codeCountEnd = skipLeb(bytes, reader.position);
                     current = undefined;
@@ -222,9 +243,13 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 }
 
                 current = sectionTitles[id] === undefined ? undefined : { id, title: sectionTitles[id], start, end: start };
+                if (current && sections.some(section => section.id === id)) {
+                    throw new Error(`The module has 2 sections for its ${current.title.toLowerCase()}.`);
+                }
+
                 if (current) {
                     sections.push(current);
-                } else if (!isNameSection) {
+                } else if (!isInNames) {
                     reader.skipSection();
                 }
                 break;
@@ -273,7 +298,8 @@ export function readModule(bytes: Uint8Array<ArrayBuffer>): WasmModule {
                 break;
             case readerStates.dataEntryBody: {
                 const segment = entries.data.at(-1)!;
-                segment.data = (result as IDataSegmentBody).data;
+                // takes the module's own bytes because wasmparser makes a copy
+                segment.data = bytes.subarray(reader.position - (result as IDataSegmentBody).data.length, reader.position);
                 details.set(segment, () => pluralize(segment.data!.length, 'byte'));
                 break;
             }

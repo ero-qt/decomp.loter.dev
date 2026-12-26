@@ -4,14 +4,16 @@ import { flagsOf, type Kind } from '#contract/symbols';
 import type { OpenFile } from './handlers';
 import type { ModuleEntry, Space } from './module';
 
-// skips a string and a comment, and takes a WAT name with its `$` or the word `data`, which starts a data segment's
-// line that doesn't have a name
-const watWords = /"(?:\\.|[^"\\\n])*"?|;;[^\n]*|\(;[\s\S]*?;\)|(?<![\w$])(\$[0-9A-Za-z!#$%&'*+\-./:<=>?@\\^_`|~]+|data)/g;
+// skips a string, a comment and the name of a struct's field, and takes a WAT name with its `$` or the word `data`,
+// which starts a data segment's line that doesn't have a name
+const watWords = /"(?:\\.|[^"\\\n])*"?|;;[^\n]*|\(;[\s\S]*?;\)|(?<=\(field |struct\.\w+ \$\S+ )\$\S+|(?<![\w$])(\$[0-9A-Za-z!#$%&'*+\-./:<=>?@\\^_`|~]+|data)/g;
 
 /** A WAT name or keyword with its start in the text. */
 interface Word {
     start: number;
     text: string;
+    /** The start of the word's line. */
+    lineStart: number;
 }
 
 const spaceKinds: Record<Space, Kind> = {
@@ -25,26 +27,26 @@ const spaceKinds: Record<Space, Kind> = {
     data: 'resource',
 };
 
-// a line that defines an entry starts with its keyword and its name
-const definition = /^\((?:func|type|global|table|memory|elem|tag) $/;
+// a line that defines an entry starts with its keyword and its name, after an indent for a type in a recursion group
+const definition = /^ *\((?:func|type|global|table|memory|elem|tag) $/;
 const declaration = flagsOf('', 'declaration');
 // the start of a section's document before the section's title
 const titleStart = ';; ';
 
-function readLineStart(text: string, word: Word): string {
-    return text.slice(text.lastIndexOf('\n', word.start - 1) + 1, word.start);
-}
+// a parameter or local from its keyword to its closing parenthesis, whose type can have parentheses too
+const localDeclaration = /\((param|local) \S+ (?:\([^)]*\)|[^()]*)\)/y;
 
 // returns the declaration of a local at its first use, like `(param $width i32)` or `block $label0`, and its kind
 function describeLocal(text: string, word: Word): [declaration: string, kind: Kind] {
-    const lineEnd = text.indexOf('\n', word.start);
-    const line = text.slice(text.lastIndexOf('\n', word.start - 1) + 1, lineEnd < 0 ? text.length : lineEnd);
-    const group = new RegExp(`\\((param|local) ${word.text.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&')} [^)]*\\)`).exec(line);
+    localDeclaration.lastIndex = word.start - '(param '.length;
+    const group = localDeclaration.exec(text);
     if (group) {
         return [group[0], group[1] === 'param' ? 'parameter' : 'local'];
     }
 
-    return [line.trim(), 'label'];
+    const lineEnd = text.indexOf('\n', word.start);
+
+    return [text.slice(word.lineStart, lineEnd < 0 ? text.length : lineEnd).trim(), 'label'];
 }
 
 /**
@@ -84,7 +86,7 @@ export function writeWatTokens(fileId: number, file: OpenFile, key: number, text
     }
 
     function pick(word: Word): Omit<Token, 'start' | 'length'> | undefined {
-        const lineStart = readLineStart(text, word);
+        const lineStart = text.slice(word.lineStart, word.start);
         if (word.text === 'data') {
             const segment = lineStart === '(' ? file.module.entries.data[dataIndex++] : undefined;
 
@@ -110,8 +112,15 @@ export function writeWatTokens(fileId: number, file: OpenFile, key: number, text
         });
     }
 
+    let lineStart = 0;
+    let nextLine = text.indexOf('\n') + 1;
     for (const { index, 1: name } of text.matchAll(watWords)) {
-        const picked = name === undefined ? undefined : pick({ start: index, text: name });
+        while (nextLine > 0 && nextLine <= index) {
+            lineStart = nextLine;
+            nextLine = text.indexOf('\n', lineStart) + 1;
+        }
+
+        const picked = name === undefined ? undefined : pick({ start: index, text: name, lineStart });
         if (picked) {
             tokens.push({ ...picked, start: index, length: name.length });
         }

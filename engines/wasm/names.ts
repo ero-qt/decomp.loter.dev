@@ -4,8 +4,8 @@ import type { Space, WasmModule } from './module';
 // the characters of a WAT name after its `$`
 const nameCharacter = /[0-9A-Za-z!#$%&'*+\-./:<=>?@\\^_`|~]/;
 
-// space -> the start of the name of an entry without a name, before its index
-const prefixes: Record<Space, string> = {
+/** Space -> the WAT keyword of an entry's definition, which also starts the name of an entry without a name. */
+export const keywords: Record<Space, string> = {
     type: 'type',
     function: 'func',
     table: 'table',
@@ -21,14 +21,21 @@ export function cleanName(name: string): string {
     return Array.from(name, character => (nameCharacter.test(character) ? character : '_')).join('');
 }
 
-// returns the name or the name with the first free number after it
-function findFreeName(name: string, isTaken: (name: string) => boolean): string {
-    let free = name;
-    for (let number = 1; isTaken(free); number++) {
-        free = `${name}_${number}`;
-    }
+// returns the function that finds a name that isn't taken, the name or the name with the first free number after it
+function createNameFinder(isTaken: (name: string) => boolean): (name: string) => string {
+    // name -> the next number to try, because a module can give thousands of entries the same name
+    const numbers = new Map<string, number>();
 
-    return free;
+    return name => {
+        let free = name;
+        let number = numbers.get(name) ?? 1;
+        for (; isTaken(free); number++) {
+            free = `${name}_${number}`;
+        }
+        numbers.set(name, number);
+
+        return free;
+    };
 }
 
 /**
@@ -37,11 +44,11 @@ function findFreeName(name: string, isTaken: (name: string) => boolean): string 
  */
 export function nameEntries({ entries, sectionNames }: WasmModule): Set<string> {
     const taken = new Set<string>();
+    const findFreeName = createNameFinder(name => taken.has(name));
     for (const space of Object.keys(entries) as Space[]) {
         for (const entry of entries[space]) {
-            const field = entry.imported?.slice(entry.imported.indexOf('.') + 1);
-            const wanted = sectionNames.get(space)?.get(entry.index) ?? entry.exportNames[0] ?? field ?? '';
-            entry.name = findFreeName(cleanName(wanted) || `${prefixes[space]}${entry.index}`, name => taken.has(name));
+            const wanted = sectionNames.get(space)?.get(entry.index) ?? entry.exportNames[0] ?? entry.imported?.field ?? '';
+            entry.name = findFreeName(cleanName(wanted) || `${keywords[space]}${entry.index}`);
             taken.add(entry.name);
         }
     }
@@ -55,22 +62,26 @@ export function nameEntries({ entries, sectionNames }: WasmModule): Set<string> 
  * of a module leaves out the module's first `skippedFunctions` functions, which the disassembler doesn't count.
  */
 export function createNameResolver({ entries, localNames, takenNames }: WasmModule, skippedFunctions = 0): INameResolver {
-    // function index -> the unique names of the function's locals, by local index and as a set
-    const locals = new Map<number, { names: Map<number, string>; used: Set<string> }>();
+    // function index -> the unique names of the function's locals and the function that finds them
+    const locals = new Map<number, { names: Map<number, string>; used: Set<string>; findFreeName(name: string): string }>();
     // label index -> the label's unique name
     const labels = new Map<number, string>();
 
     function nameOf(space: Space, index: number): string {
-        return `$${entries[space][index]?.name ?? `${prefixes[space]}${index}`}`;
+        return `$${entries[space][index]?.name ?? `${keywords[space]}${index}`}`;
     }
 
     function nameLocal(funcIndex: number, index: number): string {
-        const named = locals.get(funcIndex) ?? { names: new Map<number, string>(), used: new Set<string>() };
-        locals.set(funcIndex, named);
-        const { names, used } = named;
+        let named = locals.get(funcIndex);
+        if (!named) {
+            const used = new Set<string>();
+            named = { names: new Map(), used, findFreeName: createNameFinder(name => takenNames.has(name) || used.has(name)) };
+            locals.set(funcIndex, named);
+        }
+
+        const { names, used, findFreeName } = named;
         if (!names.has(index)) {
-            const wanted = cleanName(localNames.get(funcIndex)?.get(index) ?? '') || `var${index}`;
-            const free = findFreeName(wanted, name => takenNames.has(name) || used.has(name));
+            const free = findFreeName(cleanName(localNames.get(funcIndex)?.get(index) ?? '') || `var${index}`);
             names.set(index, free);
             used.add(free);
         }
@@ -78,9 +89,11 @@ export function createNameResolver({ entries, localNames, takenNames }: WasmModu
         return `$${names.get(index)}`;
     }
 
+    const findFreeLabel = createNameFinder(name => takenNames.has(name) || [...locals.values()].some(({ used }) => used.has(name)));
+
     function nameLabel(index: number): string {
         if (!labels.has(index)) {
-            labels.set(index, findFreeName(`label${index}`, name => takenNames.has(name)));
+            labels.set(index, findFreeLabel(`label${index}`));
         }
 
         return `$${labels.get(index)}`;

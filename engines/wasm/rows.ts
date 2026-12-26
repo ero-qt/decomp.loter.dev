@@ -64,7 +64,8 @@ export function listRows({ sections, entries, imports }: WasmModule): WasmRows {
         const parent = add(section, { kind: 'section', flags: documentFlags, parent: -1, name: section.title, detail: '' });
         if (section.id === sectionIds.import) {
             for (const entry of imports) {
-                add(entry, { kind: 'reference', flags: 0, parent, name: entry.name, detail: `${entry.imported} ${entry.detail}`.trimEnd() });
+                const { module, field } = entry.imported!;
+                add(entry, { kind: 'reference', flags: 0, parent, name: entry.name, detail: `${module}.${field} ${entry.detail}`.trimEnd() });
             }
         }
 

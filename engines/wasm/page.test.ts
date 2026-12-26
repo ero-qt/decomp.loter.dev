@@ -1,0 +1,43 @@
+import { expect, test } from 'bun:test';
+import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { dropFiles, expandRows, findRow } from '../../shell/tree-testing';
+import { readFixture } from './testing';
+
+const openWorkbench = startWorkbench();
+const shapes = await (await readFixture('shapes.wasm')).bytes();
+const headerLine = '(func $area (param $width i32) (param $height i32) (result i32)';
+const wasmFiles = /\/engines\/wasm\/(?!manifest\.json)/;
+const parserChunk = /\/engines\/wasm\/parser-[^/]+\.js$/;
+
+test("dropped module lists its sections, and a click on a function opens its WAT with the theme's colors", async () => {
+    const { page, violations, requests } = await openWorkbench();
+
+    await dropFiles(page, { 'shapes.wasm': shapes });
+    await expandRows(page, 'shapes.wasm', 'Functions');
+    await findRow(page, 'area').click();
+    await waitForTabs(page, 'About', 'area.wat');
+
+    expect(await readUntil(async () => (await readLines(page)).includes(headerLine), true)).toBe(true);
+    expect(await readUntil(() => readWordColor(page, headerLine, '$area'), '#dcd2a5')).toBe('#dcd2a5');
+    expect(await readUntil(() => readWordColor(page, headerLine, 'func'), '#609fd2')).toBe('#609fd2');
+    expect(await readUntil(() => readWordColor(page, headerLine, 'i32'), '#56c9a2')).toBe('#56c9a2');
+    expect(await readUntil(() => readWordColor(page, 'local.get $width', '$width'), '#b2ddc1')).toBe('#b2ddc1');
+    expect(violations).toEqual([]);
+    expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs);
+
+test('workbench loads the wasm worker, its parser and the WAT grammar only after a drop', async () => {
+    const { page, requests } = await openWorkbench();
+    const startRequests = [...requests];
+
+    await dropFiles(page, { 'shapes.wasm': shapes });
+    await expandRows(page, 'shapes.wasm', 'Functions');
+    await findRow(page, 'area').click();
+    await readUntil(async () => requests.some(url => /\/wat\.tmLanguage/.test(url)), true);
+
+    expect(startRequests.filter(url => wasmFiles.test(url))).toEqual([]);
+    expect(requests.some(url => url.endsWith('/engines/wasm/worker.js'))).toBe(true);
+    expect(requests.filter(url => parserChunk.test(url))).toHaveLength(1);
+    expect(requests.filter(url => /\/wat\.tmLanguage/.test(url)).length).toBeGreaterThanOrEqual(1);
+}, testTimeoutMs);

@@ -1,0 +1,8 @@
+{
+  "id": "wasm",
+  "name": "WebAssembly",
+  "extensions": [".wasm"],
+  "magics": ["0061736d"],
+  "views": [{ "id": "wat", "title": "WAT", "extension": ".wat", "language": "wat" }],
+  "formats": "WebAssembly modules"
+}

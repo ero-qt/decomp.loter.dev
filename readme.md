@@ -12,6 +12,7 @@
 | Lua scripts and LÖVE games | `.luac`, `.love` | Lua |
 | Native programs and libraries | `.exe`, `.dll`, `.sys`, `.efi`, `.so`, `.dylib`, `.elf`, files without an extension | C, Assembly |
 | Unity IL2CPP games | `global-metadata.dat` plus `GameAssembly.dll` or `libil2cpp.so` | C# |
+| WebAssembly modules | `.wasm` | WAT |
 
 ## Build
 

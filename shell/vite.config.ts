@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
-import { type Manifest, readManifest } from '../contract/manifest.ts';
+import { readSiteManifests } from '../engines/site-manifests.ts';
 import { readBuildVersion, writeVersionLine } from './build-version.ts';
 import { writeSupportedFiles } from './supported-files.ts';
 import darkTheme from './themes/dark.json' with { type: 'json' };
@@ -13,16 +13,6 @@ const builtFiles: Record<string, () => string> = {
     'light.json': () => `${JSON.stringify(deriveLightTheme(darkTheme), null, 2)}\n`,
     'support-code.svg': drawTransferCode,
 };
-
-// reads the manifests of the engines that the site's build serves, which leaves out the fake engine because only the
-// tests use it
-function readManifests(): Manifest[] {
-    const engines = new URL('../engines/', import.meta.url);
-
-    return readdirSync(engines, { withFileTypes: true })
-        .filter(entry => entry.isDirectory() && entry.name !== 'fake' && existsSync(new URL(`${entry.name}/manifest.json`, engines)))
-        .map(entry => readManifest(JSON.parse(readFileSync(new URL(`${entry.name}/manifest.json`, engines), 'utf8'))));
-}
 
 export default defineConfig({
     root: import.meta.dirname,
@@ -129,7 +119,7 @@ export default defineConfig({
             // fills the About tab's table of supported files from the manifests, because the table then shows before
             // the engines load and when they don't load
             transformIndexHtml(html) {
-                const rows = writeSupportedFiles(readManifests());
+                const rows = writeSupportedFiles(readSiteManifests());
 
                 return html.replace('<tbody class="supported-files"></tbody>', `<tbody class="supported-files">${rows}</tbody>`);
             },

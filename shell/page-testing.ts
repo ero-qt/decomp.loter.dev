@@ -1,3 +1,4 @@
+import { engineIndexPath, formatManifestPath } from '#contract/manifest';
 import type { BuildArtifact } from 'bun';
 import { afterAll, afterEach, beforeAll } from 'bun:test';
 import { existsSync } from 'node:fs';
@@ -32,12 +33,12 @@ async function buildFakeWorker(): Promise<BuildArtifact> {
 
 // finds the fake engine's file for a URL's path, or the site's index with the fake engine's id
 async function findFakeEngineFile(pathname: string, root: URL): Promise<Blob | undefined> {
-    if (pathname === '/engines/index.json') {
+    if (pathname === `/${engineIndexPath}`) {
         const ids: string[] = await findSiteFile(pathname, root).json();
 
         return new Blob([JSON.stringify([...ids, 'fake'].sort())], { type: 'application/json' });
     }
-    if (pathname === '/engines/fake/manifest.json') {
+    if (pathname === `/${formatManifestPath('fake')}`) {
         return Bun.file(new URL('manifest.json', fakeEngine));
     }
     if (pathname === '/engines/fake/worker.js') {

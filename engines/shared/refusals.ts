@@ -1,5 +1,6 @@
-import { failed, ok, type Reply } from '#contract/reply';
+import { EngineError, failed, ok, type Reply, unwrap } from '#contract/reply';
 import type { Row } from '#contract/rows';
+import type { EngineHandlers } from '#contract/serve';
 import { modifiersOf } from '#contract/symbols';
 
 /** Returns the refusals that every engine gives, as failed replies whose texts have the engine's name, like `Java`. */
@@ -18,6 +19,14 @@ export function createRefusals(engineName: string) {
 }
 
 export type Refusals = ReturnType<typeof createRefusals>;
+
+/**
+ * Returns the open file with an id, or throws the refusal of a closed file, which `refuseEngineErrors` turns into a
+ * failed reply.
+ */
+export function useFile<File>(files: Map<number, File>, fileId: number, refusals: Refusals): File {
+    return files.get(fileId) ?? unwrap(refusals.file(fileId));
+}
 
 /**
  * Finds the row of a key for a read, which takes a row with its own document and a view of the engine, and refuses
@@ -42,4 +51,29 @@ export function findDocumentRowReply(
     }
 
     return ok(row);
+}
+
+/**
+ * Turns the engine errors that the handlers throw into failed replies, like the refusal that a handler unwraps or the
+ * error of a part that didn't load, because the worker stays usable after them.
+ */
+export function refuseEngineErrors<Handlers extends EngineHandlers>(handlers: Handlers): Handlers {
+    const calls = Object.entries(handlers as unknown as Record<string, (...args: never[]) => Promise<Reply<unknown>>>);
+    const refusing = calls.map(([name, handler]) => {
+        async function refuse(...args: never[]): Promise<Reply<unknown>> {
+            try {
+                return await handler(...args);
+            } catch (error) {
+                if (error instanceof EngineError) {
+                    return failed(error.message);
+                }
+
+                throw error;
+            }
+        }
+
+        return [name, refuse];
+    });
+
+    return Object.fromEntries(refusing) as unknown as Handlers;
 }

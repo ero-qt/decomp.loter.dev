@@ -3,8 +3,7 @@ import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
 import { loadExportsOnce } from '../shared/dotnet/runtime';
-import { refuseLoadErrors } from '../shared/loading';
-import { findDocumentRowReply } from '../shared/refusals';
+import { findDocumentRowReply, refuseEngineErrors } from '../shared/refusals';
 import { describeGlobal, describeRow, findTargetRow } from './describe';
 import { writeDocument } from './document';
 import { claimsGame, readGame, refusals } from './files';
@@ -32,7 +31,7 @@ export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRunt
         return game ? handle(game) : refusals.file(fileId);
     }
 
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(_, file) {
             return ok(await claimsGame(file));
         },

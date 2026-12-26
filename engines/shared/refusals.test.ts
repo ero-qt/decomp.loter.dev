@@ -1,10 +1,13 @@
-import { failed } from '#contract/reply';
+import { CanceledError, failed, ok, unwrap } from '#contract/reply';
 import type { Row } from '#contract/rows';
+import type { EngineHandlers } from '#contract/serve';
 import { flagsOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { createRefusals, findDocumentRowReply } from './refusals';
+import { LoadError } from './loading';
+import { createRefusals, findDocumentRowReply, refuseEngineErrors } from './refusals';
 
 const refusals = createRefusals('Java');
+const signal = new AbortController().signal;
 
 const rows: Row[] = [
     { kind: 'class', flags: flagsOf('public', 'document'), parent: -1, key: 0, name: 'Circle', detail: '', hiddenViews: 0 },
@@ -33,4 +36,34 @@ test("findDocumentRowReply refuses a view that the engine doesn't have, a missin
     expect(findDocumentRowReply(file, 0, 'il', ['java'], refusals)).toEqual(refusals.view('il'));
     expect(findDocumentRowReply(file, 99, 'java', ['java'], refusals)).toEqual(refusals.key('app.jar', 99));
     expect(findDocumentRowReply(file, 1, 'java', ['java'], refusals)).toEqual(refusals.noDocument('draw'));
+});
+
+test('refuseEngineErrors returns the failed reply that a handler unwraps', async () => {
+    const handlers = refuseEngineErrors({
+        list: () => unwrap(refusals.file(7)),
+        listStrings: async () => unwrap(refusals.file(7)),
+    } as Partial<EngineHandlers> as EngineHandlers);
+
+    expect(await handlers.list(7, signal)).toEqual(refusals.file(7));
+    expect(await handlers.listStrings(7, signal)).toEqual(refusals.file(7));
+});
+
+test("refuseEngineErrors turns a load error into a failed reply and throws a canceled call's error and any other error", async () => {
+    let thrown: unknown;
+    const handlers = refuseEngineErrors({
+        list() {
+            throw thrown;
+        },
+        close: () => ok(undefined),
+    } as Partial<EngineHandlers> as EngineHandlers);
+
+    thrown = new LoadError("The native engine couldn't load rizin.mjs: 503 Service Unavailable");
+    expect(await handlers.list(1, signal)).toEqual(failed("The native engine couldn't load rizin.mjs: 503 Service Unavailable"));
+
+    for (const error of [new CanceledError('Canceled.'), AbortSignal.abort().reason, new Error('Maximum call stack size exceeded.')]) {
+        thrown = error;
+        await expect(handlers.list(1, signal)).rejects.toBe(error);
+    }
+
+    expect(await handlers.close(1, signal)).toEqual(ok(undefined));
 });

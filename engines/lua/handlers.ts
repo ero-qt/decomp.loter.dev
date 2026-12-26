@@ -1,8 +1,8 @@
 import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { loadOnce, refuseLoadErrors } from '../shared/loading';
-import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { loadOnce } from '../shared/loading';
+import { createRefusals, findDocumentRowReply, refuseEngineErrors } from '../shared/refusals';
 import { describeTarget, findTargetRow } from './describe';
 import { writeScript } from './document';
 import { claimsFile, isArchive, maxScriptBytes, readArchive, readBytecode } from './files';
@@ -50,7 +50,7 @@ export function createLuaHandlers(load = loadUnluac): EngineHandlers {
         return file.sharedNames;
     }
 
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(name, file) {
             return ok(await claimsFile(name, file));
         },

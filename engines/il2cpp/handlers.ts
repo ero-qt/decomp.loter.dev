@@ -1,14 +1,13 @@
 import { type Document, parseTarget } from '#contract/document';
 import type { Description } from '#contract/engine';
-import { failed, ok } from '#contract/reply';
+import { failed, ok, unwrap } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply } from '../shared/dotnet/replies';
 import { loadExportsOnce } from '../shared/dotnet/runtime';
 import { capStrings } from '../shared/limits';
-import { refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
-import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { createRefusals, findDocumentRowReply, refuseEngineErrors, useFile } from '../shared/refusals';
 import { type BodyPlace, type BodyReader, createBodyReader, type CreateNativeHandlers, insertBodies, type NativeGame } from './bodies';
 import { type BodyLinker, createBodyLinker } from './body-links';
 import type { Game, GameImage, GameType } from './game';
@@ -164,12 +163,12 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             return refusals.view(view);
         }
 
-        const document = await bodyReader!.readAddress(fileId, nativeGame, rva, signal);
+        const document = unwrap(await bodyReader!.readAddress(fileId, nativeGame, rva, signal));
 
-        return document.error === undefined ? ok(useLinker(fileId, file).linkDocument(document.value)) : document;
+        return ok(useLinker(fileId, file).linkDocument(document));
     }
 
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(_, file) {
             return ok(file.size >= 4 && (await readStartHex(file, 4)) === metadataStart);
         },
@@ -185,12 +184,8 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             }
 
             const exports = await loadExports();
-            const reply = readGameReply(exports.ReadMetadata(fileId, name, bytes));
-            if (reply.error !== undefined) {
-                return reply;
-            }
-
-            files.set(fileId, { name, ...listGame(reply.value) });
+            const game = unwrap(readGameReply(exports.ReadMetadata(fileId, name, bytes)));
+            files.set(fileId, { name, ...listGame(game) });
 
             return ok(undefined);
         },
@@ -205,25 +200,19 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             return ok(undefined);
         },
         async provide(fileId, name, binary) {
-            const file = files.get(fileId);
-            if (!file) {
-                return refusals.file(fileId);
-            }
+            const file = useFile(files, fileId, refusals);
             if (binary.size > maxFileBytes) {
                 return refusals.largeFile(name, maxFileBytes);
             }
 
             const exports = await loadExports();
             const bytes = await binary.bytes();
-            const reply = readGameReply(exports.ReadGame(fileId, file.name, name, bytes));
-            if (reply.error !== undefined) {
-                return reply;
-            }
+            const game = unwrap(readGameReply(exports.ReadGame(fileId, file.name, name, bytes)));
 
             bodyReader?.close(fileId);
             const provided: OpenFile = {
                 name: file.name,
-                ...listGame(reply.value, name),
+                ...listGame(game, name),
                 nativeGame: { binaryName: name, binary },
                 isThumb: isArm32Elf(bytes),
             };
@@ -234,40 +223,25 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             return ok(undefined);
         },
         list(fileId) {
-            const file = files.get(fileId);
-            if (!file) {
-                return refusals.file(fileId);
-            }
+            const file = useFile(files, fileId, refusals);
 
             return ok({ ...writeRows(file.rows), note: writeNote(file), missingFiles: file.nativeGame ? [] : [binaryFile] });
         },
         async read(fileId, key, view, signal) {
-            const file = files.get(fileId);
-            if (!file) {
-                return refusals.file(fileId);
-            }
+            const file = useFile(files, fileId, refusals);
 
             const rva = readBinaryKey(key);
             if (rva !== undefined) {
                 return readBinary(fileId, file, rva, view, signal);
             }
 
-            const reply = findDocumentRowReply(file, key, view, views, refusals);
-            if (reply.error !== undefined) {
-                return reply;
-            }
-
-            const typeIndex = reply.value.key;
+            const typeIndex = unwrap(findDocumentRowReply(file, key, view, views, refusals)).key;
             const nativeGame = bodyReader && useNativeGame(fileId, file);
             const exports = await loadExports();
-            const kept = file.stub?.typeIndex === typeIndex ? ok(file.stub.written) : undefined;
-            const written = kept ?? readReply<DocumentReply>(exports.ReadCSharp(fileId, typeIndex, nativeGame !== undefined));
-            if (written.error !== undefined) {
-                return written;
-            }
-
-            file.stub = { typeIndex, written: written.value };
-            const document = { ...written.value, tokens: readInt32s(written.value.tokens) };
+            const kept = file.stub?.typeIndex === typeIndex ? file.stub.written : undefined;
+            const written = kept ?? unwrap(readReply<DocumentReply>(exports.ReadCSharp(fileId, typeIndex, nativeGame !== undefined)));
+            file.stub = { typeIndex, written };
+            const document = { ...written, tokens: readInt32s(written.tokens) };
             if (!nativeGame) {
                 return ok(document);
             }
@@ -275,11 +249,11 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             // only decompiles the methods whose bodies the stub has, which leaves out an auto-property's accessors
             const methods = file.game.types[typeIndex].methods;
             const emptyBodies: { key: number; offset: number; code: number }[] = [];
-            for (let index = 0; index < written.value.bodies.length; index += 2) {
-                const key = written.value.bodies[index];
+            for (let index = 0; index < written.bodies.length; index += 2) {
+                const key = written.bodies[index];
                 const rva = methods[key - firstKeys.method - file.starts.methods[typeIndex]]?.rva;
                 if (rva !== null && rva !== undefined) {
-                    emptyBodies.push({ key, offset: written.value.bodies[index + 1], code: findCode(file, rva) });
+                    emptyBodies.push({ key, offset: written.bodies[index + 1], code: findCode(file, rva) });
                 }
             }
 
@@ -334,9 +308,9 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             return views.includes(view) ? ok([]) : refusals.view(view);
         },
         listStrings(fileId) {
-            const file = files.get(fileId);
+            const { game } = useFile(files, fileId, refusals);
 
-            return file ? ok(capStrings(file.game.strings.map(text => ({ text, user: null })))) : refusals.file(fileId);
+            return ok(capStrings(game.strings.map(text => ({ text, user: null }))));
         },
     });
 }

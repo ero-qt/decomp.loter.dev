@@ -3,9 +3,9 @@ import type { Reference } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { loadOnce, loadPart, refuseLoadErrors } from '../shared/loading';
+import { loadOnce, loadPart } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
-import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { createRefusals, findDocumentRowReply, refuseEngineErrors } from '../shared/refusals';
 import { createYielder } from '../shared/yielding';
 import { describeTarget, findTargetRow } from './describe';
 import manifest from './manifest.json' with { type: 'json' };
@@ -104,7 +104,7 @@ export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(
         return [...(file.users.get(item) ?? [])].map(user => ({ user: formatTarget({ fileId, key: file.entryRows.get(user)! }), ranges: null }));
     }
 
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(_, file) {
             return ok((await readStartHex(file, magic.length / 2)) === magic);
         },

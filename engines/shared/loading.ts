@@ -1,8 +1,7 @@
-import { failed, type Reply } from '#contract/reply';
-import type { EngineHandlers } from '#contract/serve';
+import { EngineError } from '#contract/reply';
 
 /** An error of a part that an engine loads, like a chunk that didn't load, which a handler refuses its call with. */
-export class LoadError extends Error {}
+export class LoadError extends EngineError {}
 
 function readMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -23,31 +22,6 @@ export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
 
         return loading;
     };
-}
-
-/**
- * Turns the load errors that the handlers throw into failed replies, because the worker stays usable after them and a
- * later call can load the part that failed to load.
- */
-export function refuseLoadErrors<Handlers extends EngineHandlers>(handlers: Handlers): Handlers {
-    const calls = Object.entries(handlers as unknown as Record<string, (...args: never[]) => Promise<Reply<unknown>>>);
-    const refusing = calls.map(([name, handler]) => {
-        async function refuse(...args: never[]): Promise<Reply<unknown>> {
-            try {
-                return await handler(...args);
-            } catch (error) {
-                if (error instanceof LoadError) {
-                    return failed(error.message);
-                }
-
-                throw error;
-            }
-        }
-
-        return [name, refuse];
-    });
-
-    return Object.fromEntries(refusing) as unknown as Handlers;
 }
 
 /** Calls `load`, or throws a load error with the engine's name, like `native`, and `what` when `load` fails. */

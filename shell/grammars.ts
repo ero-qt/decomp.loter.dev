@@ -18,6 +18,8 @@ import ilConfigurationUrl from './grammars/il.language-configuration.json?url';
 import ilGrammarUrl from './grammars/il.tmLanguage.json?url';
 import listingConfigurationUrl from './grammars/listing.language-configuration.json?url';
 import listingGrammarUrl from './grammars/listing.tmLanguage.json?url';
+import watConfigurationUrl from './grammars/wat.language-configuration.json?url';
+import watGrammarUrl from './grammars/wat.tmLanguage.json?url';
 
 /**
  * A language's TextMate grammar and language configuration, which the workbench fetches for the language's first
@@ -48,4 +50,5 @@ export const grammars: Record<string, Grammar> = {
     java: { scopeName: 'source.java', grammarUrl: javaGrammarUrl, configurationUrl: javaConfigurationUrl },
     listing: { scopeName: 'source.listing', grammarUrl: listingGrammarUrl, configurationUrl: listingConfigurationUrl },
     lua: { scopeName: 'source.lua', grammarUrl: luaGrammarUrl, configurationUrl: luaConfigurationUrl },
+    wat: { scopeName: 'source.wat', grammarUrl: watGrammarUrl, configurationUrl: watConfigurationUrl },
 };

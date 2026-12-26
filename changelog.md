@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - Find references is about 4 times faster for a field or a method of a large JAR.
 - Find references in a LÖVE game only takes long the first time. Each later search in the same game shows its result at once.
+- The Open Files button shows up sooner in Chromium browsers, like Chrome and Edge, on a connection with a long delay to the site. It's about 0.6 seconds sooner with a delay of 300 ms.
 
 ## [1.6.0] - 2026-12-25
 

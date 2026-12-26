@@ -1,7 +1,7 @@
-import { failed, ok } from '#contract/reply';
+import { ok } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
 import { createEngine } from '../shared/engine';
-import { loadOnce } from '../shared/loading';
+import { loadOnce, loadPart } from '../shared/loading';
 import { toHex } from '../shared/magic';
 import { createRefusals } from '../shared/refusals';
 import { findClassEntry } from '../shared/zip';
@@ -28,7 +28,7 @@ const maxFileBytes = 512 * 1024 * 1024;
 
 // imports the bytecode writer with the disassembler on the first bytecode read because listing a file and its Java
 // don't need them, and imports them again after a failed import because the connection can come back
-const loadBytecode = loadOnce<typeof import('./bytecode')>(() => import('./bytecode'));
+const loadBytecode = loadOnce(() => loadPart(() => import('./bytecode'), 'its disassembler', 'Java'));
 
 const refusals = createRefusals('Java');
 
@@ -83,14 +83,9 @@ export function createJavaHandlers(): EngineHandlers {
                 return writeJava(files, fileId, file.rowKeys[key], signal);
             }
 
-            let bytecode: typeof import('./bytecode');
-            try {
-                bytecode = await loadBytecode();
-            } catch (error) {
-                return failed(`The engine can't load the disassembler: ${error instanceof Error ? error.message : error}`);
-            }
+            const { writeBytecode } = await loadBytecode();
 
-            return bytecode.writeBytecode(files, fileId, file.rowKeys[key], signal);
+            return writeBytecode(files, fileId, file.rowKeys[key], signal);
         },
         describeRow: ({ file, row }) => describeRow(file, row.key),
         findUsers: ({ file, row }, signal) => findUsers(files, listRowKeys(file, row.key), signal),

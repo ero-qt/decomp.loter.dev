@@ -1,4 +1,4 @@
-import { failed, ok, type Reply } from '#contract/reply';
+import { failed, ok, readErrorText, type Reply } from '#contract/reply';
 import { writeNotShown } from '../shared/notes';
 import { openZip, type Zip, ZipError } from '../shared/zip';
 import { type ClassSymbols, type ClassUses, readDeclarations, readSymbols, readUses } from './classfile';
@@ -155,7 +155,7 @@ export async function readFile(name: string, bytes: Uint8Array, signal: AbortSig
     );
 
     if (classes.size === 0 && firstError !== undefined) {
-        return failed(`The engine can't read ${name}: ${firstError instanceof Error ? firstError.message : String(firstError)}`);
+        return failed(`The engine can't read ${name}: ${readErrorText(firstError)}`);
     }
     if (classes.size === 0) {
         return failed(note ? `${name}: ${note}` : `${name} doesn't have a class file.`);

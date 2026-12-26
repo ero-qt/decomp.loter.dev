@@ -1,11 +1,7 @@
-import { EngineError } from '#contract/reply';
+import { EngineError, readErrorText } from '#contract/reply';
 
 /** An error of a part that an engine loads, like a chunk that didn't load, which a handler refuses its call with. */
 export class LoadError extends EngineError {}
-
-function readMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Returns the function that runs the load with its first call and gives the same load after that. Forgets a failed
@@ -29,7 +25,7 @@ export async function loadPart<T>(load: () => Promise<T>, what: string, engineNa
     try {
         return await load();
     } catch (error) {
-        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readMessage(error)}`);
+        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readErrorText(error)}`);
     }
 }
 

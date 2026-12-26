@@ -7,9 +7,37 @@ import type { OpenFile } from './handlers';
 import type { SharedNames } from './links';
 import { findRowScript } from './rows';
 
+// lists the targets of the scripts that use each function or require each script, by the target of the used row
+async function listUsers(fileId: number, file: OpenFile, sharedNames: SharedNames, signal: AbortSignal): Promise<Map<string, string[]>> {
+    const yieldTurn = createYielder(signal);
+    const users = new Map<string, string[]>();
+
+    for (const script of file.scripts) {
+        await yieldTurn();
+
+        // leaves out the declarations, which are the only tokens with a flag, and the locals because `findUsers`
+        // only looks up rows
+        const uses = listTokens(fileId, file.rows, script, sharedNames).tokens.filter(({ kind, flags }) => {
+            return flags === 0 && kind !== 'local' && kind !== 'parameter';
+        });
+
+        const user = formatTarget({ fileId, key: file.rows[script.firstRow].key });
+
+        for (const target of new Set(uses.map(token => token.target!))) {
+            const found = users.get(target) ?? [];
+            found.push(user);
+            users.set(target, found);
+        }
+    }
+
+    return users;
+}
+
 /**
  * Finds the scripts that use a function or require a script, each as 1 user without places. Returns an empty list for a
- * row before the scripts. Gives the worker's message loop a turn between scripts and throws once the signal aborts.
+ * row before the scripts. Reads the scripts on the first search in a file and keeps their users with the file, because
+ * each search otherwise parses every script again. Gives the worker's message loop a turn between scripts and throws
+ * once the signal aborts.
  */
 export async function findUsers(
     { fileId, file, row }: FoundRow<OpenFile>,
@@ -20,19 +48,8 @@ export async function findUsers(
         return [];
     }
 
-    const target = formatTarget({ fileId, key: row.key });
-    const sharedNames = await readNamesOnce(file, signal);
-    const yieldTurn = createYielder(signal);
-    const users: Reference[] = [];
+    file.users ??= await listUsers(fileId, file, await readNamesOnce(file, signal), signal);
+    const users = file.users.get(formatTarget({ fileId, key: row.key })) ?? [];
 
-    for (const user of file.scripts) {
-        await yieldTurn();
-
-        // leaves out the declaration, which is the only token with the target that has a flag
-        if (listTokens(fileId, file.rows, user, sharedNames).tokens.some(token => token.target === target && token.flags === 0)) {
-            users.push({ user: formatTarget({ fileId, key: file.rows[user.firstRow].key }), ranges: null });
-        }
-    }
-
-    return users;
+    return users.map(user => ({ user, ranges: null }));
 }

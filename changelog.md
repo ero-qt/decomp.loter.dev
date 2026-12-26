@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Changed
 
 - Find references is about 4 times faster for a field or a method of a large JAR.
+- Find references in a LÖVE game only takes long the first time. Each later search in the same game shows its result at once.
 
 ## [1.6.0] - 2026-12-25
 

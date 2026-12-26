@@ -44,6 +44,17 @@ test('dropped data.win lists the resources, objects, rooms, scripts and timeline
     expect(listOtherHostRequests(page, requests)).toEqual([]);
 }, testTimeoutMs * 2);
 
+test("dropped data.win loads the engine's assemblies without Magick.NET", async () => {
+    const { page, requests } = await openWorkbench();
+
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Objects');
+    const assemblies = requests.filter(url => /\/engines\/gamemaker\/_framework\/.+\.wasm$/.test(url));
+
+    expect(assemblies.some(url => url.includes('/UndertaleModLib.'))).toBe(true);
+    expect(assemblies.filter(url => url.includes('/Magick.NET'))).toEqual([]);
+}, testTimeoutMs * 2);
+
 test("clicked event opens its GML with the GML grammar's colors", async () => {
     const { page, violations } = await openWorkbench();
     await dropFiles(page, { 'data.win': await games.studio2.bytes() });

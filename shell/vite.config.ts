@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
-import { type Manifest, readManifest } from '../contract/manifest.ts';
+import { engineIndexPath, formatManifestPath } from '../contract/manifest.ts';
+import { readSiteManifests } from '../engines/site-manifests.ts';
 import { readBuildVersion, writeVersionLine } from './build-version.ts';
 import { writeSupportedFiles } from './supported-files.ts';
 import darkTheme from './themes/dark.json' with { type: 'json' };
@@ -13,16 +14,6 @@ const builtFiles: Record<string, () => string> = {
     'light.json': () => `${JSON.stringify(deriveLightTheme(darkTheme), null, 2)}\n`,
     'support-code.svg': drawTransferCode,
 };
-
-// reads the manifests of the engines that the site's build serves, which leaves out the fake engine because only the
-// tests use it
-function readManifests(): Manifest[] {
-    const engines = new URL('../engines/', import.meta.url);
-
-    return readdirSync(engines, { withFileTypes: true })
-        .filter(entry => entry.isDirectory() && entry.name !== 'fake' && existsSync(new URL(`${entry.name}/manifest.json`, engines)))
-        .map(entry => readManifest(JSON.parse(readFileSync(new URL(`${entry.name}/manifest.json`, engines), 'utf8'))));
-}
 
 export default defineConfig({
     root: import.meta.dirname,
@@ -73,10 +64,11 @@ export default defineConfig({
             },
         },
         {
-            name: 'extension-preload',
-            // lets the browser fetch the extension's code with the workbench's code, because the page only imports the
-            // extension once the workbench has started
+            name: 'preloads',
+            // lets the browser fetch the engines' index, the manifests and the extension's code with the workbench's
+            // code, because the page only fetches them once that code runs
             transformIndexHtml: {
+                // runs once the bundle is complete because the extension's file has a hash in its name
                 order: 'post',
                 handler(html, { filename, bundle }) {
                     const extension = Object.values(bundle ?? {}).find(file => {
@@ -86,9 +78,13 @@ export default defineConfig({
                         return html;
                     }
 
-                    const attrs = { rel: 'modulepreload', crossorigin: true, href: `./${extension.fileName}` };
+                    const enginePaths = [engineIndexPath, ...readSiteManifests().map(({ id }) => formatManifestPath(id))];
+                    const links = [
+                        ...enginePaths.map(path => ({ rel: 'preload', as: 'fetch', crossorigin: true, href: `./${path}` })),
+                        { rel: 'modulepreload', crossorigin: true, href: `./${extension.fileName}` },
+                    ];
 
-                    return { html, tags: [{ tag: 'link', attrs, injectTo: 'head' }] };
+                    return { html, tags: links.map(attrs => ({ tag: 'link', attrs, injectTo: 'head' })) };
                 },
             },
         },
@@ -129,7 +125,7 @@ export default defineConfig({
             // fills the About tab's table of supported files from the manifests, because the table then shows before
             // the engines load and when they don't load
             transformIndexHtml(html) {
-                const rows = writeSupportedFiles(readManifests());
+                const rows = writeSupportedFiles(readSiteManifests());
 
                 return html.replace('<tbody class="supported-files"></tbody>', `<tbody class="supported-files">${rows}</tbody>`);
             },

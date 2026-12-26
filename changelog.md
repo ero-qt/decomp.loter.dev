@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - GameMaker games open from their `data.win`, `game.unx`, `game.ios` or `game.droid` file. The scripts, the events of each object and the code of rooms and timelines are decompiled to GML. Hover and Find references work for functions, variables and assets. Go to definition works for functions and variables. Sprites, sounds, fonts and more are listed under Resources. A game that GameMaker compiled to native code only shows its resources.
 - WebAssembly modules open from their `.wasm` file. Functions, globals, imports and the module's other parts are in the Symbols view by section. Each function shows up as WAT, WebAssembly's text format. Hover, Go to definition and string search work. Find references works for functions and globals.
 
+### Changed
+
+- Find references is about 4 times faster for a field or a method of a large JAR.
+- Find references in a LÖVE game only takes long the first time. Each later search in the same game shows its result at once.
+- The Open Files button shows up sooner in Chromium browsers, like Chrome and Edge, on a connection with a long delay to the site. It's about 0.6 seconds sooner with a delay of 300 ms.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

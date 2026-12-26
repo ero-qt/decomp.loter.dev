@@ -34,6 +34,25 @@ test("page fetches an engine's manifest while the extension's code still loads",
     await openWithStalledFiles('**/assets/extension-*.js', '/engines/native/manifest.json');
 }, testTimeoutMs);
 
+test("page fetches an engine's manifest while the workbench's code still loads", async () => {
+    await openWithStalledFiles('**/assets/vendor-*.js', '/engines/native/manifest.json');
+}, testTimeoutMs);
+
+test("page fetches the engines' index and each engine's manifest once", async () => {
+    const paths: string[] = [];
+    page = await browser!.newPage();
+    page.setDefaultTimeout(testTimeoutMs / 3);
+    page.on('request', request => paths.push(new URL(request.url()).pathname));
+    await page.goto(server!.url.href);
+    await findOpenFilesButton(page).waitFor();
+    await page.waitForLoadState('networkidle');
+
+    const enginePaths = paths.filter(path => /^\/engines\/(index|[^/]+\/manifest)\.json$/.test(path));
+    const engineIds: string[] = await (await fetch(new URL('engines/index.json', server!.url))).json();
+
+    expect(enginePaths.sort()).toEqual(['/engines/index.json', ...engineIds.map(id => `/engines/${id}/manifest.json`)].sort());
+}, testTimeoutMs);
+
 test("page fetches the extension's code while the workbench's code still loads", async () => {
     const html = await (await fetch(server!.url)).text();
     const [, extensionPath] = /<link rel="modulepreload"[^>]* href="\.(\/assets\/extension-[\w-]+\.js)">/.exec(html) ?? [];

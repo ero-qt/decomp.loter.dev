@@ -3,7 +3,8 @@ import { formatTarget } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
-import { expect, setDefaultTimeout, test } from 'bun:test';
+import * as types from '@katana-project/asm/type';
+import { expect, mock, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { fixture } from './fixture';
 import { useJavaEngine } from './testing';
 
@@ -37,6 +38,23 @@ test("java engine finds the users of a record's component through the component'
     const targetOf = await openFile(engine, fixture.file);
 
     expect(await findUsers(engine, targetOf('drawing.Circle.radius'))).toEqual([targetOf('drawing.Circle'), targetOf('drawing.Main')].sort());
+});
+
+test('java engine only parses the descriptors of the member keys that end like the searched member', async () => {
+    const engine = connect();
+    const targetOf = await openFile(engine, fixture.file);
+    const radius = targetOf('drawing.Circle.radius');
+    const parse = spyOn(types, 'tryParseType');
+
+    try {
+        await findUsers(engine, radius);
+
+        const descriptors = new Set(parse.mock.calls.map(([descriptor]) => descriptor));
+        // the component's accessor and its field
+        expect([...descriptors].sort()).toEqual(['()D', 'D']);
+    } finally {
+        mock.restore();
+    }
 });
 
 test('java engine finds the users of a class by its name, with each user once and without places', async () => {

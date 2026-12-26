@@ -1,3 +1,4 @@
+import { engineIndexPath, formatManifestPath } from '#contract/manifest';
 import type { BuildArtifact } from 'bun';
 import { afterAll, afterEach, beforeAll } from 'bun:test';
 import { existsSync } from 'node:fs';
@@ -7,6 +8,10 @@ import { siteHeaders } from './headers';
 
 const siteRoot = new URL('../artifacts/site/', import.meta.url);
 const fakeEngine = new URL('../engines/fake/', import.meta.url);
+// adds the cache header that `host/htaccess` sends with the engines' index and manifests, because the tests check that
+// the page only fetches the index and the manifests once with that header. The test server also sends the header with
+// each file that has a fingerprint in its name, which the host lets browsers keep for a year.
+const fileHeaders = { ...siteHeaders, 'Cache-Control': 'no-cache' };
 let fakeWorker: Promise<BuildArtifact> | undefined;
 
 export const testTimeoutMs = 30000;
@@ -32,12 +37,12 @@ async function buildFakeWorker(): Promise<BuildArtifact> {
 
 // finds the fake engine's file for a URL's path, or the site's index with the fake engine's id
 async function findFakeEngineFile(pathname: string, root: URL): Promise<Blob | undefined> {
-    if (pathname === '/engines/index.json') {
+    if (pathname === `/${engineIndexPath}`) {
         const ids: string[] = await findSiteFile(pathname, root).json();
 
         return new Blob([JSON.stringify([...ids, 'fake'].sort())], { type: 'application/json' });
     }
-    if (pathname === '/engines/fake/manifest.json') {
+    if (pathname === `/${formatManifestPath('fake')}`) {
         return Bun.file(new URL('manifest.json', fakeEngine));
     }
     if (pathname === '/engines/fake/worker.js') {
@@ -63,7 +68,7 @@ export function startSiteServer(root = siteRoot) {
             const { pathname } = new URL(request.url);
             const fakeEngineFile = await findFakeEngineFile(pathname, root);
             if (fakeEngineFile) {
-                return new Response(fakeEngineFile, { headers: siteHeaders });
+                return new Response(fakeEngineFile, { headers: fileHeaders });
             }
 
             const file = findSiteFile(pathname, root);
@@ -71,7 +76,7 @@ export function startSiteServer(root = siteRoot) {
                 return new Response(findSiteFile('/404.html', root), { status: 404, headers: siteHeaders });
             }
 
-            return new Response(file, { headers: siteHeaders });
+            return new Response(file, { headers: fileHeaders });
         },
     });
 }

@@ -20,6 +20,11 @@ export interface OpenFile extends LuaRows {
     note: string;
     /** The names that the file's scripts share, or `undefined` before the first document or search for users. */
     sharedNames?: SharedNames;
+    /**
+     * The targets of the scripts that use each row, by the row's target, or `undefined` before the first search for
+     * users.
+     */
+    users?: Map<string, string[]>;
 }
 
 // the largest archive that the engine opens, because the engine reads the whole archive into memory

@@ -26,6 +26,12 @@
     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
+  <!-- leaves Magick.NET out of the engine's start because UndertaleModLib only changes and exports textures with it,
+       which the engine doesn't do. -->
+  <ItemGroup>
+    <BlazorWebAssemblyLazyLoad Include="Magick.NET.Core.wasm;Magick.NET-Q8-AnyCPU.wasm" />
+  </ItemGroup>
+
   <ItemGroup>
     <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
     <EmbeddedResource Include="../vendor/UndertaleModTool/UndertaleModLib/GameSpecificData/**/*.json"

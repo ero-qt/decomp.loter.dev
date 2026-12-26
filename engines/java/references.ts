@@ -66,6 +66,12 @@ function usesMember(files: OpenFiles, { uses }: JavaClass, keys: string[]): bool
     const targets = keys.flatMap(key => splitMemberKey(key, isOwner) ?? []);
 
     return [...uses.members].some(used => {
+        // only splits a key that ends like a target because each split parses a descriptor, which takes too long for
+        // the hundreds of members a class uses
+        if (!targets.some(target => used.endsWith(`#${target.name}#${target.descriptor}`))) {
+            return false;
+        }
+
         const member = splitMemberKey(used, isOwner);
 
         return targets.some(target => {

@@ -3,7 +3,8 @@ import type { Description, Listing, StringUse } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply, readVoidReply } from '../shared/dotnet/replies';
-import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
+import { loadExportsOnce } from '../shared/dotnet/runtime';
+import { refuseLoadErrors } from '../shared/loading';
 import { hasCliHeader } from '../shared/pe';
 import { createRefusals } from '../shared/refusals';
 import manifest from './manifest.json' with { type: 'json' };
@@ -27,19 +28,7 @@ type DocumentReply = Omit<Document, 'tokens'> & { tokens: string };
  * only reads the file's headers. The handlers start with an empty runtime because `dotnet.js` loads once in a process.
  */
 export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>): EngineHandlers {
-    // turns a failed load into a load error, which the handlers refuse their call with
-    const loadEmptyRuntime = loadOnce(async () => {
-        const loaded = await loadRuntime().catch((error: unknown) => {
-            throw new LoadError(`The .NET engine couldn't load its runtime: ${error instanceof Error ? error.message : error}`);
-        });
-        loaded.exports.Reset();
-
-        return loaded;
-    });
-
-    async function useExports() {
-        return (await loadEmptyRuntime()).exports;
-    }
+    const useExports = loadExportsOnce(loadRuntime, '.NET');
 
     // cancels the export's call once the signal aborts, which the call sees at its next check, and throws the abort's
     // error for a call that stopped after the abort

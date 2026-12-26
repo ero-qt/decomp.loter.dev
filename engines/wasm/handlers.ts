@@ -3,7 +3,7 @@ import type { Reference } from '#contract/engine';
 import { failed, ok, type Reply } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
+import { loadOnce, loadPart, refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { createYielder } from '../shared/yielding';
@@ -41,12 +41,8 @@ function writeReason(error: unknown): string {
     return error instanceof Error && !(error instanceof TypeError) ? error.message : 'the module is damaged';
 }
 
-async function importParser(): Promise<Parser> {
-    try {
-        return await import('./parser');
-    } catch (error) {
-        throw new LoadError(`The WebAssembly engine couldn't load its parser: ${error instanceof Error ? error.message : error}`);
-    }
+function importParser(): Promise<Parser> {
+    return loadPart(() => import('./parser'), 'its parser', 'WebAssembly');
 }
 
 /**

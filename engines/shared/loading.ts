@@ -50,28 +50,33 @@ export function refuseLoadErrors<Handlers extends EngineHandlers>(handlers: Hand
     return Object.fromEntries(refusing) as unknown as Handlers;
 }
 
-/** Fetches a file's bytes, or throws a load error with the engine's name, like `native`, and what it couldn't load. */
-export async function fetchBytes(url: URL, what: string, engineName: string): Promise<Uint8Array> {
+/** Calls `load`, or throws a load error with the engine's name, like `native`, and `what` when `load` fails. */
+export async function loadPart<T>(load: () => Promise<T>, what: string, engineName: string): Promise<T> {
     try {
+        return await load();
+    } catch (error) {
+        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readMessage(error)}`);
+    }
+}
+
+/** Fetches a file's bytes, or throws a load error like `loadPart`. */
+export function fetchBytes(url: URL, what: string, engineName: string): Promise<Uint8Array> {
+    async function fetchAll(): Promise<Uint8Array> {
         const response = await fetch(url);
         if (!response.ok) {
             throw new Error(`${response.status} ${response.statusText}`);
         }
 
         return new Uint8Array(await response.arrayBuffer());
-    } catch (error) {
-        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readMessage(error)}`);
     }
+
+    return loadPart(fetchAll, what, engineName);
 }
 
 /**
- * Imports a module by its URL at run time, because a bundle then leaves the module out, or throws a load error with
- * the engine's name and what it couldn't load.
+ * Imports a module by its URL at run time, because a bundle then leaves the module out, or throws a load error like
+ * `loadPart`.
  */
-export async function importModule<T>(url: string, what: string, engineName: string): Promise<T> {
-    try {
-        return await import(url);
-    } catch (error) {
-        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readMessage(error)}`);
-    }
+export function importModule<T>(url: string, what: string, engineName: string): Promise<T> {
+    return loadPart(() => import(url), what, engineName);
 }

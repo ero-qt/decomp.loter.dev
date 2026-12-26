@@ -2,7 +2,8 @@ import { failed, ok, type Reply } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readReply, readVoidReply } from '../shared/dotnet/replies';
-import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
+import { loadExportsOnce } from '../shared/dotnet/runtime';
+import { refuseLoadErrors } from '../shared/loading';
 import { findDocumentRowReply } from '../shared/refusals';
 import { describeGlobal, describeRow, findTargetRow } from './describe';
 import { writeDocument } from './document';
@@ -23,16 +24,7 @@ const views = manifest.views.map(view => view.id);
  */
 export function createGameMakerHandlers(loadRuntime: () => Promise<GameMakerRuntime>): EngineHandlers {
     const games = new Map<number, OpenGame>();
-
-    // turns a failed load into a load error, which the handlers refuse their call with
-    const loadExports = loadOnce(async () => {
-        const { exports } = await loadRuntime().catch((error: unknown) => {
-            throw new LoadError(`The GameMaker engine couldn't load its runtime: ${error instanceof Error ? error.message : error}`);
-        });
-        exports.Reset();
-
-        return exports;
-    });
+    const loadExports = loadExportsOnce(loadRuntime, 'GameMaker');
 
     function handleGame<Result>(fileId: number, handle: (game: OpenGame) => Result): Result | Reply<never> {
         const game = games.get(fileId);

@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fetchBytes, importModule, LoadError, loadOnce, refuseLoadErrors } from './loading';
+import { fetchBytes, importModule, LoadError, loadOnce, loadPart, refuseLoadErrors } from './loading';
 
 const signal = new AbortController().signal;
 
@@ -40,6 +40,28 @@ test('refuseLoadErrors turns a load error into a failed reply and throws any oth
     expect(await handlers.list(1, signal)).toEqual(failed("The native engine couldn't load rizin.mjs: 503 Service Unavailable"));
     await expect(handlers.listStrings(1, signal)).rejects.toThrow('Maximum call stack size exceeded.');
     expect(await handlers.close(1, signal)).toEqual(ok(undefined));
+});
+
+test("loadPart returns what the loader returns and throws a load error with the engine's name and what didn't load", async () => {
+    expect(await loadPart(async () => 42, 'its reader', 'Text')).toBe(42);
+
+    for (const reason of [new Error('Failed to fetch'), 'Failed to fetch']) {
+        const error = await loadPart(() => Promise.reject(reason), 'its reader', 'Text').catch((error: unknown) => error);
+
+        expect(error).toBeInstanceOf(LoadError);
+        expect((error as LoadError).message).toBe("The Text engine couldn't load its reader: Failed to fetch");
+    }
+});
+
+test('loadPart throws a load error when the loader throws before it returns a promise', async () => {
+    const load = () => {
+        throw new TypeError('Invalid URL');
+    };
+
+    const error = await loadPart(load, 'its reader', 'Text').catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(LoadError);
+    expect((error as LoadError).message).toBe("The Text engine couldn't load its reader: Invalid URL");
 });
 
 test('fetchBytes reads a file and throws a load error that names a file that is missing', async () => {

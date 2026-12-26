@@ -4,8 +4,9 @@ import { failed, ok } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply } from '../shared/dotnet/replies';
+import { loadExportsOnce } from '../shared/dotnet/runtime';
 import { capStrings } from '../shared/limits';
-import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
+import { refuseLoadErrors } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply } from '../shared/refusals';
 import { type BodyPlace, type BodyReader, createBodyReader, type CreateNativeHandlers, insertBodies, type NativeGame } from './bodies';
@@ -150,15 +151,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
         bodyReader!.readInBackground(fileId, nativeGame, types.flatMap(type => listShownCode(file, type)));
     }
 
-    // turns a failed load into a load error, which the handlers refuse their call with
-    const loadEmptyRuntime = loadOnce(async () => {
-        const loaded = await loadRuntime().catch((error: unknown) => {
-            throw new LoadError(`The IL2CPP engine couldn't load its runtime: ${error instanceof Error ? error.message : error}`);
-        });
-        loaded.exports.Reset();
-
-        return loaded;
-    });
+    const loadExports = loadExportsOnce(loadRuntime, 'IL2CPP');
 
     // reads the binary's own C of a function that isn't a method, or the note of a global's data, in the view of the
     // documents of symbols without rows
@@ -191,7 +184,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
                 return failed(refusal);
             }
 
-            const { exports } = await loadEmptyRuntime();
+            const exports = await loadExports();
             const reply = readGameReply(exports.ReadMetadata(fileId, name, bytes));
             if (reply.error !== undefined) {
                 return reply;
@@ -207,7 +200,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
                 return refusals.file(fileId);
             }
 
-            (await loadEmptyRuntime()).exports.Close(fileId);
+            (await loadExports()).Close(fileId);
 
             return ok(undefined);
         },
@@ -220,7 +213,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
                 return refusals.largeFile(name, maxFileBytes);
             }
 
-            const { exports } = await loadEmptyRuntime();
+            const exports = await loadExports();
             const bytes = await binary.bytes();
             const reply = readGameReply(exports.ReadGame(fileId, file.name, name, bytes));
             if (reply.error !== undefined) {
@@ -266,7 +259,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
 
             const typeIndex = reply.value.key;
             const nativeGame = bodyReader && useNativeGame(fileId, file);
-            const { exports } = await loadEmptyRuntime();
+            const exports = await loadExports();
             const kept = file.stub?.typeIndex === typeIndex ? ok(file.stub.written) : undefined;
             const written = kept ?? readReply<DocumentReply>(exports.ReadCSharp(fileId, typeIndex, nativeGame !== undefined));
             if (written.error !== undefined) {
@@ -324,7 +317,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
                 return ok({ text: row.kind === 'namespace' ? `namespace ${row.name}` : row.name, container: null, facts: [], missingFile: null });
             }
 
-            const { exports } = await loadEmptyRuntime();
+            const exports = await loadExports();
 
             return readReply<Description | null>(exports.Describe(parsed.fileId, row.key));
         },

@@ -42,7 +42,7 @@ test('dotnet runtime starts under Bun and calls an export', async () => {
     runtime.exports.Reset();
 
     expect(runtime.readMemoryBytes()).toBeGreaterThan(0);
-    expect(await loadRuntime(dotnetUrl)).toBe(runtime);
+    expect((await loadRuntime(dotnetUrl)).exports).toBe(runtime.exports);
 });
 
 test('loadRuntime loads the runtime again after its load failed', async () => {

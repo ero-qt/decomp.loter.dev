@@ -25,7 +25,7 @@ export type Il2CppRuntime = EngineRuntime<Il2CppExports>;
 
 const pickExports = (exports: AssemblyExports) => exports.Decomp.Il2Cpp.Exports;
 
-/** Loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same runtime after that. */
+/** Loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same exports after that. */
 export function loadRuntime(dotnetUrl: string): Promise<Il2CppRuntime> {
     return loadEngineRuntime(dotnetUrl, pickExports);
 }

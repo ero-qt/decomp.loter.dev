@@ -83,12 +83,24 @@ export function findOpenFilesButton(page: Page): Locator {
 
 /**
  * Runs the command with the title from the command palette. Clicks the row whose label is the title because the palette
- * can rank another command first, like View: Split Editor into Right Group for View: Split Editor Right.
+ * can rank another command first, like View: Split Editor into Right Group for View: Split Editor Right. Opens the
+ * palette again when the palette closes before the click, because the palette closes when the Symbols view takes the
+ * focus.
  */
 export async function runCommand(page: Page, title: string) {
-    await page.keyboard.press('F1');
-    await page.keyboard.insertText(title);
+    const palette = page.locator('.quick-input-widget').filter({ visible: true });
+    const workbenchWithoutPalette = page.locator('.monaco-workbench').filter({ hasNot: palette });
+    const openPalette = async () => {
+        await page.keyboard.press('F1');
+        await page.keyboard.insertText(title);
+    };
+
+    await openPalette();
+    // opens a closed palette each time before Playwright tries to click, with `noWaitAfter` because Playwright
+    // otherwise never opens the palette again when the palette closes right after the handler opened it
+    await page.addLocatorHandler(workbenchWithoutPalette, openPalette, { noWaitAfter: true });
     await page.locator('.quick-input-list .monaco-list-row .label-name').getByText(title, { exact: true }).click();
+    await page.removeLocatorHandler(workbenchWithoutPalette);
 }
 
 /** Lists the URLs of the requests that went to another host than the page's host. */

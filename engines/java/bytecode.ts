@@ -5,7 +5,7 @@ import type { Node } from '@katana-project/asm';
 import { disassemble, escapeLiteral } from '@katana-project/asm/analysis/disasm';
 import { createYielder } from '../shared/yielding';
 import { readClass } from './classfile';
-import { findKeyRow, findMember, type FoundRow, type OpenFiles } from './describe';
+import { findKeyRow, findMember, type OpenFiles, type RowPlace } from './describe';
 import { findTop } from './files';
 import type { OpenFile } from './handlers';
 
@@ -110,7 +110,7 @@ function referRows(files: OpenFiles, fileId: number, text: string, offset: numbe
     const tokens: Token[] = [];
     let lineStart = 0;
 
-    function addRow(start: number, length: number, found: FoundRow | 'hidden' | undefined) {
+    function addRow(start: number, length: number, found: RowPlace | 'hidden' | undefined) {
         if (found === undefined || found === 'hidden') {
             return;
         }

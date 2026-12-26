@@ -137,7 +137,7 @@ test('gamemaker engine refuses to find references in an unknown view and finds n
 async function findPathsIn(game: OpenGame, path: string, users: { code: number; needsCheck: boolean }[], readText: (entry: number) => string) {
     const read = mock((_: number, entry: number) => JSON.stringify({ value: readText(entry), error: null }));
     const exports = { FindUsers: () => JSON.stringify({ value: users, error: null }), Read: read } as Partial<GameMakerExports> as GameMakerExports;
-    const references = await findUsers(exports, { fileId: 1, game, row: findPath(game.rows, path) }, new AbortController().signal);
+    const references = await findUsers(exports, { fileId: 1, file: game, row: findPath(game.rows, path) }, new AbortController().signal);
 
     return {
         paths: references.map(({ user }) => writePath(game.rows, game.rows.find(({ key }) => formatTarget({ fileId: 1, key }) === user)!.key)),
@@ -170,7 +170,7 @@ test("findUsers skips code that doesn't decompile and stops for an aborted searc
         FindUsers: () => JSON.stringify({ value: [{ code: 1, needsCheck: false }], error: null }),
         Read: () => JSON.stringify({ error: "The engine can't write the GML." }),
     } as Partial<GameMakerExports> as GameMakerExports;
-    const found = { fileId: 1, game, row: findPath(game.rows, 'scr_first') };
+    const found = { fileId: 1, file: game, row: findPath(game.rows, 'scr_first') };
 
     expect(await findUsers(exports, found, new AbortController().signal)).toEqual([]);
     await expect(findUsers(exports, found, AbortSignal.abort())).rejects.toThrow('aborted');
@@ -185,7 +185,7 @@ test('findUsers reads the code of a global variable that the bytecode only has a
         Read: (_: number, entry: number) => JSON.stringify({ value: texts[entry], error: null }),
     } as Partial<GameMakerExports> as GameMakerExports;
 
-    const references = await findUsers(exports, { fileId: 1, game, row: findPath(game.rows, 'global.marks') }, new AbortController().signal);
+    const references = await findUsers(exports, { fileId: 1, file: game, row: findPath(game.rows, 'global.marks') }, new AbortController().signal);
 
     expect(references.map(({ user }) => user)).toEqual([formatTarget({ fileId: 1, key: findPath(game.rows, 'scr_third').key })]);
 });

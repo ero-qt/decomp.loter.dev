@@ -24,7 +24,7 @@ export type GameMakerRuntime = EngineRuntime<GameMakerExports>;
 
 const pickExports = (exports: AssemblyExports) => exports.Decomp.GameMaker.Exports;
 
-/** Loads the .NET runtime from the URL of its `dotnet.js` on the first call and returns the same exports after that. */
+/** Loads the .NET runtime from the URL of its `dotnet.js` once and returns it with the same exports on each call. */
 export function loadRuntime(dotnetUrl: string): Promise<GameMakerRuntime> {
     return loadEngineRuntime(dotnetUrl, pickExports);
 }

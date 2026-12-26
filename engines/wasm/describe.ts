@@ -1,37 +1,10 @@
-import { parseTarget } from '#contract/document';
 import type { Description } from '#contract/engine';
 import type { Type } from 'wasmparser/dist/esm/WasmParser.js';
+import type { FoundRow } from '../shared/engine';
 import { formatType } from './details';
 import type { OpenFile } from './handlers';
 import type { ModuleEntry, WasmModule } from './module';
 import { keywords } from './names';
-
-/** The open modules by their file ids. */
-export type OpenFiles = Map<number, OpenFile>;
-
-/** A row of an open module with its file. */
-export interface FoundRow {
-    fileId: number;
-    file: OpenFile;
-    index: number;
-}
-
-/** Finds the row of a row target, or returns `undefined` for another target and a row that no open module has. */
-export function findTargetRow(files: OpenFiles, target: string): FoundRow | undefined {
-    let parsed: ReturnType<typeof parseTarget>;
-    try {
-        parsed = parseTarget(target);
-    } catch {
-        return undefined;
-    }
-
-    const file = 'fileId' in parsed ? files.get(parsed.fileId) : undefined;
-    if (!file || !('fileId' in parsed) || file.rows[parsed.key] === undefined) {
-        return undefined;
-    }
-
-    return { fileId: parsed.fileId, file, index: parsed.key };
-}
 
 function writeSignature(module: WasmModule, typeIndex: number | undefined): string {
     const signature = typeIndex === undefined ? undefined : module.entries.type[typeIndex]?.signature;
@@ -85,23 +58,14 @@ function listFacts(entry: ModuleEntry): [string, string][] {
     return facts;
 }
 
-/**
- * Describes a row of an open module, an entry with its definition in WAT and its section as its container, or returns
- * `null` for another target.
- */
-export function describeTarget(files: OpenFiles, target: string): Description | null {
-    const found = findTargetRow(files, target);
-    if (!found) {
-        return null;
-    }
-
-    const { file, index } = found;
-    const item = file.items[index];
+/** Describes a section with its title, or an entry with its definition in WAT and its section as its container. */
+export function describeRow({ file, row }: FoundRow<OpenFile>): Description {
+    const item = file.items[row.key];
     if ('title' in item) {
         return { text: item.title, container: null, facts: [], missingFile: null };
     }
 
-    const parent = file.rows[file.rows[index].parent];
+    const parent = file.rows[row.parent];
 
     return { text: writeDefinition(file.module, item), container: parent?.name ?? null, facts: listFacts(item), missingFile: null };
 }

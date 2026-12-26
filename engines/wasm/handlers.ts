@@ -1,13 +1,12 @@
-import { type Document, formatTarget } from '#contract/document';
-import type { Reference } from '#contract/engine';
-import { failed, ok, type Reply } from '#contract/reply';
-import { type Row, writeRows } from '#contract/rows';
+import { formatTarget } from '#contract/document';
+import { failed, ok } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
+import { createEngine } from '../shared/engine';
 import { loadOnce, loadPart } from '../shared/loading';
 import { readStartHex } from '../shared/magic';
-import { createRefusals, findDocumentRowReply, refuseEngineErrors } from '../shared/refusals';
+import { createRefusals } from '../shared/refusals';
 import { createYielder } from '../shared/yielding';
-import { describeTarget, findTargetRow } from './describe';
+import { describeRow } from './describe';
 import manifest from './manifest.json' with { type: 'json' };
 import type { WasmModule } from './module';
 import type { EntryUsers } from './references';
@@ -18,6 +17,8 @@ import { writeWatTokens } from './tokens';
 /** An open module with its bytes and rows. */
 export interface OpenFile extends WasmRows {
     name: string;
+    /** The text on the file's row, which counts the data segments that the documents cut. */
+    note: string;
     bytes: Uint8Array<ArrayBuffer>;
     module: WasmModule;
     /** The users of each function and global, which the first search for users collects. */
@@ -30,9 +31,6 @@ export type Parser = typeof import('./parser');
 const [magic] = manifest.magics;
 // the largest module that the engine opens, because the engine keeps the module's bytes in memory
 const maxFileBytes = 256 * 1024 * 1024;
-
-// the views whose documents the engine writes
-const views = manifest.views.map(view => view.id);
 
 const refusals = createRefusals('WebAssembly');
 
@@ -50,105 +48,57 @@ function importParser(): Promise<Parser> {
  * import of its chunk by default.
  */
 export function createWasmHandlers(loadParser: () => Promise<Parser> = loadOnce(importParser)): EngineHandlers {
-    const files = new Map<number, OpenFile>();
-
-    function handleFile<Value>(fileId: number, handle: (file: OpenFile) => Reply<Value>): Reply<Value> {
-        const file = files.get(fileId);
-
-        return file ? handle(file) : refusals.file(fileId);
-    }
-
-    async function open(fileId: number, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<Reply<void>> {
-        const parser = await loadParser();
-        if (parser.hasOtherVersion(bytes)) {
-            return failed(`${name} is a WebAssembly component or a module of another version, which the engine can't open.`);
-        }
-
-        let module: WasmModule;
-        try {
-            module = parser.readModule(bytes);
-        } catch (error) {
-            return failed(`The engine can't read ${name}: ${writeReason(error)}`);
-        }
-
-        files.set(fileId, { name, bytes, module, ...listRows(module) });
-
-        return ok(undefined);
-    }
-
-    async function read(fileId: number, file: OpenFile, { key, name }: Row, signal: AbortSignal): Promise<Reply<Document>> {
-        const { writeWat } = await loadParser();
-        let text: string;
-        try {
-            text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
-        } catch (error) {
-            signal.throwIfAborted();
-
-            return failed(`The engine can't read ${name}: ${writeReason(error)}`);
-        }
-
-        return ok(writeWatTokens(fileId, file, key, text));
-    }
-
-    // finds the functions whose code uses a row's entry, from the users that the first search collects
-    async function findUsers(target: string, signal: AbortSignal): Promise<Reference[]> {
-        const found = findTargetRow(files, target);
-        const item = found?.file.items[found.index];
-        if (!found || !item || 'title' in item) {
-            return [];
-        }
-
-        const { fileId, file } = found;
-        file.users ??= await (await loadParser()).collectUsers(file.bytes, file.module, createYielder(signal));
-
-        return [...(file.users.get(item) ?? [])].map(user => ({ user: formatTarget({ fileId, key: file.entryRows.get(user)! }), ranges: null }));
-    }
-
-    return refuseEngineErrors({
+    return createEngine<OpenFile>({
+        refusals,
+        views: manifest.views,
         async claims(_, file) {
-            return ok((await readStartHex(file, magic.length / 2)) === magic);
+            return (await readStartHex(file, magic.length / 2)) === magic;
         },
-        async open(fileId, name, file) {
+        async open(_, name, file) {
             if (file.size > maxFileBytes) {
                 return refusals.largeFile(name, maxFileBytes);
             }
 
-            return open(fileId, name, await file.bytes());
-        },
-        close(fileId) {
-            return handleFile(fileId, () => {
-                files.delete(fileId);
-
-                return ok(undefined);
-            });
-        },
-        provide(fileId) {
-            return handleFile(fileId, () => failed("The WebAssembly engine doesn't take other files."));
-        },
-        list(fileId) {
-            return handleFile(fileId, ({ rows, module }) => ok({ ...writeRows(rows), note: writeNote(module), missingFiles: [] }));
-        },
-        async read(fileId, key, view, signal) {
-            const file = files.get(fileId);
-            if (!file) {
-                return refusals.file(fileId);
+            const bytes = await file.bytes();
+            const parser = await loadParser();
+            if (parser.hasOtherVersion(bytes)) {
+                return failed(`${name} is a WebAssembly component or a module of another version, which the engine can't open.`);
             }
 
-            const row = findDocumentRowReply(file, key, view, views, refusals);
+            let module: WasmModule;
+            try {
+                module = parser.readModule(bytes);
+            } catch (error) {
+                return failed(`The engine can't read ${name}: ${writeReason(error)}`);
+            }
 
-            return row.error === undefined ? read(fileId, file, row.value, signal) : row;
+            return ok({ name, note: writeNote(module), bytes, module, ...listRows(module) });
         },
-        describe(target, view) {
-            return views.includes(view) ? ok(describeTarget(files, target)) : refusals.view(view);
+        async read({ fileId, file, row: { key, name } }, _, signal) {
+            const { writeWat } = await loadParser();
+            let text: string;
+            try {
+                text = await writeWat(file.bytes, file.module, file.items[key], createYielder(signal));
+            } catch (error) {
+                signal.throwIfAborted();
+
+                return failed(`The engine can't read ${name}: ${writeReason(error)}`);
+            }
+
+            return ok(writeWatTokens(fileId, file, key, text));
         },
-        resolve(target) {
-            return ok(findTargetRow(files, target) ? target : null);
+        describeRow,
+        // finds the functions whose code uses a row's entry, from the users that the first search collects
+        async findUsers({ fileId, file, row }, signal) {
+            const item = file.items[row.key];
+            if ('title' in item) {
+                return [];
+            }
+
+            file.users ??= await (await loadParser()).collectUsers(file.bytes, file.module, createYielder(signal));
+
+            return [...(file.users.get(item) ?? [])].map(user => ({ user: formatTarget({ fileId, key: file.entryRows.get(user)! }), ranges: null }));
         },
-        async findReferences(target, view, signal) {
-            return views.includes(view) ? ok(await findUsers(target, signal)) : refusals.view(view);
-        },
-        listStrings(fileId) {
-            return handleFile(fileId, file => ok(listStrings(file.module)));
-        },
+        listStrings: (_, { module }) => listStrings(module),
     });
 }

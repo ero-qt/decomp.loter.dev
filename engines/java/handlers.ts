@@ -1,15 +1,15 @@
-import { failed, ok, type Reply } from '#contract/reply';
-import { writeRows } from '#contract/rows';
+import { failed, ok } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
+import { createEngine } from '../shared/engine';
 import { loadOnce } from '../shared/loading';
 import { toHex } from '../shared/magic';
-import { createRefusals, findDocumentRowReply } from '../shared/refusals';
+import { createRefusals } from '../shared/refusals';
 import { findClassEntry } from '../shared/zip';
 import { writeJava } from './decompile';
-import { describeTarget, resolveTarget } from './describe';
+import { describeOutside, describeRow, resolveOutside } from './describe';
 import { type JavaFile, readFile } from './files';
 import manifest from './manifest.json' with { type: 'json' };
-import { findUsers } from './references';
+import { findUsers, listRowKeys, readOutsideKey } from './references';
 import { type JavaRows, listRows } from './rows';
 import { listStrings } from './strings';
 
@@ -25,9 +25,6 @@ const classHeaderSize = 10;
 // the largest file that the engine opens, because the engine reads the whole file into memory and a large WAR's classes
 // take a few times its size there
 const maxFileBytes = 512 * 1024 * 1024;
-
-// the views whose documents the engine writes
-const views = manifest.views.map(view => view.id);
 
 // imports the bytecode writer with the disassembler on the first bytecode read because listing a file and its Java
 // don't need them, and imports them again after a failed import because the connection can come back
@@ -47,38 +44,32 @@ function claimsClass(file: Blob, start: Uint8Array): boolean {
 export function createJavaHandlers(): EngineHandlers {
     const files = new Map<number, OpenFile>();
 
-    function handleFile<Value>(fileId: number, handle: (file: OpenFile) => Reply<Value>): Reply<Value> {
-        const file = files.get(fileId);
-
-        return file ? handle(file) : refusals.file(fileId);
-    }
-
-    return {
+    return createEngine({
+        refusals,
+        views: manifest.views,
+        files,
         async claims(name, file) {
             const start = await file.slice(0, 8).bytes();
             const magic = toHex(start.subarray(0, 4));
             if (magic === classStart) {
-                return ok(claimsClass(file, start));
+                return claimsClass(file, start);
             }
             if (/\.[jw]ar$/i.test(name)) {
-                return ok(zipStarts.includes(magic) || (await findClassEntry(file)));
+                return zipStarts.includes(magic) || (await findClassEntry(file));
             }
 
-            return ok(magic === zipStarts[0] && (await findClassEntry(file)));
+            return magic === zipStarts[0] && (await findClassEntry(file));
         },
         // reads the whole file because a JAR read in parts takes seconds for a few thousand classes
-        async open(fileId, name, file, signal) {
+        async open(_, name, file, signal) {
             if (file.size > maxFileBytes) {
                 return refusals.largeFile(name, maxFileBytes);
             }
 
             try {
                 const read = await readFile(name, await file.bytes(), signal);
-                if (read.value) {
-                    files.set(fileId, { ...read.value, ...listRows(read.value) });
-                }
 
-                return read.error === undefined ? ok(undefined) : read;
+                return read.error === undefined ? ok({ ...read.value, ...listRows(read.value) }) : read;
             } catch (error) {
                 if (error instanceof RangeError) {
                     return refusals.outOfMemory(name);
@@ -87,30 +78,7 @@ export function createJavaHandlers(): EngineHandlers {
                 throw error;
             }
         },
-        close(fileId) {
-            return handleFile(fileId, () => {
-                files.delete(fileId);
-
-                return ok(undefined);
-            });
-        },
-        provide(fileId) {
-            return handleFile(fileId, () => failed("The Java engine doesn't take other files."));
-        },
-        list(fileId) {
-            return handleFile(fileId, ({ rows, note }) => ok({ ...writeRows(rows), note, missingFiles: [] }));
-        },
-        async read(fileId, key, view, signal) {
-            const file = files.get(fileId);
-            if (!file) {
-                return refusals.file(fileId);
-            }
-
-            const row = findDocumentRowReply(file, key, view, views, refusals);
-            if (row.error !== undefined) {
-                return row;
-            }
-
+        async read({ fileId, file, row: { key } }, view, signal) {
             if (view !== 'bytecode') {
                 return writeJava(files, fileId, file.rowKeys[key], signal);
             }
@@ -124,19 +92,11 @@ export function createJavaHandlers(): EngineHandlers {
 
             return bytecode.writeBytecode(files, fileId, file.rowKeys[key], signal);
         },
-        describe(target, view) {
-            return views.includes(view) ? ok(describeTarget(files, target)) : refusals.view(view);
-        },
-        resolve(target) {
-            return ok(resolveTarget(files, target));
-        },
-        async findReferences(target, view, signal) {
-            return views.includes(view) ? ok(await findUsers(files, target, signal)) : refusals.view(view);
-        },
-        async listStrings(fileId, signal) {
-            const file = files.get(fileId);
-
-            return file ? ok(await listStrings(fileId, file, signal)) : refusals.file(fileId);
-        },
-    };
+        describeRow: ({ file, row }) => describeRow(file, row.key),
+        findUsers: ({ file, row }, signal) => findUsers(files, listRowKeys(file, row.key), signal),
+        describeOutside,
+        resolveOutside: key => resolveOutside(files, key),
+        findOutsideUsers: (key, signal) => findUsers(files, readOutsideKey(files, key), signal),
+        listStrings,
+    });
 }

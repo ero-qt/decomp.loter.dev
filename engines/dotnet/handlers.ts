@@ -1,6 +1,6 @@
 import type { Document } from '#contract/document';
 import type { Description, Listing, StringUse } from '#contract/engine';
-import { failed, ok, unwrap } from '#contract/reply';
+import { ok, unwrap } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply, readVoidReply } from '../shared/dotnet/replies';
 import { loadExportsOnce } from '../shared/dotnet/runtime';
@@ -62,7 +62,7 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
             return readVoidReply((await useExports()).Close(fileId));
         },
         provide() {
-            return failed("The .NET engine doesn't take other files.");
+            return refusals.otherFile();
         },
         async list(fileId, signal) {
             const listing = unwrap(readReply<ListingReply>(await callExport(signal, exports => exports.List(fileId))));

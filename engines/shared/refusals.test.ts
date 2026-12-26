@@ -14,8 +14,9 @@ const rows: Row[] = [
     { kind: 'method', flags: flagsOf('public'), parent: 0, key: 1, name: 'draw', detail: '()', hiddenViews: 0 },
 ];
 
-test("createRefusals writes the engine's name with the file id, view, key or row that the engine doesn't have", () => {
+test("createRefusals writes a refusal for another file and for a file id, view, key or document that doesn't exist", () => {
     expect(refusals.file(7)).toEqual(failed("The Java engine doesn't have an open file with the id 7."));
+    expect(refusals.otherFile()).toEqual(failed("The Java engine doesn't take other files."));
     expect(refusals.view('il')).toEqual(failed("The Java engine doesn't have the view il."));
     expect(refusals.key('app.jar', 99)).toEqual(failed("app.jar doesn't have a symbol with the key 99."));
     expect(refusals.noDocument('draw')).toEqual(failed("draw doesn't have its own document."));

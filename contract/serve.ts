@@ -1,5 +1,5 @@
 import type { Engine } from './engine';
-import { failed, type Reply } from './reply';
+import { failed, readErrorText, type Reply } from './reply';
 
 /**
  * A call that the page sends to an engine's worker. A call with an id runs beside the call without one, like a
@@ -43,12 +43,6 @@ export type EngineHandlers = {
 export interface WorkerPort {
     onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
     postMessage(message: WorkerMessage): void;
-}
-
-// returns the text of what a handler throws, which is an object with a message and not an `Error` when the .NET runtime
-// ends
-function readErrorText(error: unknown): string {
-    return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
 }
 
 /**

@@ -1,5 +1,6 @@
 import { findDocumentRow, type Row } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
+import type { FoundRow as SharedFoundRow } from '../shared/engine';
 import { writeNotShown } from '../shared/notes';
 import { nameEvent } from './events';
 import { type Facts, listResourceFolders, type ResourceLists } from './resources';
@@ -90,11 +91,7 @@ export interface OpenGame extends GameRows {
 }
 
 /** A row of an open game. */
-export interface FoundRow {
-    fileId: number;
-    game: OpenGame;
-    row: Row;
-}
+export type FoundRow = SharedFoundRow<OpenGame>;
 
 /** A function by its name in the GML, before the function has a row. */
 interface NamedFunction extends Omit<RowFunction, 'row'> {

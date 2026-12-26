@@ -1,9 +1,10 @@
-import { failed } from '#contract/reply';
+import { failed, ok } from '#contract/reply';
 import { readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { createWasmHandlers } from './handlers';
-import { readFixture, useWasmEngine } from './testing';
+import { writeLeb } from './module';
+import { readFixture, useWasmEngine, writeModule } from './testing';
 
 const connect = useWasmEngine();
 
@@ -88,4 +89,36 @@ test('wasm engine refuses a module over 256 MB before it reads the module', asyn
     expect(await createWasmHandlers().open(1, 'huge.wasm', huge, new AbortController().signal)).toEqual(
         failed("huge.wasm has more than 256 MB, which the engine can't open."),
     );
+});
+
+test('wasm engine counts the data segments over 4,096 bytes in the note of a module', async () => {
+    const engine = connect();
+    const readNote = async (...sizes: number[]) => {
+        const segments = sizes.flatMap(size => [1, ...writeLeb(size), ...new Array<number>(size).fill(0)]);
+        const file = new File([writeModule([[11, [sizes.length, ...segments]]])], 'data.wasm');
+
+        return (await engine.list(await engine.open(file.name, file))).note;
+    };
+
+    expect(await readNote(4096)).toBe('');
+    expect(await readNote(4096, 4097)).toBe('Cuts 1 data segment after 4,096 bytes.');
+    expect(await readNote(4097, 5000)).toBe('Cuts 2 data segments after 4,096 bytes.');
+});
+
+test('wasm engine refuses other files and every call for a closed module', async () => {
+    const handlers = createWasmHandlers();
+    const signal = new AbortController().signal;
+    const file = await readFixture('shapes.wasm');
+    await handlers.open(1, file.name, file, signal);
+
+    expect(await handlers.provide(1, file.name, file, signal)).toEqual(failed("The WebAssembly engine doesn't take other files."));
+    expect(await handlers.close(1, signal)).toEqual(ok(undefined));
+
+    const refusal = failed("The WebAssembly engine doesn't have an open file with the id 1.");
+
+    expect(await handlers.close(1, signal)).toEqual(refusal);
+    expect(await handlers.list(1, signal)).toEqual(refusal);
+    expect(await handlers.read(1, 0, 'wat', signal)).toEqual(refusal);
+    expect(await handlers.listStrings(1, signal)).toEqual(refusal);
+    expect(await handlers.findReferences('1:8', 'wat', signal)).toEqual(ok([]));
 });

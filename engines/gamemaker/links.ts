@@ -1,4 +1,4 @@
-import { formatTarget, parseTarget } from '#contract/document';
+import { formatTarget } from '#contract/document';
 import type { Row } from '#contract/rows';
 import type { GmlFunction, UsedName } from './functions';
 import { addName, type GameRows, globalPrefix, type OpenGame, type RowCode, type RowNames } from './rows';
@@ -80,13 +80,13 @@ export function findNamedRow(
     return found.size === 1 && row ? row : undefined;
 }
 
-// the part of a target that `formatGlobalTarget` writes for a variable without a row
+// the text of the target outside the rows that `formatGlobalTarget` writes for a variable without a row
 const globalTarget = new RegExp(`^(\\d+):${RegExp.escape(globalPrefix)}(.+)$`);
 
 /** A global variable of an open game, by its name without `global.`. */
 export interface FoundGlobal {
     fileId: number;
-    game: OpenGame;
+    file: OpenGame;
     name: string;
 }
 
@@ -94,17 +94,16 @@ export interface FoundGlobal {
  * Writes the target of a global variable, which is the variable's row. The target of a variable without a row is outside
  * the rows and has the file's id and the name.
  */
-export function formatGlobalTarget({ fileId, game, name }: FoundGlobal): string {
+export function formatGlobalTarget({ fileId, file: game, name }: FoundGlobal): string {
     const row = game.variables.get(name)?.row;
 
     return formatTarget(row ? { fileId, key: row.key } : { outside: `${fileId}:${globalPrefix}${name}` });
 }
 
-/** Finds the global variable of a target outside the rows, or returns `undefined` for another target or a closed game. */
-export function findGlobal(games: Map<number, OpenGame>, target: string): FoundGlobal | undefined {
-    const parsed = parseTarget(target);
-    const [, fileId, name] = ('outside' in parsed && globalTarget.exec(parsed.outside)) || [];
+/** Finds the global variable of an outside target's text, or returns `undefined` for another text or a closed game. */
+export function findGlobal(games: Map<number, OpenGame>, text: string): FoundGlobal | undefined {
+    const [, fileId, name] = globalTarget.exec(text) ?? [];
     const game = games.get(Number(fileId));
 
-    return game && { fileId: Number(fileId), game, name };
+    return game && { fileId: Number(fileId), file: game, name };
 }

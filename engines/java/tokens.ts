@@ -2,7 +2,7 @@ import { formatTarget, type Token } from '#contract/document';
 import { flagsOf, type Kind } from '#contract/symbols';
 import type { Node } from '@katana-project/asm';
 import { findLocalType, readClass } from './classfile';
-import { findKeyRow, findMember, type FoundRow, type OpenFiles } from './describe';
+import { findKeyRow, findMember, type OpenFiles, type RowPlace } from './describe';
 import type { OpenFile } from './handlers';
 
 /** A token that Vineflower reports while it writes a class. */
@@ -123,7 +123,7 @@ export async function mapTokens(files: OpenFiles, fileId: number, text: string, 
     }
 
     // leaves out the row's `document` modifier because it marks a row, not a symbol
-    function addRowToken({ start, length }: VineflowerToken, { fileId: rowFileId, index }: FoundRow, flags: number) {
+    function addRowToken({ start, length }: VineflowerToken, { fileId: rowFileId, index }: RowPlace, flags: number) {
         const { kind, flags: rowFlags, key } = files.get(rowFileId)!.rows[index];
         const symbolFlags = rowFlags & ~flagsOf('', 'document');
         tokens.push({ start, length, kind, flags: flags | symbolFlags, target: formatTarget({ fileId: rowFileId, key }) });

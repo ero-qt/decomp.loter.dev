@@ -76,6 +76,22 @@ test('native engine refuses calls for a closed file', async () => {
     expect(await handlers.provide(1, 'shapes.pdb', file, signal)).toEqual(refusal);
 }, 120000);
 
+test("native engine refuses a closed file's names before it loads its module", async () => {
+    let loads = 0;
+    const handlers = createNativeHandlers(() => {
+        loads++;
+
+        return loadTestModule();
+    }, mountInMemory);
+    const signal = new AbortController().signal;
+    const refusal = failed("The native engine doesn't have an open file with the id 9.");
+
+    expect(await handlers.loadNames(9, new Blob([]), new Blob([]))).toEqual(refusal);
+    expect(await handlers.close(9, signal)).toEqual(refusal);
+    expect(await handlers.list(9, signal)).toEqual(refusal);
+    expect(loads).toBe(0);
+});
+
 test('a failed load of the module becomes a failed reply, and the next call loads it again', async () => {
     const module = await loadTestModule();
     const refusal = "The native engine couldn't load rizin.mjs: 404 Not Found";

@@ -1,5 +1,5 @@
 import { type Document, writeTokens } from '#contract/document';
-import { failed, ok, type Reply } from '#contract/reply';
+import { failed, ok, readErrorText, type Reply } from '#contract/reply';
 import type { TokenCollector } from '@run-slicer/vf';
 import { loadOnce } from '../shared/loading';
 import type { OpenFiles } from './describe';
@@ -15,10 +15,6 @@ const options = { 'hide-default-constructor': '0', 'new-line-separator': '1', 'i
 // imports Vineflower on the first read because listing a file doesn't need it, and imports it again after a failed
 // import because the connection can come back
 const loadVineflower = loadOnce<Vineflower>(() => import('@run-slicer/vf/vf.runtime.js'));
-
-function readMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 // collects the tokens of each class that Vineflower writes by the class's text
 function collectTokens(collected: Map<string, VineflowerToken[]>): TokenCollector {
@@ -61,7 +57,7 @@ export async function writeJava(files: OpenFiles, fileId: number, top: string, s
     try {
         loaded = await loadVineflower();
     } catch (error) {
-        return failed(`The engine can't load Vineflower: ${readMessage(error)}`);
+        return failed(`The engine can't load Vineflower: ${readErrorText(error)}`);
     }
 
     signal.throwIfAborted();
@@ -75,7 +71,7 @@ export async function writeJava(files: OpenFiles, fileId: number, top: string, s
             options,
         });
     } catch (error) {
-        return failed(`Vineflower can't decompile ${top}: ${readMessage(error)}`);
+        return failed(`Vineflower can't decompile ${top}: ${readErrorText(error)}`);
     }
 
     signal.throwIfAborted();
@@ -92,7 +88,7 @@ export async function writeJava(files: OpenFiles, fileId: number, top: string, s
     try {
         mapped = await mapTokens(files, fileId, text, collected.get(text) ?? []);
     } catch (error) {
-        return failed(`The engine can't read the symbols of ${top}: ${readMessage(error)}`);
+        return failed(`The engine can't read the symbols of ${top}: ${readErrorText(error)}`);
     }
 
     return ok(writeTokens(text, mapped.tokens, mapped.locals));

@@ -11,6 +11,7 @@ export { Codicon } from '@codingame/monaco-vscode-api/vscode/vs/base/common/codi
 export { KeyCode } from '@codingame/monaco-vscode-api/vscode/vs/base/common/keyCodes';
 export { Lazy } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lazy';
 export { toDisposable } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lifecycle';
+export type { ThemeIcon } from '@codingame/monaco-vscode-api/vscode/vs/base/common/themables';
 export { Categories } from '@codingame/monaco-vscode-api/vscode/vs/platform/action/common/actionCommonCategories';
 export { Action2, MenuId, registerAction2 } from '@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions';
 export { CommandsRegistry } from '@codingame/monaco-vscode-api/vscode/vs/platform/commands/common/commands';

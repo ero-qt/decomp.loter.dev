@@ -14,7 +14,7 @@ test('il2cpp runtime starts under Bun and calls an export', async () => {
     runtime.exports.Reset();
 
     expect(runtime.readMemoryBytes()).toBeGreaterThan(0);
-    expect(await loadTestRuntime()).toBe(runtime);
+    expect((await loadTestRuntime()).exports).toBe(runtime.exports);
 });
 
 test("il2cpp engine runs in the .NET engine's runtime, whose publish has LibCpp2IL", async () => {

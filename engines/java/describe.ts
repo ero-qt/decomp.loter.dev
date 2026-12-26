@@ -1,4 +1,4 @@
-import { formatTarget, parseTarget } from '#contract/document';
+import { formatTarget } from '#contract/document';
 import type { Description } from '#contract/engine';
 import { type MethodType, tryParseType, type Type } from '@katana-project/asm/type';
 import type { OpenFile } from './handlers';
@@ -7,8 +7,8 @@ import { simpleName, writeType } from './types';
 /** The open files by id. */
 export type OpenFiles = Map<number, OpenFile>;
 
-/** A row of an open file. */
-export interface FoundRow {
+/** The place of a row in the open files, as the file id and the index in `rows`. */
+export interface RowPlace {
     fileId: number;
     index: number;
 }
@@ -59,7 +59,7 @@ export function splitMemberKey(key: string, hasOwner: (owner: string) => boolean
 }
 
 /** Finds the row of a class or member key in the open files, the first file first. */
-export function findKeyRow(files: OpenFiles, key: string, first?: number): FoundRow | undefined {
+export function findKeyRow(files: OpenFiles, key: string, first?: number): RowPlace | undefined {
     const order = first === undefined ? [...files.keys()] : [first, ...[...files.keys()].filter(fileId => fileId !== first)];
 
     for (const fileId of order) {
@@ -77,7 +77,7 @@ export function findKeyRow(files: OpenFiles, key: string, first?: number): Found
  * inherited member with the subclass as the owner. Returns `'hidden'` for a member that an open file has without a row,
  * like a lambda's method, and `undefined` for a member that no open file has.
  */
-export function findMember(files: OpenFiles, owner: string, name: string, descriptor: string, first?: number): FoundRow | 'hidden' | undefined {
+export function findMember(files: OpenFiles, owner: string, name: string, descriptor: string, first?: number): RowPlace | 'hidden' | undefined {
     const queue = [owner];
     const seen = new Set(queue);
 
@@ -104,17 +104,8 @@ export function findMember(files: OpenFiles, owner: string, name: string, descri
     return undefined;
 }
 
-// returns the row of an open file that a row target points at
-function findTargetRow(files: OpenFiles, target: string): FoundRow | undefined {
-    const parsed = parseTarget(target);
-    if (!('fileId' in parsed) || !files.get(parsed.fileId)?.rows[parsed.key]) {
-        return undefined;
-    }
-
-    return { fileId: parsed.fileId, index: parsed.key };
-}
-
-function describeRow(file: OpenFile, index: number): Description | null {
+/** Describes a row of an open file, or returns `null` for a row without a signature. */
+export function describeRow(file: OpenFile, index: number): Description | null {
     const key = file.rowKeys[index];
     if (key.endsWith('/')) {
         return { text: `package ${file.rows[index].name}`, container: null, facts: [], missingFile: null };
@@ -135,8 +126,8 @@ function describeRow(file: OpenFile, index: number): Description | null {
     return { text: signature, container, facts: [], missingFile: null };
 }
 
-// writes the declaration of a symbol outside the open files from its key, like `String trim()`
-function describeKey(key: string): Description {
+/** Describes a symbol outside the open files with the declaration from its key, like `String trim()`. */
+export function describeOutside(key: string): Description {
     const member = splitMemberKey(key);
     if (!member) {
         return { text: writeDottedName(key), container: null, facts: [], missingFile: null };
@@ -156,27 +147,12 @@ function describeKey(key: string): Description {
 }
 
 /**
- * Describes a row target of an open file or a symbol outside the open files, or returns `null` for any other target.
+ * Returns the target of the row that an open file has for an outside target's symbol, or `null` when no open file has a
+ * row for the symbol.
  */
-export function describeTarget(files: OpenFiles, target: string): Description | null {
-    const parsed = parseTarget(target);
-    const found = findTargetRow(files, target);
-    if (found) {
-        return describeRow(files.get(found.fileId)!, found.index);
-    }
-
-    return 'outside' in parsed ? describeKey(parsed.outside) : null;
-}
-
-/** Returns the row target of a symbol outside the open files, the same target for a row target, or `null`. */
-export function resolveTarget(files: OpenFiles, target: string): string | null {
-    const parsed = parseTarget(target);
-    if (!('outside' in parsed)) {
-        return findTargetRow(files, target) ? target : null;
-    }
-
-    const member = splitMemberKey(parsed.outside, owner => [...files.values()].some(file => file.classes.has(owner)));
-    const found = findKeyRow(files, parsed.outside) ?? (member && findMember(files, member.owner, member.name, member.descriptor));
+export function resolveOutside(files: OpenFiles, key: string): string | null {
+    const member = splitMemberKey(key, owner => [...files.values()].some(file => file.classes.has(owner)));
+    const found = findKeyRow(files, key) ?? (member && findMember(files, member.owner, member.name, member.descriptor));
 
     return found === undefined || found === 'hidden' ? null : formatTarget({ fileId: found.fileId, key: found.index });
 }

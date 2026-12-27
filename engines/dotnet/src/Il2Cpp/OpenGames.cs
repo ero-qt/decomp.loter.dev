@@ -125,8 +125,9 @@ internal sealed class GameIndex
         for (int image = 0; image < metadata.imageDefinitions.Length; image++)
         {
             Il2CppImageDefinition definition = metadata.imageDefinitions[image];
-            int first = definition.firstTypeIndex.Value;
-            for (int type = first; type < first + definition.typeCount && type < typeCount; type++)
+            // reads the index unsigned like `game-reader.ts`, because a damaged file's image can start below index 0
+            long first = (uint)definition.firstTypeIndex.Value;
+            for (long type = first; type < first + definition.typeCount && type < typeCount; type++)
             {
                 ImageOfType[type] = image;
             }
@@ -144,9 +145,11 @@ internal sealed class GameIndex
             FirstFields[type] = fields;
             FirstMethods[type] = methods;
             FirstProperties[type] = properties;
-            fields += definition.FieldCount;
-            methods += definition.MethodCount;
-            properties += definition.PropertyCount;
+
+            // skips the counts of members that start below index 0, because LibCpp2IL doesn't read those members
+            fields += definition.FirstFieldIdx.IsNull ? 0 : definition.FieldCount;
+            methods += definition.FirstMethodIdx.IsNull ? 0 : definition.MethodCount;
+            properties += definition.FirstPropertyId.IsNull ? 0 : definition.PropertyCount;
         }
     }
 

@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - The C# of a .NET assembly shows up when the name of a type forwarder can't be read. Before, every method of the file showed an error in place of its code.
 - A .NET assembly with a method whose address can't be read lists its other symbols and strings. Before, the file's row only showed `ValueTooLarge`.
-- Damaged IL2CPP metadata whose assemblies refer to more types than the file has opens with the types that are there. Before, the engine crashed while it opened the file.
+- Damaged IL2CPP metadata whose assemblies refer to types that the file doesn't have opens with the types that are there. Before, the engine crashed while it opened the file.
+- Hovering a field, method or property of damaged IL2CPP metadata shows its declaration when the members of a type before it can't be read. Before, the engine crashed.
 
 ## [1.8.0] - 2026-12-28
 

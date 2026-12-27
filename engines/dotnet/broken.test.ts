@@ -201,6 +201,22 @@ test("dotnet engine opens a file with a type forwarder whose namespace it can't 
     expect(await engine.listStrings(1)).toEqual([]);
 });
 
+test('dotnet engine lists the other symbols and strings of a file with a method whose address is past 2 GB', async () => {
+    const engine = connect();
+    const bytes = await compileBytes('BrokenAddress', 'public class Kept { public string Read() => "kept"; public string Other() => "other"; }');
+    const strings = findMetadataStream(bytes, '#Strings');
+    const name = Buffer.from(bytes.subarray(strings.start, strings.end)).indexOf('\0Other\0') + 1;
+    // a MethodDef row starts with a 4-byte address and 2 kinds of flags of 2 bytes each (ECMA-335 II.22.26)
+    const row = [undefined, undefined, undefined, undefined, 0, 0, undefined, undefined, name & 0xff, name >> 8];
+    patchBytes(bytes, row, [0xff, 0xff, 0xff, 0xff], findMetadataStream(bytes, '#~'));
+
+    const { listing, paths } = await listPaths(engine, 'BrokenAddress.dll', bytes);
+
+    expect(paths.filter(path => path.startsWith('Kept.'))).toEqual(['Kept.Read()', 'Kept.Kept()']);
+    expect(listing.note).toBe("1 symbol that the engine can't read not shown");
+    expect((await engine.listStrings(1)).map(string => string.text)).toEqual(['kept']);
+});
+
 test("dotnet engine doesn't show a size for a resource whose length runs past the resources", async () => {
     const drawing = await readFixture('Drawing.dll');
     const bytes = await drawing.bytes();

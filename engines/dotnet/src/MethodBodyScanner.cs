@@ -53,7 +53,7 @@ internal static class MethodBodyScanner
         foreach (MethodDefinitionHandle handle in metadata.MethodDefinitions)
         {
             MethodDefinition definition = metadata.GetMethodDefinition(handle);
-            int address = definition.RelativeVirtualAddress;
+            int address = ReadAddress(definition);
             if (address == 0 || !HasIl(definition) || !readAddresses.Add(address) || ReadBody(file, address) is not { } body)
             {
                 continue;
@@ -92,6 +92,19 @@ internal static class MethodBodyScanner
         }
 
         return instructions;
+    }
+
+    // returns 0, like for a method without a body, for an address past 2 GB because the metadata reader throws for it
+    private static int ReadAddress(MethodDefinition definition)
+    {
+        try
+        {
+            return definition.RelativeVirtualAddress;
+        }
+        catch (BadImageFormatException)
+        {
+            return 0;
+        }
     }
 
     private static MethodBodyBlock? ReadBody(PEFile file, int address)

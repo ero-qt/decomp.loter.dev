@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Fixed
 
 - The C# of a .NET assembly shows up when the name of a type forwarder can't be read. Before, every method of the file showed an error in place of its code.
+- A .NET assembly with a method whose address can't be read lists its other symbols and strings. Before, the file's row only showed `ValueTooLarge`.
 
 ## [1.8.0] - 2026-12-28
 

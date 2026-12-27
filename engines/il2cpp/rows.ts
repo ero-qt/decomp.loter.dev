@@ -285,7 +285,9 @@ export function listRows(game: Game): Row[] {
     let namespaceCount = 0;
     game.images.forEach((image, imageIndex) => {
         const imageRow = addRow('section', 0, -1, firstKeys.image + imageIndex, image.name);
-        const topTypes = Array.from({ length: image.typeCount }, (_, offset) => image.firstType + offset)
+        // slices the types because a damaged file's image can refer to more types than the game has
+        const imageTypes = game.types.slice(image.firstType, image.firstType + image.typeCount);
+        const topTypes = Array.from(imageTypes.keys(), offset => image.firstType + offset)
             .filter(index => game.types[index].declaringType < 0 && !isModuleType(game.types[index]));
         const typesByNamespace = Map.groupBy(topTypes, index => game.types[index].namespace);
 

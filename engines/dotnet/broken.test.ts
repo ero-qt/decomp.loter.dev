@@ -180,6 +180,27 @@ test("dotnet engine skips a type reference whose assembly it can't read and keep
     expect(listing.note).toBe("1 reference that the engine can't read not shown");
 });
 
+test("dotnet engine opens a file with a type forwarder whose namespace it can't read", async () => {
+    const engine = connect();
+    await compileAssembly('Lib', 'namespace Moved { public class Thing { } }');
+    const text = `
+        [assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Thing))]
+        public class Kept { public int Read() => 42; }`;
+    const bytes = await compileBytes('BrokenForwarder', text, ['Lib']);
+    const strings = findMetadataStream(bytes, '#Strings');
+    const heap = Buffer.from(bytes.subarray(strings.start, strings.end));
+    const [name, space] = ['Thing', 'Moved'].map(identifier => heap.indexOf(`\0${identifier}\0`) + 1);
+    // an ExportedType row starts with 4 bytes of flags and a 4-byte TypeDef hint, 0 for a forwarder (ECMA-335 II.22.14)
+    const row = [0, 0, 0x20, 0, 0, 0, 0, 0, name & 0xff, name >> 8];
+    patchBytes(bytes, [...row, space & 0xff, space >> 8], [...row, 0xff, 0xff], findMetadataStream(bytes, '#~'));
+
+    const { rows, paths } = await listPaths(engine, 'BrokenForwarder.dll', bytes);
+
+    expect(paths).toContain('Kept.Read()');
+    expect((await engine.read(1, rows[paths.indexOf('Kept')].key, 'csharp')).text).toContain('return 42;');
+    expect(await engine.listStrings(1)).toEqual([]);
+});
+
 test("dotnet engine doesn't show a size for a resource whose length runs past the resources", async () => {
     const drawing = await readFixture('Drawing.dll');
     const bytes = await drawing.bytes();

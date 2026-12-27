@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The C# of a .NET assembly shows up when the name of a type forwarder can't be read. Before, every method of the file showed an error in place of its code.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

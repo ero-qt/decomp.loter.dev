@@ -12,14 +12,13 @@ const repository = 'https://github.com/ero-qt/decomp.loter.dev';
 
 const pageLines = [
     'decomp.loter.dev',
-    'Decompiler that runs entirely in your browser.',
     'How to use',
     'Drop files or folders anywhere on the page, or use Open Files, Open Folder and Open NuGet Package in the Symbols view. '
-        + 'Click a symbol to open it, and right-click its tab to open its other views to the side.',
+        + 'Click a symbol to open it and right-click its tab to open its other views to the side.',
     'Supported files',
     'Missing files',
-    'A file can list the files it needs below its row in the Symbols view. Click one to load it. A PDB file adds names and types '
-        + 'to a native program, and a referenced assembly lets Go to definition and Find references reach into it.',
+    'Files that an open file needs are listed below its row in the Symbols view. Click one to load it. A PDB file adds names and '
+        + 'types to a native program. Load a referenced .NET assembly to use Go to definition and Find references in it too.',
     'Keyboard shortcuts',
     'Source on GitHub, third-party notices',
     `Version ${version} (${commit.slice(0, 7)})`,

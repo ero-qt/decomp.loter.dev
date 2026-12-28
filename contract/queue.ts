@@ -82,7 +82,8 @@ function findFileId(method: keyof Engine, [first]: unknown[]): QueuedCall['fileI
  * the worker until the time limit. A call whose signal aborts rejects at once with a `CanceledError`. A canceled call
  * that runs past the cancel limit while another call waits stops the worker like a call past the time limit. A call for
  * a listing, a document, a symbol or strings that stopped the worker twice rejects with the error of its last stop
- * without a worker until the page opens, provides or closes a file.
+ * without a worker until the page opens, provides or closes a file. Every queued call except `close` rejects with an
+ * `EngineError` when the worker's script doesn't load. The next call loads the script again.
  */
 export function connectEngine(workerUrl: string | URL | TrustedScriptURL, options: ConnectOptions): Engine {
     const queue: QueuedCall[] = [];
@@ -120,13 +121,19 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
                 receive(data);
             }
         });
-        function crash(event: Event) {
+        startedWorker.addEventListener('error', ({ message }) => {
             if (startedWorker === worker) {
-                fail(new Error('message' in event ? String(event.message) : "the page couldn't read a message of the worker"));
+                // takes an error without a message as a script or import that didn't load because Chromium sends a
+                // message when the script throws
+                const isLoaded = isReady || Boolean(message);
+                fail(isLoaded ? new Error(message) : new EngineError("The engine didn't load. The connection may be lost."));
             }
-        }
-        startedWorker.addEventListener('error', crash);
-        startedWorker.addEventListener('messageerror', crash);
+        });
+        startedWorker.addEventListener('messageerror', () => {
+            if (startedWorker === worker) {
+                fail(new Error("the page couldn't read a message of the worker"));
+            }
+        });
     }
 
     function startTimeLimit(describe: (seconds: string) => string) {

@@ -4,6 +4,8 @@ import { InThreadWorker } from './in-thread-worker';
 import { BrokenWorker, connect, crashOn, file, handleCalls, hangOn, hung, refuseAgain, useQueueWorkers, useWorker } from './queue-testing';
 import { EngineError, failed, ok } from './reply';
 
+const notLoadedText = "The engine didn't load. The connection may be lost.";
+
 useQueueWorkers();
 
 test('engine opens files under ids that count up from 1 and sends each id to the worker', async () => {
@@ -85,13 +87,63 @@ test('engine rejects every queued call when the worker fails before it is ready 
     const engine = connect();
 
     const calls = [engine.claims('a.dll', file), engine.claims('b.dll', file)];
-    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: "The worker's script didn't load." }));
-    const errors = await Promise.all(calls.map(queued => queued.catch(error => error.message)));
+    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: The script failed.' }));
+    const errors = await Promise.all(calls.map(queued => queued.catch(error => error)));
     await engine.claims('a.dll', file);
 
-    expect(errors).toEqual(["The worker's script didn't load.", "The worker's script didn't load."]);
+    expect(errors.map(error => error.message)).toEqual(['Uncaught Error: The script failed.', 'Uncaught Error: The script failed.']);
+    expect(errors[0]).not.toBeInstanceOf(EngineError);
     expect(InThreadWorker.created[0].received).toEqual([]);
     expect(InThreadWorker.created[1].calls).toEqual([['claims', 'a.dll']]);
+});
+
+test("engine rejects every queued call with a text for the user when its worker doesn't load and starts a new one for the next call", async () => {
+    const engine = connect();
+
+    const calls = [engine.claims('a.dll', file), engine.claims('b.dll', file)];
+    InThreadWorker.created[0].dispatchEvent(new Event('error'));
+    const errors = await Promise.all(calls.map(queued => queued.catch(error => error)));
+    await engine.claims('a.dll', file);
+
+    expect(errors.map(error => error.message)).toEqual([notLoadedText, notLoadedText]);
+    expect(errors[0]).toBeInstanceOf(EngineError);
+    expect(InThreadWorker.created[0].received).toEqual([]);
+    expect(InThreadWorker.created[1].calls).toEqual([['claims', 'a.dll']]);
+});
+
+test("engine rejects a call with a text for the user when the worker's error has an empty message before the worker is ready", async () => {
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: '' }));
+    const error = await claimed;
+
+    expect(error.message).toBe(notLoadedText);
+    expect(error).toBeInstanceOf(EngineError);
+});
+
+test("engine rejects a call with a crash when a ready worker's error doesn't have a message", async () => {
+    hangOn('claims');
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    await Bun.sleep(5);
+    InThreadWorker.created[0].dispatchEvent(new Event('error'));
+    const error = await claimed;
+
+    expect(error.message).toBe('');
+    expect(error).not.toBeInstanceOf(EngineError);
+});
+
+test("engine rejects a queued call with a crash when the page can't read a message before the worker is ready", async () => {
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    InThreadWorker.created[0].dispatchEvent(new MessageEvent('messageerror'));
+    const error = await claimed;
+
+    expect(error.message).toBe("the page couldn't read a message of the worker");
+    expect(error).not.toBeInstanceOf(EngineError);
 });
 
 test('engine resolves a queued close and forgets the file when the worker fails before it is ready', async () => {
@@ -102,9 +154,9 @@ test('engine resolves a queued close and forgets the file when the worker fails 
     await engine.read(1, 1, 'csharp').catch(() => {});
     const listed = engine.list(1).catch(error => error.message);
     const closed = engine.close(1);
-    InThreadWorker.created[1].dispatchEvent(new ErrorEvent('error', { message: "The worker's script didn't load." }));
+    InThreadWorker.created[1].dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: The script failed.' }));
 
-    expect(await listed).toBe("The worker's script didn't load.");
+    expect(await listed).toBe('Uncaught Error: The script failed.');
     expect(await closed).toBeUndefined();
     await expect(engine.list(1)).rejects.toThrow("The worker doesn't have the file 1.");
 });

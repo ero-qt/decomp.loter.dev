@@ -51,7 +51,7 @@ async function openPage(colorScheme: 'dark' | 'light', viewport: ViewportSize, i
 // only one font
 async function readAboutPage(page: Page, scope: string) {
     return page.locator(`${scope} .about-page`).evaluate(article => {
-        return ['h1', 'header p', 'td', 'code', 'kbd', 'a', '.links'].map(selector => {
+        return ['h1', '.usage p', 'td', 'code', 'kbd', 'a', '.links'].map(selector => {
             const part = article.querySelector(selector)!;
             const box = part.getBoundingClientRect();
             const style = getComputedStyle(part);

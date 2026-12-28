@@ -128,12 +128,9 @@ body {
     font-weight: 600;
 }
 
-.tab-page header p {
-    margin: 4px 0 28px;
-    font-size: 14px;
-}
-
-.tab-page .usage {
+.tab-page .usage,
+.tab-page .notice {
+    margin-top: 20px;
     font-size: 13px;
 }
 
@@ -142,11 +139,6 @@ body {
     color: var(--vscode-foreground);
     font-size: 13px;
     font-weight: 600;
-}
-
-.tab-page .notice {
-    margin-top: 20px;
-    font-size: 13px;
 }
 
 .tab-page .notice p {

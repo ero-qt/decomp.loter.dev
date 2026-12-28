@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Added
 
 - WebAssembly modules open from their `.wasm` file. Functions, globals, imports and the module's other parts are in the Symbols view by section. Each function shows up as WAT, WebAssembly's text format. Hover, Go to definition and string search work. Find references works for functions and globals.
@@ -14,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - Find references is about 4 times faster for a field or a method of a large JAR.
 - Find references in a LÖVE game only takes long the first time. Each later search in the same game shows its result at once.
+- The first GameMaker file only needs a download of about 2.6 MB. Before, it was 3.5 MB.
 - The Open Files button shows up sooner in Chromium browsers, like Chrome and Edge, on a connection with a long delay to the site. It's about 0.6 seconds sooner with a delay of 300 ms.
 
 ## [1.7.0] - 2026-12-28
@@ -244,7 +247,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.7.0...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.0...HEAD
+[1.8.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.7.0...1.8.0
 [1.7.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.6.0...1.7.0
 [1.6.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.5.0...1.6.0
 [1.5.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.4.3...1.5.0

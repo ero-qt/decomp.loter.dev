@@ -249,3 +249,16 @@ jobs:
           for file in engines/shared/**/*.test.ts; do
             bun test "./$file"
           done
+
+  # fails unless every other job succeeded, so main's ruleset only has to require this job. It also runs after a
+  # failed job, because GitHub counts a skipped required job as passed.
+  required:
+    if: always() && github.event_name == 'pull_request'
+    needs: [check, test-contract, native, build, list, test, test-shared]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: check the jobs' results
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | ., all(.[]; . == "success")' <<< "$JOBS"

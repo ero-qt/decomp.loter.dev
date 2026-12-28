@@ -51,6 +51,15 @@ interface OpenFile {
 const toleratedMemoryGrowth = 2;
 // the calls that go to the worker beside a waiting `read` when the worker replies during reads
 const sideMethods: (keyof Engine)[] = ['describe', 'resolve'];
+// the calls that the page can send again with the same arguments
+const repeatableMethods: (keyof Engine)[] = ['list', 'read', 'describe', 'resolve', 'findReferences', 'listStrings'];
+// tries a call again after its first stop because that stop can come from the calls before it, like a worker that ran
+// out of memory
+const maxStopsPerCall = 2;
+
+function formatCall({ method, args }: QueuedCall): string {
+    return JSON.stringify([method, args]);
+}
 
 function findFileId(method: keyof Engine, [first]: unknown[]): QueuedCall['fileId'] {
     if (typeof first === 'number') {
@@ -71,7 +80,9 @@ function findFileId(method: keyof Engine, [first]: unknown[]): QueuedCall['fileI
  * opens a file again under the same id before the first call for that file, so the page's file ids and targets stay
  * valid. The worker stops after a call that leaves neither an open file nor a claimed file. A claimed file only keeps
  * the worker until the time limit. A call whose signal aborts rejects at once with a `CanceledError`. A canceled call
- * that runs past the cancel limit while another call waits stops the worker like a call past the time limit.
+ * that runs past the cancel limit while another call waits stops the worker like a call past the time limit. A call for
+ * a listing, a document, a symbol or strings that stopped the worker twice rejects with the error of its last stop
+ * without a worker until the page opens, provides or closes a file.
  */
 export function connectEngine(workerUrl: string | URL | TrustedScriptURL, options: ConnectOptions): Engine {
     const queue: QueuedCall[] = [];
@@ -79,6 +90,8 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
     // file id -> the error of a file that a new worker couldn't open again
     const lostFiles = new Map<number, EngineError>();
     const openedFileIds = new Set<number>();
+    // the method and arguments of a call that stopped the worker -> how often it did and the error of the last stop
+    const stopsByCall = new Map<string, { count: number; lastError: Error }>();
     let nextFileId = 1;
     let worker: Worker | undefined;
     let isReady = false;
@@ -230,6 +243,11 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         const index = queue.findIndex(queued => sideMethods.includes(queued.method) && hasOpenedFiles(queued));
         if (index >= 0) {
             const [call] = queue.splice(index, 1);
+            if (settleWithoutWorker(call)) {
+                sendSideCall();
+                return;
+            }
+
             sideCall = { call, id: nextCallId++ };
             worker.postMessage({ method: call.method, args: call.args, id: sideCall.id } satisfies WorkerRequest);
         }
@@ -243,13 +261,13 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         return [...openFiles.keys()].every(id => openedFileIds.has(id));
     }
 
-    function settleWithoutWorker({ method, fileId, resolve, reject }: QueuedCall): boolean {
-        if (typeof fileId !== 'number') {
-            return false;
-        }
+    function settleWithoutWorker(call: QueuedCall): boolean {
+        const { method, fileId, resolve, reject } = call;
+        const lostError = typeof fileId === 'number' ? lostFiles.get(fileId) : undefined;
+        const stops = repeatableMethods.includes(method) ? stopsByCall.get(formatCall(call)) : undefined;
+        const error = lostError ?? (stops && stops.count >= maxStopsPerCall ? stops.lastError : undefined);
 
-        const lostError = lostFiles.get(fileId);
-        if (method === 'close') {
+        if (method === 'close' && typeof fileId === 'number') {
             // only forgets a file when its close is sent because the calls queued before the close still need the file
             openFiles.delete(fileId);
             lostFiles.delete(fileId);
@@ -258,11 +276,11 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
             }
 
             resolve({ value: undefined });
-        } else if (lostError) {
-            reject(lostError);
+        } else if (error) {
+            reject(error);
         }
 
-        return method === 'close' || lostError !== undefined;
+        return method === 'close' || error !== undefined;
     }
 
     function queueSetup({ fileId, isSetup }: QueuedCall): boolean {
@@ -332,8 +350,14 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         }
     }
 
-    function fail(error: unknown) {
+    function fail(error: Error) {
         const failed = finishRunning();
+        // doesn't count a stop while a side call runs because either of the 2 calls can be the cause
+        if (failed && !sideCall && repeatableMethods.includes(failed.method)) {
+            const key = formatCall(failed);
+            stopsByCall.set(key, { count: (stopsByCall.get(key)?.count ?? 0) + 1, lastError: error });
+        }
+
         stop();
         rejectCalls(failed ? [failed] : queue.splice(0), error);
         sendNext();
@@ -395,6 +419,11 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
                     signal?.removeEventListener('abort', abort);
                     if (reply.error === undefined) {
                         keepSetup(method, args);
+                        // tries every call again after a change to the open files because a call can work with another
+                        // file
+                        if (method === 'open' || method === 'provide' || method === 'close') {
+                            stopsByCall.clear();
+                        }
                     }
 
                     resolve(reply);

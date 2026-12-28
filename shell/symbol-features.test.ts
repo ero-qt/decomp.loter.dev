@@ -27,8 +27,9 @@ const crafted = `fake\nnamespace N\n public class ${craftedName}\n  public metho
 /**
  * Serves an engine whose class `Listed`, with the key 2, has a document that declares the local `count` on line 2, uses
  * the local on line 3 and declares the method `Deep` of the class `Inner` in `Listed` on line 4 without a declaration
- * of `Inner`. Line 5 uses `Listed`, line 6 a symbol whose description has a fence and line 7 a symbol whose `describe`
- * and `resolve` calls the engine refuses. The engine doesn't describe `Listed`.
+ * of `Inner`. Line 5 uses `Listed`, line 6 a symbol whose description has a fence, line 7 a symbol whose `describe` and
+ * `resolve` calls the engine refuses and line 8 a symbol whose calls crash the engine. The engine doesn't describe
+ * `Listed`.
  */
 function serveListedEngine() {
     onmessage = function ({ data }: MessageEvent<WorkerRequest>) {
@@ -39,6 +40,11 @@ function serveListedEngine() {
 
         const { method, args } = data;
         const [fileId] = args;
+        if (fileId === '|crashed') {
+            postMessage({ fatal: 'the test engine crashed' });
+            return;
+        }
+
         // line -> the line's token: its word, kind, flags and target, with 16 for the modifier `declaration`
         const lines: [line: string, word: string, kind: number, flags: number, target: string][] = [
             ['class Listed', 'Listed', 1, 16, `${fileId}:2`],
@@ -48,6 +54,7 @@ function serveListedEngine() {
             ['    use Listed', 'Listed', 1, 0, `${fileId}:2`],
             ['    use fenced', 'fenced', 6, 0, '|fenced'],
             ['    use refused', 'refused', 6, 0, '|refused'],
+            ['    use crashed', 'crashed', 6, 0, '|crashed'],
         ];
         const tokens: number[] = [];
         const targets: string[] = [];
@@ -173,6 +180,22 @@ test("hover doesn't show for a symbol that the engine doesn't describe", async (
     await waitForEngineReplies(page, 'describe');
 
     expect(await page.locator('.monaco-editor .monaco-hover-content').filter({ visible: true }).count()).toBe(0);
+    expect(await readHover(page, 'use count', 'count')).toEqual(['var count']);
+}, testTimeoutMs);
+
+test("page logs the crash and doesn't show a hover when a symbol's description crashes the engine", async () => {
+    const { page } = await openWorkbench();
+    const errors = collectErrors(page);
+    await startWithEngines(page, { listed: listedEngine });
+    await openListed(page);
+
+    await findWord(page, 'use crashed', 'crashed').hover();
+
+    expect(await readUntil(async () => errors.length, 1)).toBe(1);
+    expect(errors[0]).toContain('the test engine crashed');
+    // waits after the crash because the editor shows a hover later than the page logs the crash
+    const hover = page.locator('.monaco-editor .monaco-hover-content').filter({ visible: true });
+    expect(await hover.waitFor({ timeout: 2000 }).then(() => hover.innerText(), () => undefined)).toBeUndefined();
     expect(await readHover(page, 'use count', 'count')).toEqual(['var count']);
 }, testTimeoutMs);
 

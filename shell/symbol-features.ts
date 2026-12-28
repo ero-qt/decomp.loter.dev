@@ -20,7 +20,7 @@ import { vscode } from './api';
 import { toSignal } from './cancellation';
 import type { RowDocuments } from './documents';
 import type { SiteEngine } from './engines';
-import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
+import { type OpenFile, type OpenFiles, type ReadDocument } from './files';
 import { createPositionFinder } from './lines';
 import { appendLoadLink } from './missing-files';
 import { symbolKinds } from './rows';
@@ -126,7 +126,9 @@ export class SymbolFeatures implements HoverProvider, DefinitionProvider, Refere
 
         const signal = toSignal(cancellation);
         const description = await found.siteEngine.engine.describe(found.target, found.viewId, signal).catch((error: unknown) => {
-            return error instanceof CanceledError ? null : readErrorText(error, 'The engine crashed while it described the symbol.');
+            logCrash(error);
+
+            return error instanceof EngineError ? error.message : null;
         });
         if (typeof description === 'string') {
             return new vscode.Hover(markdown.appendText(description), found.range);

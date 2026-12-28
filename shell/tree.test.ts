@@ -32,6 +32,7 @@ const openWorkbench = startWorkbench();
 const drawing = await sampleFiles.drawing.text();
 const shapes = await sampleFiles.shapes.text();
 const crashText = 'The engine crashed while it opened the file.';
+const notLoadedText = "The engine didn't load. The connection may be lost.";
 const parts = `fake
 namespace Alpha
 section Resources
@@ -475,7 +476,7 @@ test("row of a file that the engine can't open shows the engine's error text", a
     expect(await findRow(page, 'broken.fake').getAttribute('aria-expanded')).toBeNull();
 }, testTimeoutMs);
 
-test("drop opens the other files when an engine crashes on a file and shows the crash on that file's row", async () => {
+test("drop opens the other files when an engine crashes on a file or doesn't load and shows the error on that file's row", async () => {
     const { page } = await openWorkbench();
     await startWithEngines(page, {
         fake: null,
@@ -486,7 +487,21 @@ test("drop opens the other files when an engine crashes on a file and shows the 
     await dropFiles(page, { 'a.fake': shapes, 'crash.test': '', 'missing.gone': '', 'z.fake': shapes });
     await findRow(page, 'z.fake').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['a.fake', `crash.test ${crashText}`, `missing.gone ${crashText}`, 'z.fake']);
+    expect(await readRowTexts(page)).toEqual(['a.fake', `crash.test ${crashText}`, `missing.gone ${notLoadedText}`, 'z.fake']);
+}, testTimeoutMs);
+
+test("file that didn't open because the engine's worker script didn't load opens on the next try", async () => {
+    const { page } = await openWorkbench();
+    const workerScript = '**/engines/fake/worker.js';
+    await page.route(workerScript, route => route.abort());
+
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    const failedRows = await readRowTexts(page);
+    await page.unroute(workerScript);
+    await dropFiles(page, { 'shapes.fake': shapes });
+
+    expect(failedRows).toEqual([`shapes.fake ${notLoadedText}`]);
+    expect(await readUntil(() => readRowTexts(page), ['shapes.fake'])).toEqual(['shapes.fake']);
 }, testTimeoutMs);
 
 test("file's row shows while a later file of the same drop still opens", async () => {

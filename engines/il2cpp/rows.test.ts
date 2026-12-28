@@ -103,6 +103,33 @@ test('il2cpp engine gives every row of the metadata its own key', async () => {
     expect(new Set(rows.map(row => row.key)).size).toBe(rows.length);
 });
 
+test('listRows lists the types that a game has for an image that refers to more types', () => {
+    const type: GameType = {
+        namespace: '',
+        name: 'Kept',
+        declaringType: -1,
+        flags: 1,
+        isValueType: false,
+        isEnum: false,
+        genericParameters: [],
+        baseType: null,
+        fields: [],
+        methods: [],
+        properties: [],
+    };
+    const game = gameOf([type]);
+    game.images = [
+        { name: 'Big.dll', firstType: 0, typeCount: 5 },
+        { name: 'Past.dll', firstType: 7, typeCount: 3 },
+    ];
+
+    expect(listRows(game).map(row => [row.name, row.parent])).toEqual([
+        ['Big.dll', -1],
+        ['Kept', 0],
+        ['Past.dll', -1],
+    ]);
+});
+
 test("indexCodeMethods leaves out the methods whose code another method shares, so the C's call of that code stays C", () => {
     const method = (name: string, rva: number) => ({ name, flags: 0, returnType: null, parameters: [], genericParameters: [], rva });
     const type = (name: string, methods: GameMethod[]): GameType => ({

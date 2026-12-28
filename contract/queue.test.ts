@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
+import type { Engine } from './engine';
 import { InThreadWorker } from './in-thread-worker';
 import { BrokenWorker, connect, crashOn, file, handleCalls, hangOn, hung, refuseAgain, useQueueWorkers, useWorker } from './queue-testing';
 import { EngineError, failed, ok } from './reply';
+
+const notLoadedText = "The engine didn't load. The connection may be lost.";
 
 useQueueWorkers();
 
@@ -84,13 +87,63 @@ test('engine rejects every queued call when the worker fails before it is ready 
     const engine = connect();
 
     const calls = [engine.claims('a.dll', file), engine.claims('b.dll', file)];
-    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: "The worker's script didn't load." }));
-    const errors = await Promise.all(calls.map(queued => queued.catch(error => error.message)));
+    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: The script failed.' }));
+    const errors = await Promise.all(calls.map(queued => queued.catch(error => error)));
     await engine.claims('a.dll', file);
 
-    expect(errors).toEqual(["The worker's script didn't load.", "The worker's script didn't load."]);
+    expect(errors.map(error => error.message)).toEqual(['Uncaught Error: The script failed.', 'Uncaught Error: The script failed.']);
+    expect(errors[0]).not.toBeInstanceOf(EngineError);
     expect(InThreadWorker.created[0].received).toEqual([]);
     expect(InThreadWorker.created[1].calls).toEqual([['claims', 'a.dll']]);
+});
+
+test("engine rejects every queued call with a text for the user when its worker doesn't load and starts a new one for the next call", async () => {
+    const engine = connect();
+
+    const calls = [engine.claims('a.dll', file), engine.claims('b.dll', file)];
+    InThreadWorker.created[0].dispatchEvent(new Event('error'));
+    const errors = await Promise.all(calls.map(queued => queued.catch(error => error)));
+    await engine.claims('a.dll', file);
+
+    expect(errors.map(error => error.message)).toEqual([notLoadedText, notLoadedText]);
+    expect(errors[0]).toBeInstanceOf(EngineError);
+    expect(InThreadWorker.created[0].received).toEqual([]);
+    expect(InThreadWorker.created[1].calls).toEqual([['claims', 'a.dll']]);
+});
+
+test("engine rejects a call with a text for the user when the worker's error has an empty message before the worker is ready", async () => {
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    InThreadWorker.created[0].dispatchEvent(new ErrorEvent('error', { message: '' }));
+    const error = await claimed;
+
+    expect(error.message).toBe(notLoadedText);
+    expect(error).toBeInstanceOf(EngineError);
+});
+
+test("engine rejects a call with a crash when a ready worker's error doesn't have a message", async () => {
+    hangOn('claims');
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    await Bun.sleep(5);
+    InThreadWorker.created[0].dispatchEvent(new Event('error'));
+    const error = await claimed;
+
+    expect(error.message).toBe('');
+    expect(error).not.toBeInstanceOf(EngineError);
+});
+
+test("engine rejects a queued call with a crash when the page can't read a message before the worker is ready", async () => {
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error);
+    InThreadWorker.created[0].dispatchEvent(new MessageEvent('messageerror'));
+    const error = await claimed;
+
+    expect(error.message).toBe("the page couldn't read a message of the worker");
+    expect(error).not.toBeInstanceOf(EngineError);
 });
 
 test('engine resolves a queued close and forgets the file when the worker fails before it is ready', async () => {
@@ -101,9 +154,9 @@ test('engine resolves a queued close and forgets the file when the worker fails 
     await engine.read(1, 1, 'csharp').catch(() => {});
     const listed = engine.list(1).catch(error => error.message);
     const closed = engine.close(1);
-    InThreadWorker.created[1].dispatchEvent(new ErrorEvent('error', { message: "The worker's script didn't load." }));
+    InThreadWorker.created[1].dispatchEvent(new ErrorEvent('error', { message: 'Uncaught Error: The script failed.' }));
 
-    expect(await listed).toBe("The worker's script didn't load.");
+    expect(await listed).toBe('Uncaught Error: The script failed.');
     expect(await closed).toBeUndefined();
     await expect(engine.list(1)).rejects.toThrow("The worker doesn't have the file 1.");
 });
@@ -432,4 +485,174 @@ test('engine keeps the worker after the last close when another call is queued',
 
     expect(InThreadWorker.created).toHaveLength(1);
     expect(InThreadWorker.created[0].calls).toEqual([['open', 1], ['close', 1], ['open', 2]]);
+});
+
+// makes a call twice that stops the worker each time and returns the error of the second stop
+async function stopTwice(call: () => Promise<unknown>): Promise<unknown> {
+    await call().catch(() => {});
+
+    return call().catch(error => error);
+}
+
+// cancels a read as soon as the worker gets it and waits for the new worker after the hung read
+async function cancelHungRead(engine: Engine, key: number) {
+    const controller = new AbortController();
+    handleCalls(method => {
+        if (method !== 'read') {
+            return undefined;
+        }
+
+        controller.abort();
+
+        return hung;
+    });
+
+    await engine.read(1, key, 'csharp', controller.signal).catch(() => {});
+    await engine.list(1);
+}
+
+function countSent(method: string): number {
+    return InThreadWorker.created.flatMap(worker => worker.calls).filter(([sent]) => sent === method).length;
+}
+
+test('engine rejects a call at once that stopped the worker twice and keeps the worker for the other calls', async () => {
+    handleCalls((method, [, key, view]) => {
+        if (method === 'read' && key === 7 && view === 'csharp') {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return undefined;
+    });
+    const engine = connect();
+
+    const fileId = await engine.open('a.dll', file);
+    const lastStop = await stopTwice(() => engine.read(fileId, 7, 'csharp'));
+    await engine.list(fileId);
+    const error = await engine.read(fileId, 7, 'csharp').catch(error => error);
+    await engine.list(fileId);
+    await engine.read(fileId, 8, 'csharp');
+    await engine.read(fileId, 7, 'il');
+
+    expect(InThreadWorker.created).toHaveLength(3);
+    expect(InThreadWorker.created[2].calls).toEqual([['open', 1], ['list', 1], ['list', 1], ['read', 1], ['read', 1]]);
+    expect(error).toBe(lastStop);
+    expect(error.message).toBe('Maximum call stack size exceeded.');
+    expect(error).not.toBeInstanceOf(EngineError);
+});
+
+test.each<[string, (engine: Engine) => Promise<unknown>]>([
+    ['open', engine => engine.open('c.dll', file)],
+    ['provide', engine => engine.provide(1, 'a.xml', file)],
+    ['close', engine => engine.close(2)],
+])("engine tries a call again after the page's %s and not after a new worker's setup", async (_, changeFiles) => {
+    crashOn('read');
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await engine.open('b.dll', file);
+    await engine.provide(1, 'a.pdb', file);
+    await stopTwice(() => engine.read(1, 1, 'csharp'));
+    await engine.list(1);
+    await engine.read(1, 1, 'csharp').catch(() => {});
+    const sentBefore = countSent('read');
+    await changeFiles(engine);
+    await engine.read(1, 1, 'csharp').catch(() => {});
+
+    expect(sentBefore).toBe(2);
+    expect(countSent('read')).toBe(3);
+});
+
+test("engine doesn't try a call again that stopped the worker twice after a refused provide", async () => {
+    handleCalls(method => {
+        if (method === 'read') {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return method === 'provide' ? failed("The file isn't readable.") : undefined;
+    });
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await stopTwice(() => engine.read(1, 1, 'csharp'));
+    await engine.provide(1, 'a.pdb', file).catch(() => {});
+    await engine.read(1, 1, 'csharp').catch(() => {});
+
+    expect(countSent('read')).toBe(2);
+});
+
+test('engine rejects a queued call when the same call before it stops the worker the second time', async () => {
+    crashOn('read');
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    const reads = Array.from({ length: 4 }, () => engine.read(1, 1, 'csharp').catch(error => error.message));
+
+    expect(await Promise.all(reads)).toEqual(Array(4).fill('Maximum call stack size exceeded.'));
+    expect(countSent('read')).toBe(2);
+});
+
+test("engine rejects a describe that stopped the worker twice beside a read and doesn't count the stops for the read", async () => {
+    const emptyDocument = { text: '', tokens: new Int32Array(), targets: [], locals: [] };
+    handleCalls(method => {
+        if (method === 'describe') {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return method === 'read' ? Bun.sleep(20).then(() => ok(emptyDocument)) : undefined;
+    });
+    const engine = connect({ repliesDuringReads: true });
+
+    const fileId = await engine.open('a.wasm', file);
+    const rounds: string[][] = [];
+    for (let round = 0; round < 3; round++) {
+        const read = engine.read(fileId, 1, 'wat').then(() => 'replied', () => 'crashed');
+        const described = engine.describe(`${fileId}:1`, 'wat').then(() => 'replied', () => 'crashed');
+        rounds.push(await Promise.all([read, described]));
+    }
+
+    expect(rounds).toEqual([['crashed', 'crashed'], ['crashed', 'crashed'], ['replied', 'crashed']]);
+});
+
+test('engine rejects a call at once that ran longer than the time limit twice, also when the page canceled the call', async () => {
+    hangOn('read');
+    const engine = connect({ timeLimitMs: 50 });
+
+    await engine.open('a.dll', file);
+    await stopTwice(() => engine.read(1, 1, 'csharp'));
+    const error = await engine.read(1, 1, 'csharp').catch(error => error);
+    await stopTwice(() => cancelHungRead(engine, 2));
+    await engine.read(1, 2, 'csharp').catch(() => {});
+
+    expect(error).toEqual(new EngineError('The call ran longer than 0.05 seconds, so the page stopped the engine.'));
+    expect(error).toBeInstanceOf(EngineError);
+    expect(countSent('read')).toBe(4);
+});
+
+test("engine doesn't count the stops of a canceled call past the cancel limit", async () => {
+    const engine = connect({ timeLimitMs: 200, cancelLimitMs: 5 });
+
+    await engine.open('a.dll', file);
+    await stopTwice(() => cancelHungRead(engine, 1));
+    await engine.read(1, 1, 'csharp').catch(() => {});
+
+    expect(InThreadWorker.created).toHaveLength(3);
+    expect(countSent('read')).toBe(3);
+});
+
+test('engine rejects a call that stopped the worker twice with the error of its lost file', async () => {
+    handleCalls((method, _, worker) => {
+        if (method === 'read') {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return method === 'open' && worker === 2 ? failed("The file isn't readable.") : undefined;
+    });
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await stopTwice(() => engine.read(1, 1, 'csharp'));
+    await engine.list(1).catch(() => {});
+
+    await expect(engine.read(1, 1, 'csharp')).rejects.toThrow("The engine couldn't open a.dll again after a restart.");
+    expect(await engine.close(1)).toBeUndefined();
 });

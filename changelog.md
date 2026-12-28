@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The C# of a .NET assembly shows up when the name of a type forwarder can't be read. Before, every method of the file showed an error in place of its code.
+- A .NET assembly with a method whose address can't be read lists its other symbols and strings. Before, the file's row only showed `ValueTooLarge`.
+- Damaged IL2CPP metadata whose assemblies refer to types that the file doesn't have opens with the types that are there. Before, the engine crashed while it opened the file.
+- Hovering a field, method or property of damaged IL2CPP metadata shows its declaration when the members of a type before it can't be read. Before, the engine crashed.
+- A hover doesn't show up when the engine crashes on its symbol. Before, it showed that the engine crashed.
+- A document or a hover that stopped an engine twice isn't tried a 3rd time. Before, every new try stopped the engine again, so its other open files had to open again.
+- A file that you open without a connection shows that the engine didn't load. Before, its row showed that the engine crashed.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

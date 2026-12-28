@@ -109,6 +109,43 @@ test('lua engine finds the users of a function again after a cancel', async () =
     expect((await handlers.findReferences('1:1', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:2', '1:3']);
 });
 
+test('lua engine parses no script again to find the users of a second function', async () => {
+    const handlers = createLuaHandlers();
+    const { signal } = new AbortController();
+    const game = packGame({ 'a.lua': 'function f() end function g() end', 'b.lua': 'f() local x = g', 'c.lua': 'f()' });
+    await handlers.open(1, game.name, game, signal);
+    const first = await handlers.findReferences('1:1', 'lua', signal);
+    const parse = spyOn(luaparse, 'parse');
+
+    try {
+        expect((await handlers.findReferences('1:2', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:3']);
+        expect(await handlers.findReferences('1:1', 'lua', signal)).toEqual(first);
+        expect(parse).not.toHaveBeenCalled();
+    } finally {
+        mock.restore();
+    }
+
+    expect(first.value!.map(({ user }) => user)).toEqual(['1:3', '1:4']);
+});
+
+test('lua engine finds the users in the file that opens with the id of a closed file', async () => {
+    const handlers = createLuaHandlers();
+    const { signal } = new AbortController();
+    const games = [
+        packGame({ 'a.lua': 'function f() end', 'b.lua': 'f()', 'c.lua': 'f()' }),
+        packGame({ 'a.lua': 'function f() end', 'b.lua': '', 'c.lua': 'f()' }),
+    ];
+    const users: string[][] = [];
+
+    for (const game of games) {
+        await handlers.open(1, game.name, game, signal);
+        users.push((await handlers.findReferences('1:1', 'lua', signal)).value!.map(({ user }) => user));
+        await handlers.close(1, signal);
+    }
+
+    expect(users).toEqual([['1:2', '1:3'], ['1:3']]);
+});
+
 test('lua engine finds the script of a file with 1 script as the user of its function', async () => {
     const findUsers = await openFile(files.lua51);
 

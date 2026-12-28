@@ -1,3 +1,4 @@
+import { readErrorText } from '#contract/reply';
 import { fetchBytes, importModule, LoadError } from '../shared/loading';
 import type { Decompiled } from './code';
 import type { GlueListing } from './rows';
@@ -172,7 +173,7 @@ function takeJson<T>(module: RizinModule, what: string, call: () => number): T {
     try {
         return JSON.parse(takeText(module, pointer));
     } catch (error) {
-        throw new LoadError(`The native engine couldn't read ${what}: ${error instanceof Error ? error.message : error}`);
+        throw new LoadError(`The native engine couldn't read ${what}: ${readErrorText(error)}`);
     }
 }
 

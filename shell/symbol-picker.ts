@@ -3,12 +3,12 @@ import { EngineError } from '#contract/reply';
 import { findDocumentRow, type Row } from '#contract/rows';
 import type { QuickPickItem } from 'vscode';
 import { vscode } from './api';
-import { findRowIndex, listNames } from './candidates';
+import { listNames } from './candidates';
 import type { RowDocuments } from './documents';
 import type { OpenFile, OpenFiles } from './files';
 import { type ScoredMatch, scoreMatches, sortMatches } from './matches';
 import { isBlank, isInPlace, matchesRow, parseQuery, type SymbolQuery } from './query';
-import { symbolKinds } from './rows';
+import { findRowIndex, symbolKinds } from './rows';
 import { type Candidate, escapeIcons, listStrings, locateCandidate } from './search';
 
 const maxResults = 500;
@@ -144,7 +144,7 @@ export class SymbolPicker {
             const { string, user, text } = item;
             const userFile = user && 'fileId' in user ? this.findEngineFile(file, user.fileId) : undefined;
             const rows = userFile ? await this.openFiles.list(userFile).then(listing => listing.rows, () => []) : [];
-            const index = user && 'fileId' in user ? (findRowIndex(rows, user.key) ?? -1) : -1;
+            const index = user && 'fileId' in user ? findRowIndex(rows, user.key) : -1;
             const isOpenable = string.user === null || (index >= 0 && findDocumentRow(rows, index) !== undefined);
             const found = { file: userFile ?? file, rows, index, text, string };
             if (isOpenable && isInPlace(query, found.file.picked.path, file.siteEngine!.manifest.id, rows, index)) {

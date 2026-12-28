@@ -63,7 +63,8 @@ test("gamemaker engine describes a function of code that doesn't decompile with 
     const game = createGame({ scripts: { scr_text: ['text_width', 'text_center'] } });
     const row = findPath(game.rows, 'text_width');
 
-    const description = await describeRow({ fileId: 1, game, row }, async () => ({ Read: read }) as Partial<GameMakerExports> as GameMakerExports);
+    const exports = { Read: read } as Partial<GameMakerExports> as GameMakerExports;
+    const description = await describeRow({ fileId: 1, file: game, row }, async () => exports);
 
     expect(description.text).toBe('text_width');
     expect(read.mock.calls).toEqual([[1, 0]]);

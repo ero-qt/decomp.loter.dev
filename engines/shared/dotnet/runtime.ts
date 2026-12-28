@@ -1,6 +1,7 @@
 import type { DotnetExports } from '../../dotnet/runtime';
 import type { GameMakerExports } from '../../gamemaker/runtime';
 import type { Il2CppExports } from '../../il2cpp/runtime';
+import { loadOnce, loadPart } from '../loading';
 
 /**
  * The exports of the engines' C# assemblies. `Dotnet` and `Il2Cpp` are only in the .NET engine's assembly. `GameMaker`
@@ -65,23 +66,29 @@ export interface EngineRuntime<Exports> {
     readMemoryBytes(): number;
 }
 
-// the runtime of each engine by its URL and the function that picks its exports
-const engineRuntimes = new Map<string, Map<unknown, Promise<EngineRuntime<unknown>>>>();
+/** Loads the runtime like `loadAssemblyRuntime` with the exports that `pickExports` takes from the assembly's. */
+export async function loadEngineRuntime<Exports>(
+    dotnetUrl: string,
+    pickExports: (exports: AssemblyExports) => Exports,
+): Promise<EngineRuntime<Exports>> {
+    const { exports, readMemoryBytes } = await loadAssemblyRuntime(dotnetUrl);
+
+    return { exports: pickExports(exports), readMemoryBytes };
+}
 
 /**
- * Loads the runtime like `loadAssemblyRuntime` with the exports that `pickExports` takes from the assembly's, and
- * returns the same runtime for each call with the URL and the function. Forgets a failed load like
- * `loadAssemblyRuntime`.
+ * Returns the function that loads the exports of an engine's runtime and empties the runtime on the first call, because
+ * a process loads `dotnet.js` once and the runtime can still have the files of earlier handlers. The function throws a
+ * load error like `loadPart` when the runtime doesn't load.
  */
-export function loadEngineRuntime<Exports>(dotnetUrl: string, pickExports: (exports: AssemblyExports) => Exports): Promise<EngineRuntime<Exports>> {
-    const runtimes = engineRuntimes.get(dotnetUrl) ?? new Map<unknown, Promise<EngineRuntime<unknown>>>();
-    engineRuntimes.set(dotnetUrl, runtimes);
-    let runtime = runtimes.get(pickExports) as Promise<EngineRuntime<Exports>> | undefined;
-    if (!runtime) {
-        runtime = loadAssemblyRuntime(dotnetUrl).then(({ exports, readMemoryBytes }) => ({ exports: pickExports(exports), readMemoryBytes }));
-        runtime.catch(() => runtimes.delete(pickExports));
-        runtimes.set(pickExports, runtime);
-    }
+export function loadExportsOnce<Exports extends { Reset(): void }>(
+    loadRuntime: () => Promise<EngineRuntime<Exports>>,
+    engineName: string,
+): () => Promise<Exports> {
+    return loadOnce(async () => {
+        const { exports } = await loadPart(loadRuntime, 'its runtime', engineName);
+        exports.Reset();
 
-    return runtime;
+        return exports;
+    });
 }

@@ -6,7 +6,7 @@ import type { Engine, Listing } from './engine';
 import { createFakeHandlers, fakeManifest, sampleFiles } from './fake';
 import { connectFake } from './fake-testing';
 import { InThreadWorker, useInThreadWorker } from './in-thread-worker';
-import { EngineError, ok } from './reply';
+import { EngineError, ok, readErrorText } from './reply';
 import { readRows, type Row, writeRows } from './rows';
 import type { EngineHandlers } from './serve';
 
@@ -155,8 +155,7 @@ export async function checkLoadFailure(engine: Engine, fixture: Fixture): Promis
         throw new Error("the engine doesn't throw while its loader fails");
     }
     if (!(thrown instanceof EngineError)) {
-        const message = thrown instanceof Error ? thrown.message : String(thrown);
-        throw new Error(`the engine throws '${message}' and not an engine error while its loader fails`);
+        throw new Error(`the engine throws '${readErrorText(thrown)}' and not an engine error while its loader fails`);
     }
 
     await useFixtureFile(engine, fixture);

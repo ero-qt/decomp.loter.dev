@@ -23,3 +23,10 @@ export function unwrap<T>(reply: Reply<T>): T {
 
     return reply.value;
 }
+
+/**
+ * Returns the text of a thrown value, which is an object with a message and not an `Error` when the .NET runtime ends.
+ */
+export function readErrorText(error: unknown): string {
+    return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
+}

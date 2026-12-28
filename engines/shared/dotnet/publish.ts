@@ -1,5 +1,5 @@
-import { cpSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, readdirSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { buildStamped } from '../stamp';
 
 // keeps the SDK from calling Microsoft and from printing its welcome text
@@ -10,20 +10,6 @@ const sdkEnvironment = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNE
  * little memory.
  */
 export const releaseOptions = ['-c', 'Release', '--disable-build-servers', '-nodeReuse:false', '-maxcpucount:1'];
-
-/** A C# project that runs in the browser, which `publishProject` publishes. */
-export interface DotnetProject {
-    /** The folder of the project's `.csproj` file. */
-    projectFolder: string;
-    /** The folder whose `global.json` picks the SDK. */
-    sdkFolder: string;
-    /** The folder that the project's `Directory.Build.props` puts `obj`, `bin` and the publish into. */
-    outputFolder: string;
-    /** The paths of the files that the publish comes from, like the sources and the build's scripts. */
-    inputs: string[];
-    /** Returns the commits of the submodules that the project compiles, which the stamp includes. */
-    readVendorCommits?: () => string;
-}
 
 /**
  * Runs `dotnet` with the arguments in the folder whose `global.json` picks the SDK and returns the output. Throws when
@@ -43,35 +29,6 @@ export function runSdk(sdkFolder: string, args: string[]): string {
     return stdout.toString().trim();
 }
 
-/** Returns the published folder with `dotnet.js`, the runtime and the assemblies, which a worker loads. */
-export function findFrameworkFolder({ outputFolder }: DotnetProject): string {
-    return join(outputFolder, 'publish', 'wwwroot', '_framework');
-}
-
-/**
- * Publishes the project for the browser into the output folder's `publish`, unless the stamp of the last publish
- * matches the inputs, the SDK and the submodules' commits, and returns the framework folder.
- */
-export async function publishProject(project: DotnetProject): Promise<string> {
-    const { projectFolder, sdkFolder, outputFolder, inputs, readVendorCommits } = project;
-    const publishFolder = join(outputFolder, 'publish');
-
-    await buildStamped({
-        folder: outputFolder,
-        inputs,
-        toolVersion: [runSdk(sdkFolder, ['--version']), ...(readVendorCommits ? [readVendorCommits()] : [])].join('\n'),
-        outputs: ['publish/wwwroot/_framework/dotnet.js'],
-        async build() {
-            // removes the old files first because a file that the project stopped making then doesn't stay
-            rmSync(publishFolder, { recursive: true, force: true });
-
-            runSdk(sdkFolder, ['publish', projectFolder, '-o', publishFolder, ...releaseOptions]);
-        },
-    });
-
-    return findFrameworkFolder(project);
-}
-
 // finds the runtime pack that the publish took its runtime from, in the NuGet folder that the restore used
 async function findRuntimePack(assetsFile: string): Promise<string> {
     const assets = await Bun.file(assetsFile).json();
@@ -89,10 +46,57 @@ async function findRuntimePack(assetsFile: string): Promise<string> {
 }
 
 /**
- * Publishes the project when its stamp is stale and copies the runtime, the assemblies and the runtime's notices into
- * a folder of the site. The project's restore wrote the assets file, like `obj/<project>/project.assets.json`.
+ * Returns the functions and the folder that an engine's `build.ts` exports to publish the C# project in the engine
+ * folder's `src` into `artifacts/<engine>`. Finds the assets file of the restore in `obj/<assemblyName>`, like
+ * `obj/Decomp.Dotnet`.
  */
-export async function copyFramework(project: DotnetProject, assetsFile: string, siteFolder: string): Promise<void> {
-    cpSync(await publishProject(project), join(siteFolder, '_framework'), { recursive: true });
-    cpSync(join(await findRuntimePack(assetsFile), 'THIRD-PARTY-NOTICES.TXT'), join(siteFolder, 'THIRD-PARTY-NOTICES.TXT'));
+export function defineEngineBuild(engineFolder: string, assemblyName: string, readVendorCommits?: () => string) {
+    const projectFolder = join(engineFolder, 'src');
+    // the folder that the engine's `Directory.Build.props` puts `obj`, `bin` and the publish into
+    const outputFolder = join(engineFolder, '../../artifacts', basename(engineFolder));
+    const publishFolder = join(outputFolder, 'publish');
+    const frameworkFolder = join(publishFolder, 'wwwroot', '_framework');
+
+    const sources = readdirSync(projectFolder, { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile())
+        .map(entry => join(entry.parentPath, entry.name));
+    const buildFiles = ['Directory.Build.props', 'global.json', 'build.ts', '../shared/dotnet/publish.ts', '../shared/stamp.ts'];
+
+    async function publishEngine(): Promise<void> {
+        await buildStamped({
+            folder: outputFolder,
+            inputs: [...sources, ...buildFiles.map(path => join(engineFolder, path))],
+            toolVersion: [runSdk(engineFolder, ['--version']), ...(readVendorCommits ? [readVendorCommits()] : [])].join('\n'),
+            outputs: ['publish/wwwroot/_framework/dotnet.js'],
+            async build() {
+                // removes the old files first because a file that the project stopped making then doesn't stay
+                rmSync(publishFolder, { recursive: true, force: true });
+
+                runSdk(engineFolder, ['publish', projectFolder, '-o', publishFolder, ...releaseOptions]);
+            },
+        });
+    }
+
+    return {
+        /** The published folder with `dotnet.js`, the runtime and the assemblies, which the worker loads. */
+        frameworkFolder,
+
+        /**
+         * Publishes the engine's C# project for the browser, unless the stamp of the last publish matches the sources,
+         * the build's files, the submodules' commits and the SDK.
+         */
+        publishEngine,
+
+        /**
+         * Publishes the engine when its stamp is stale and copies the runtime, the assemblies and the runtime's notices
+         * into the engine's folder of the site.
+         */
+        async copyIntoSite(siteFolder: string): Promise<void> {
+            const assetsFile = join(outputFolder, 'obj', assemblyName, 'project.assets.json');
+
+            await publishEngine();
+            cpSync(frameworkFolder, join(siteFolder, '_framework'), { recursive: true });
+            cpSync(join(await findRuntimePack(assetsFile), 'THIRD-PARTY-NOTICES.TXT'), join(siteFolder, 'THIRD-PARTY-NOTICES.TXT'));
+        },
+    };
 }

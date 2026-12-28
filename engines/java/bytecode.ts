@@ -1,11 +1,11 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
-import { failed, ok, type Reply } from '#contract/reply';
+import { failed, ok, readErrorText, type Reply } from '#contract/reply';
 import { flagsOf } from '#contract/symbols';
 import type { Node } from '@katana-project/asm';
 import { disassemble, escapeLiteral } from '@katana-project/asm/analysis/disasm';
 import { createYielder } from '../shared/yielding';
 import { readClass } from './classfile';
-import { findKeyRow, findMember, type FoundRow, type OpenFiles } from './describe';
+import { findKeyRow, findMember, type OpenFiles, type RowPlace } from './describe';
 import { findTop } from './files';
 import type { OpenFile } from './handlers';
 
@@ -24,10 +24,6 @@ const classInstructions = ['new', 'checkcast', 'instanceof', 'anewarray', 'multi
 const classHead = /^(\/\/ Source file: .*\n)?(package .*;\n\n)?((?:import .*;\n)*)\n?/;
 const declaration = flagsOf('', 'declaration');
 const documentFlag = flagsOf('', 'document');
-
-function readMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 function listLines(text: string): { line: string; start: number }[] {
     let start = 0;
@@ -110,7 +106,7 @@ function referRows(files: OpenFiles, fileId: number, text: string, offset: numbe
     const tokens: Token[] = [];
     let lineStart = 0;
 
-    function addRow(start: number, length: number, found: FoundRow | 'hidden' | undefined) {
+    function addRow(start: number, length: number, found: RowPlace | 'hidden' | undefined) {
         if (found === undefined || found === 'hidden') {
             return;
         }
@@ -164,7 +160,7 @@ export async function writeBytecode(files: OpenFiles, fileId: number, top: strin
             const head = classHead.exec(classText)!;
             parsed.push({ name, node, head, body: classText.slice(head[0].length) });
         } catch (error) {
-            return failed(`The engine can't disassemble ${name}: ${readMessage(error)}`);
+            return failed(`The engine can't disassemble ${name}: ${readErrorText(error)}`);
         }
     }
 

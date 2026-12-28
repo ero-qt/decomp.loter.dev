@@ -4,12 +4,12 @@ import { EngineError } from '#contract/reply';
 import { findDocumentRow, type Row } from '#contract/rows';
 import type { CancellationToken, WorkspaceSymbolProvider } from 'vscode';
 import { vscode } from './api';
-import { findRowIndex, listNames } from './candidates';
+import { listNames } from './candidates';
 import { documentScheme } from './config';
 import type { RowDocuments } from './documents';
 import type { OpenFile, OpenFiles } from './files';
 import { scoreMatches, sortMatches } from './matches';
-import { symbolKinds } from './rows';
+import { findRowIndex, symbolKinds } from './rows';
 
 const maxResults = 500;
 
@@ -142,8 +142,8 @@ export class SymbolSearch implements WorkspaceSymbolProvider<SearchResult> {
         }
 
         const userFile = listedFiles.find(listed => listed.file.siteEngine === file.siteEngine && listed.file.fileId === user.fileId);
-        const index = userFile && findRowIndex(userFile.rows, user.key);
-        const isOpenable = userFile && index !== undefined && findDocumentRow(userFile.rows, index) !== undefined;
+        const index = userFile ? findRowIndex(userFile.rows, user.key) : -1;
+        const isOpenable = userFile && index >= 0 && findDocumentRow(userFile.rows, index) !== undefined;
 
         return isOpenable ? { file: userFile.file, rows: userFile.rows, index, text, string } : undefined;
     }

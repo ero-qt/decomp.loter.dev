@@ -1,0 +1,71 @@
+{
+  "name": "WebAssembly text",
+  "scopeName": "source.wat",
+  "patterns": [
+    { "include": "#comment-line" },
+    { "include": "#comment-block" },
+    { "include": "#string" },
+    { "include": "#name" },
+    { "include": "#attribute" },
+    { "include": "#number" },
+    { "include": "#form" },
+    { "include": "#modifier" },
+    { "include": "#type" },
+    { "include": "#control" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment-line": {
+      "match": ";;.*$",
+      "name": "comment.line.wat"
+    },
+    "comment-block": {
+      "begin": "\\(;",
+      "end": ";\\)",
+      "name": "comment.block.wat"
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"|$",
+      "name": "string.quoted.double.wat",
+      "patterns": [
+        {
+          "match": "\\\\(?:u\\{[0-9A-Fa-f]+\\}|[0-9A-Fa-f]{2}|.)",
+          "name": "constant.character.escape.wat"
+        }
+      ]
+    },
+    "name": {
+      "match": "\\$[0-9A-Za-z!#$%&'*+\\-./:<=>?@\\\\^_`|~]+",
+      "name": "variable.other.wat"
+    },
+    "attribute": {
+      "match": "\\b(?:offset|align)(?==)",
+      "name": "entity.other.attribute-name.wat"
+    },
+    "number": {
+      "match": "(?<![\\w.$])[+-]?(?:0x[0-9A-Fa-f.]+(?:p[+-]?\\d+)?|\\d[\\d.]*(?:e[+-]?\\d+)?|inf|nan(?::0x[0-9A-Fa-f]+)?)(?![\\w.])",
+      "name": "constant.numeric.wat"
+    },
+    "form": {
+      "match": "(?<=\\()[a-z_]+(?![\\w.])",
+      "name": "storage.type.wat"
+    },
+    "modifier": {
+      "match": "(?<![\\w.$])(?:declare|final|null|shared)(?![\\w.])",
+      "name": "storage.modifier.wat"
+    },
+    "type": {
+      "match": "(?<![\\w.$])(?:[if]\\d+(?:x\\d+)?|v128|[a-z0-9]*ref|func|extern|exn|any|eq|struct|array|nofunc|noextern|noexn|none)(?![\\w.])",
+      "name": "entity.name.type.wat"
+    },
+    "control": {
+      "match": "(?<![\\w.$])(?:unreachable|nop|block|loop|if|then|else|end|try|try_table|do|delegate|catch\\w*|throw\\w*|rethrow|br|br_\\w+|return|return_call\\w*|call|call_\\w+)(?![\\w.])",
+      "name": "keyword.control.wat"
+    },
+    "operator": {
+      "match": "(?<![\\w.$])[a-z][\\w.]*",
+      "name": "support.function.opcode.wat"
+    }
+  }
+}

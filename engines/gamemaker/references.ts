@@ -28,7 +28,7 @@ const maxCheckedUsers = 200;
 
 // lists the code entries whose bytecode uses a symbol that all code of the game can use, or none for another row
 function readUsers(exports: GameMakerExports, found: FoundRow | FoundGlobal): CodeUser[] {
-    const { fileId, game } = found;
+    const { fileId, file: game } = found;
     // has a value because the game is open and has the entry
     const read = (reply: string) => readReply<CodeUser[]>(reply).value!;
 
@@ -56,7 +56,7 @@ function readUsers(exports: GameMakerExports, found: FoundRow | FoundGlobal): Co
 
 // lists the rows whose code can use a symbol
 function listCandidates(exports: GameMakerExports, found: FoundRow | FoundGlobal): Candidate[] {
-    const { game } = found;
+    const { file: game } = found;
     if ('row' in found && found.row.kind === 'function' && game.globals.get(found.row.name) !== found.row) {
         // finds a row because each function is below a row with a document
         const key = findDocumentRow(game.rows, found.row.key)!;
@@ -85,7 +85,7 @@ function listCandidates(exports: GameMakerExports, found: FoundRow | FoundGlobal
  * message loop a turn between code entries and throws once the signal aborts.
  */
 export async function findUsers(exports: GameMakerExports, found: FoundRow | FoundGlobal, signal: AbortSignal): Promise<Reference[]> {
-    const { fileId, game } = found;
+    const { fileId, file: game } = found;
     const target = 'row' in found ? formatTarget({ fileId, key: found.row.key }) : formatGlobalTarget(found);
     const yieldTurn = createYielder(signal);
 

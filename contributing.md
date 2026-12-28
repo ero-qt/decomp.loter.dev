@@ -9,6 +9,7 @@
 - [Meson](https://mesonbuild.com) and [Ninja](https://ninja-build.org)
 - LLVM with clang and lld, like Ubuntu's `clang`, `lld` and `llvm` packages
 - [Lua 5.1](https://www.lua.org/versions.html#5.1), [Lua 5.4](https://www.lua.org/versions.html#5.4) and [LuaJIT](https://luajit.org), like Ubuntu's `lua5.1`, `lua5.4` and `luajit` packages
+- [WABT](https://github.com/WebAssembly/wabt), like Ubuntu's `wabt` package
 - git and a C and C++ compiler
 
 ## Set up
@@ -42,3 +43,4 @@ All of them are optional.
 | `NATIVE_SOURCES_SEED` | not set | Copies Rizin's subprojects from another clone's `engines/native/vendor` and skips their download. |
 | `NATIVE_JOBS` | 2 | Compiles that run at once. |
 | `LUA_TOOLS` | `PATH` | Folder of `luac5.1`, `luac5.4` and `luajit`. |
+| `WASM_WABT` | `PATH` | Folder of `wat2wasm`. |

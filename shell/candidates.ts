@@ -10,8 +10,6 @@ export interface NameCandidate {
 const namesByRows = new WeakMap<Row[], NameCandidate[]>();
 // a file's rows -> each row's top row
 const rootsByRows = new WeakMap<Row[], Int32Array>();
-// a file's rows -> each row's index by the row's key
-const indexesByRows = new WeakMap<Row[], Map<number, number>>();
 
 /**
  * Lists the rows of a file that a search finds by name: those that the first view shows, like the Symbols view, and
@@ -41,15 +39,4 @@ export function findRoot(rows: Row[], index: number): number {
     }
 
     return roots[index];
-}
-
-/** Finds the index of the row with a key in a file's rows, or `undefined`. */
-export function findRowIndex(rows: Row[], key: number): number | undefined {
-    let indexes = indexesByRows.get(rows);
-    if (!indexes) {
-        indexes = new Map(rows.map((row, index) => [row.key, index]));
-        indexesByRows.set(rows, indexes);
-    }
-
-    return indexes.get(key);
 }

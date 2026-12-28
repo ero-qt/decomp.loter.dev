@@ -1,11 +1,11 @@
 import type { Document } from '#contract/document';
 import type { Description, Listing, StringUse } from '#contract/engine';
-import { failed, ok, type Reply } from '#contract/reply';
+import { ok, unwrap } from '#contract/reply';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply, readVoidReply } from '../shared/dotnet/replies';
-import { LoadError, loadOnce, refuseLoadErrors } from '../shared/loading';
+import { loadExportsOnce } from '../shared/dotnet/runtime';
 import { hasCliHeader } from '../shared/pe';
-import { createRefusals } from '../shared/refusals';
+import { createRefusals, refuseEngineErrors } from '../shared/refusals';
 import manifest from './manifest.json' with { type: 'json' };
 import type { DotnetExports, DotnetRuntime } from './runtime';
 
@@ -27,19 +27,7 @@ type DocumentReply = Omit<Document, 'tokens'> & { tokens: string };
  * only reads the file's headers. The handlers start with an empty runtime because `dotnet.js` loads once in a process.
  */
 export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>): EngineHandlers {
-    // turns a failed load into a load error, which the handlers refuse their call with
-    const loadEmptyRuntime = loadOnce(async () => {
-        const loaded = await loadRuntime().catch((error: unknown) => {
-            throw new LoadError(`The .NET engine couldn't load its runtime: ${error instanceof Error ? error.message : error}`);
-        });
-        loaded.exports.Reset();
-
-        return loaded;
-    });
-
-    async function useExports() {
-        return (await loadEmptyRuntime()).exports;
-    }
+    const useExports = loadExportsOnce(loadRuntime, '.NET');
 
     // cancels the export's call once the signal aborts, which the call sees at its next check, and throws the abort's
     // error for a call that stopped after the abort
@@ -59,7 +47,7 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
         }
     }
 
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(_, file) {
             return ok(await hasCliHeader(file));
         },
@@ -74,29 +62,22 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
             return readVoidReply((await useExports()).Close(fileId));
         },
         provide() {
-            return failed("The .NET engine doesn't take other files.");
+            return refusals.otherFile();
         },
         async list(fileId, signal) {
-            const reply = readReply<ListingReply>(await callExport(signal, exports => exports.List(fileId)));
-            if (reply.error !== undefined) {
-                return reply;
-            }
+            const listing = unwrap(readReply<ListingReply>(await callExport(signal, exports => exports.List(fileId))));
 
-            return ok({ ...reply.value, values: readInt32s(reply.value.values) });
+            return ok({ ...listing, values: readInt32s(listing.values) });
         },
         async read(fileId, key, view, signal) {
             if (!views.includes(view)) {
                 return refusals.view(view);
             }
 
-            const reply = readReply<DocumentReply>(await callExport(signal, exports => {
-                return view === 'il' ? exports.ReadIl(fileId, key) : exports.ReadCSharp(fileId, key);
-            }));
-            if (reply.error !== undefined) {
-                return reply;
-            }
+            const reply = await callExport(signal, exports => (view === 'il' ? exports.ReadIl(fileId, key) : exports.ReadCSharp(fileId, key)));
+            const document = unwrap(readReply<DocumentReply>(reply));
 
-            return ok({ ...reply.value, tokens: readInt32s(reply.value.tokens) });
+            return ok({ ...document, tokens: readInt32s(document.tokens) });
         },
         async describe(target, view) {
             if (!views.includes(view)) {
@@ -115,12 +96,9 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
                 return refusals.view(view);
             }
 
-            const reply = readReply<string[]>(await callExport(signal, exports => exports.FindUsers(target)));
-            if (reply.error !== undefined) {
-                return reply;
-            }
+            const users = unwrap(readReply<string[]>(await callExport(signal, exports => exports.FindUsers(target))));
 
-            return ok(reply.value.map(user => ({ user, ranges: null })));
+            return ok(users.map(user => ({ user, ranges: null })));
         },
         async listStrings(fileId, signal) {
             return readReply<StringUse[]>(await callExport(signal, exports => exports.ListStrings(fileId)));

@@ -1,12 +1,12 @@
 import { type Document, formatTarget, parseTarget } from '#contract/document';
-import { failed, ok, type Reply } from '#contract/reply';
+import { failed, ok, type Reply, unwrap } from '#contract/reply';
 import { writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { modifiersOf } from '#contract/symbols';
 import { matchesBinary } from '../shared/binary-identity';
-import { loadOnce, refuseLoadErrors } from '../shared/loading';
+import { loadOnce } from '../shared/loading';
 import { isPeFile } from '../shared/pe';
-import { createRefusals } from '../shared/refusals';
+import { createRefusals, refuseEngineErrors, useFile } from '../shared/refusals';
 import { findSection, listSections, readAddress, type Section } from './addresses';
 import { assemblyHeader, cHeader, listClassParts, writeClassDocument } from './class-document';
 import { createDocumentCache, decompileAt, decompileFunction } from './code';
@@ -137,15 +137,12 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
 
     // loads a names file and its header, whose text the glue reads at once, so the mounted copies go away
     async function provideNames(module: NativeModule, fileId: number, file: NativeFile, name: string, names: Blob): Promise<Reply<void>> {
-        const namesFile = await readNamesFile(names, name);
-        if (namesFile.error !== undefined) {
-            return namesFile;
-        }
-        if (namesFile.value.binary && !(await matchesBinary(namesFile.value.binary, file.binary))) {
+        const { binary, lines, header } = unwrap(await readNamesFile(names, name));
+        if (binary && !(await matchesBinary(binary, file.binary))) {
             return failed(`${name} lists the functions of another binary, not of ${file.name}.`);
         }
 
-        return loadNames(module, fileId, file, name, namesFile.value.lines, new Blob([namesFile.value.header ?? '']));
+        return loadNames(module, fileId, file, name, lines, new Blob([header ?? '']));
     }
 
     async function loadNames(module: NativeModule, fileId: number, file: NativeFile, name: string, lines: Blob, header: Blob): Promise<Reply<void>> {
@@ -221,16 +218,9 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
 
     // writes a file's language before its first C, because Ghidra needs it and Rizin disassembles a processor that
     // Ghidra doesn't decompile
-    async function writeFileLanguage({ module, writeLanguage }: LoadedModule, file: NativeFile, signal: AbortSignal): Promise<Reply<void>> {
-        const language = findLanguage(module, file.session);
-        if (language.error !== undefined) {
-            return language;
-        }
-
-        await writeLanguage(language.value);
+    async function writeFileLanguage({ module, writeLanguage }: LoadedModule, file: NativeFile, signal: AbortSignal): Promise<void> {
+        await writeLanguage(unwrap(findLanguage(module, file.session)));
         signal.throwIfAborted();
-
-        return ok(undefined);
     }
 
     function readBase(module: NativeModule, file: NativeFile): bigint {
@@ -250,13 +240,7 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
         return findSection(file.sections, key);
     }
 
-    function findFile(fileId: number): Reply<NativeFile> {
-        const file = files.get(fileId);
-
-        return file ? ok(file) : refusals.file(fileId);
-    }
-
-    return refuseLoadErrors({
+    return refuseEngineErrors({
         async claims(_, file) {
             return ok(await claimsNativeFile(file));
         },
@@ -294,14 +278,10 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return ok(undefined);
         },
         async close(fileId) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
-            (await useModule()).freeSession(found.value.session);
-            found.value.mounted.unmount();
-            found.value.pdb?.unmount();
+            const file = useFile(files, fileId, refusals);
+            (await useModule()).freeSession(file.session);
+            file.mounted.unmount();
+            file.pdb?.unmount();
             files.delete(fileId);
             cache.dropFile(fileId);
             disassemblies.dropFile(fileId);
@@ -309,15 +289,10 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return ok(undefined);
         },
         async provide(fileId, name, pdb, signal) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const module = await useModule();
             signal.throwIfAborted();
 
-            const file = found.value;
             if (!readListing(module, file).missingFiles.some(missingFile => missingFile.name === name && missingFile.isCompanion)) {
                 return failed(`${file.name} doesn't need ${name}.`);
             }
@@ -342,22 +317,15 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return ok(undefined);
         },
         async list(fileId, signal) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const module = await useModule();
             signal.throwIfAborted();
-            const { rows, note, missingFiles } = readListing(module, found.value);
+            const { rows, note, missingFiles } = readListing(module, file);
 
             return ok({ ...writeRows(rows), note, missingFiles });
         },
         async read(fileId, key, view, signal) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
+            const file = useFile(files, fileId, refusals);
             if (!views.includes(view)) {
                 return refusals.view(view);
             }
@@ -366,7 +334,6 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             const { module } = loaded;
             signal.throwIfAborted();
 
-            const file = found.value;
             const listing = readListing(module, file);
             const index = listing.indexes.get(key);
             const section = index === undefined && view === 'c' ? findAddressSection(module, file, key) : undefined;
@@ -380,14 +347,11 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
                 return refusals.noDocument(listing.rows[index].name);
             }
 
-            const architecture = view === 'assembly' ? checkArchitecture(module, file.session) : ok(undefined);
-            if (architecture.error !== undefined) {
-                return architecture;
+            if (view === 'assembly') {
+                unwrap(checkArchitecture(module, file.session));
             }
-
-            const language = view === 'c' ? await writeFileLanguage(loaded, file, signal) : ok(undefined);
-            if (language.error !== undefined) {
-                return language;
+            if (view === 'c') {
+                await writeFileLanguage(loaded, file, signal);
             }
 
             const decompile = (methodKey: number) => readFunction(module, fileId, file, listing, methodKey);
@@ -403,30 +367,16 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return writeClassDocument(parts, readMethod, signal, view === 'c' ? cHeader : assemblyHeader);
         },
         async readCode(fileId, rva, signal, isCSharp = false) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const loaded = await useLoaded();
-            const file = found.value;
-            const language = await writeFileLanguage(loaded, file, signal);
-            if (language.error !== undefined) {
-                return language;
-            }
-
+            await writeFileLanguage(loaded, file, signal);
             const base = readBase(loaded.module, file);
 
             return decompileAt(loaded.module, file.session, fileId, base, rva, isCSharp);
         },
         async readAddress(fileId, rva, signal) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const loaded = await useLoaded();
-            const file = found.value;
             const base = readBase(loaded.module, file);
             file.imageSections ??= listSections(loaded.module, file.session, base);
             const section = findSection(file.imageSections, rva);
@@ -434,37 +384,31 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
                 return refusals.key(file.name, `0x${rva.toString(16)}`);
             }
 
-            const language = section.isCode ? await writeFileLanguage(loaded, file, signal) : ok(undefined);
-
-            return language.error === undefined ? readAddress(loaded.module, file.session, fileId, base, rva, section) : language;
-        },
-        async listCodeTargets(fileId, rva) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
+            if (section.isCode) {
+                await writeFileLanguage(loaded, file, signal);
             }
 
+            return readAddress(loaded.module, file.session, fileId, base, rva, section);
+        },
+        async listCodeTargets(fileId, rva) {
+            const file = useFile(files, fileId, refusals);
             const module = await useModule();
-            const base = readBase(module, found.value);
-            const targets = module.listTargets(found.value.session, base + BigInt(rva)) ?? [];
+            const base = readBase(module, file);
+            const targets = module.listTargets(file.session, base + BigInt(rva)) ?? [];
 
             return ok(targets.filter(target => target >= base && target - base < maxImageSpan).map(target => Number(target - base)));
         },
         async loadNames(fileId, lines, header) {
-            const found = findFile(fileId);
+            const file = useFile(files, fileId, refusals);
 
-            return found.error === undefined ? loadNames(await useModule(), fileId, found.value, namesFileName, lines, header) : found;
+            return loadNames(await useModule(), fileId, file, namesFileName, lines, header);
         },
         async loadTypes(fileId, header, globals) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const module = await useModule();
             const mounted = await mountFile(module.fs, `/files/${++mountCount}`, 'il2cpp.h', header);
             const mountedGlobals = await mountFile(module.fs, `/files/${++mountCount}`, namesFileName, globals);
-            module.loadTypes(found.value.session, mounted.path, mountedGlobals.path);
+            module.loadTypes(file.session, mounted.path, mountedGlobals.path);
             mounted.unmount();
             mountedGlobals.unmount();
 
@@ -516,14 +460,9 @@ export function createNativeHandlers(loadModule: () => Promise<NativeModule>, mo
             return ok(users.map(key => ({ user: formatTarget({ fileId: found.fileId, key }), ranges: null })));
         },
         async listStrings(fileId, signal) {
-            const found = findFile(fileId);
-            if (found.error !== undefined) {
-                return found;
-            }
-
+            const file = useFile(files, fileId, refusals);
             const module = await useModule();
             signal.throwIfAborted();
-            const file = found.value;
             await searchFile(module, file, signal);
 
             return ok(await listStrings(module, file.session, fileId, readListing(module, file).findFunction, signal));

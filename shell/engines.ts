@@ -1,5 +1,5 @@
 import type { Engine } from '#contract/engine';
-import { type Manifest, matchesFile, readManifest, readStart } from '#contract/manifest';
+import { engineIndexPath, formatManifestPath, type Manifest, matchesFile, readManifest, readStart } from '#contract/manifest';
 import { connectEngine } from '#contract/queue';
 
 /** An engine of the site with its manifest. */
@@ -37,9 +37,9 @@ async function fetchJson(url: URL): Promise<unknown> {
 }
 
 async function fetchEngineIds(siteUrl: string): Promise<string[]> {
-    const engineIds = await fetchJson(new URL('engines/index.json', siteUrl));
+    const engineIds = await fetchJson(new URL(engineIndexPath, siteUrl));
     if (!Array.isArray(engineIds) || !engineIds.every(id => typeof id === 'string')) {
-        throw new Error("engines/index.json isn't a list of strings");
+        throw new Error(`${engineIndexPath} isn't a list of strings`);
     }
 
     return engineIds;
@@ -47,7 +47,7 @@ async function fetchEngineIds(siteUrl: string): Promise<string[]> {
 
 async function loadEngine(id: string, engineIds: string[], siteUrl: string, policy?: WorkerPolicy): Promise<SiteEngine> {
     const workerUrl = policy?.createScriptURL(id) ?? formatWorkerUrl(id, engineIds, siteUrl);
-    const manifest = readManifest(await fetchJson(new URL(`engines/${id}/manifest.json`, siteUrl)));
+    const manifest = readManifest(await fetchJson(new URL(formatManifestPath(id), siteUrl)));
     if (manifest.id !== id) {
         throw new Error(`the manifest has the id '${manifest.id}'`);
     }

@@ -61,6 +61,14 @@ export interface Manifest {
     fileNote?: string;
 }
 
+/** The path of the engines' index from the site's root. */
+export const engineIndexPath = 'engines/index.json';
+
+/** Formats the path of an engine's manifest from the site's root. */
+export function formatManifestPath(id: string): string {
+    return `engines/${id}/manifest.json`;
+}
+
 /** The most bytes that a magic has. */
 export const maxMagicBytes = 16;
 

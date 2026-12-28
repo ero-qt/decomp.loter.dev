@@ -1,28 +1,8 @@
-import { parseTarget } from '#contract/document';
 import type { Description } from '#contract/engine';
+import type { FoundRow } from '../shared/engine';
 import type { ScriptFunction } from './document';
 import type { OpenFile } from './handlers';
 import { findRowScript, type ListedScript } from './rows';
-
-/** A row of an open file. */
-export interface FoundRow {
-    fileId: number;
-    file: OpenFile;
-    index: number;
-}
-
-/** Finds the row of a row target, or returns `undefined` for another target or a row that no open file has. */
-export function findTargetRow(files: Map<number, OpenFile>, target: string): FoundRow | undefined {
-    const parsed = parseTarget(target);
-    if (!('fileId' in parsed)) {
-        return undefined;
-    }
-
-    const { fileId, key: index } = parsed;
-    const file = files.get(fileId);
-
-    return file?.rows[index] && { fileId, file, index };
-}
 
 function writeFormat(dialect: ListedScript['dialect']): string {
     if (dialect === null) {
@@ -58,17 +38,9 @@ function listLines({ sourceStart, sourceEnd }: ScriptFunction, dialect: ListedSc
 
 /**
  * Describes a function with its declaration in the script's text, a script with its name and format, a resource with
- * its path and size, a folder with its path or the section of the resources with its name. Returns `null` for a target
- * that isn't a row of an open file.
+ * its path and size, a folder with its path or the section of the resources with its name.
  */
-export function describeTarget(files: Map<number, OpenFile>, target: string): Description | null {
-    const found = findTargetRow(files, target);
-    if (!found) {
-        return null;
-    }
-
-    const { file, index } = found;
-    const { name, detail, parent } = file.rows[index];
+export function describeRow({ file, row: { key: index, name, detail, parent } }: FoundRow<OpenFile>): Description {
     const script = findRowScript(file, index);
     if (!script) {
         return { text: name, container: null, facts: detail === '' ? [] : [['size', detail]], missingFile: null };

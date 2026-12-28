@@ -88,7 +88,7 @@ export function listTokens(fileId: number, source: string, game: OpenGame, key: 
 
     const declaredPlaces = new Set(places.values());
     for (const { token } of globalVariables.filter(({ token: name }) => !declaredPlaces.has(name))) {
-        add(token, 'variable', formatGlobalTarget({ fileId, game, name: token.text }));
+        add(token, 'variable', formatGlobalTarget({ fileId, file: game, name: token.text }));
     }
 
     const declarations: string[] = [];

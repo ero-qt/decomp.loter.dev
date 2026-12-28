@@ -65,7 +65,15 @@ test("lua engine lists an archive's folders by path, then its scripts by path wi
         ['resource', 'main.lua', -1],
         ['function', 'start', 19],
     ]);
-    expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
+    // a script's key is the key of the script before plus 1 and that script's size
+    const shapesKey = 3 + 1 + compiledForLuajit.length;
+    const mainKey = shapesKey + 1 + compiled.length;
+    expect(rows.map(row => row.key)).toEqual([
+        ...[0, 1, 2],
+        ...[0, 1, 2, 3, 4, 5, 6, 7].map(index => 3 + index),
+        ...[0, 1, 2, 3, 4, 5, 6, 7].map(index => shapesKey + index),
+        ...[mainKey, mainKey + 1],
+    ]);
     expect(rows.map(row => modifiersOf(row.flags))).toEqual(rows.map(row => (row.kind === 'resource' ? ['document'] : [])));
     expect(note).toBe('');
 });
@@ -91,7 +99,8 @@ test("lua engine lists an archive's other files by path with their sizes in a se
         ['resource', 'shapes.lua', '', 4, ['document']],
     ]);
     expect(rows.at(-2)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
-    expect(rows.map(row => row.key)).toEqual([...rows.keys()]);
+    expect(rows.slice(0, 6).map(row => row.key)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(rows.at(-2)!.key).toBe(5 + 1 + compiled.length);
     expect(note).toBe("1 script that the engine can't read not shown");
 });
 

@@ -40,19 +40,20 @@ function listLines({ sourceStart, sourceEnd }: ScriptFunction, dialect: ListedSc
  * Describes a function with its declaration in the script's text, a script with its name and format, a resource with
  * its path and size, a folder with its path or the section of the resources with its name.
  */
-export function describeRow({ file, row: { key: index, name, detail, parent } }: FoundRow<OpenFile>): Description {
-    const script = findRowScript(file, index);
+export function describeRow({ file, row: { key, name, detail, parent } }: FoundRow<OpenFile>): Description {
+    const script = findRowScript(file, key);
     if (!script) {
         return { text: name, container: null, facts: detail === '' ? [] : [['size', detail]], missingFile: null };
     }
 
     const container = file.rows[parent]?.name ?? null;
-    if (index === script.firstRow) {
+    const scriptKey = file.rows[script.firstRow].key;
+    if (key === scriptKey) {
         return { text: name, container, facts: listScriptFacts(script), missingFile: null };
     }
 
-    const { text, dialect, firstRow, functions } = script;
-    const described = functions[index - firstRow - 1];
+    const { text, dialect, functions } = script;
+    const described = functions[key - scriptKey - 1];
     const declaration = text.slice(described.start, described.parametersEnd);
 
     return { text: declaration, container, facts: listLines(described, dialect), missingFile: null };

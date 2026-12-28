@@ -18,7 +18,7 @@ async function readStrings(file: File): Promise<[text: string, user: string][]> 
     return (await engine.listStrings(fileId)).map(({ text, user }) => {
         const { key } = parseTarget(user!) as { fileId: number; key: number };
 
-        return [text, rows[key].name];
+        return [text, rows.find(row => row.key === key)!.name];
     });
 }
 
@@ -192,6 +192,7 @@ function listTexts(text: string): string[] {
         name: 'shapes.lua',
         folder: '',
         path: 'shapes.lua',
+        size: text.length,
         text,
         dialect: 'lua5.1',
         sourcePath: '',

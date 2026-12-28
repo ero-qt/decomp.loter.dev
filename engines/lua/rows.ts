@@ -19,9 +19,9 @@ export interface LuaRows {
 
 const numberFormat = new Intl.NumberFormat('en');
 
-/** Finds the script of a script's or a function's row, or returns `undefined` for the rows before the scripts. */
-export function findRowScript({ scripts }: LuaRows, index: number): ListedScript | undefined {
-    return scripts.findLast(({ firstRow }) => firstRow <= index);
+/** Finds the script of a script's or a function's row by its key, or returns `undefined` for a row before the scripts. */
+export function findRowScript({ rows, scripts }: LuaRows, key: number): ListedScript | undefined {
+    return scripts.findLast(({ firstRow }) => rows[firstRow].key <= key);
 }
 
 /** Lists the functions of a script by the end of their parameters, each with the index of its row. */
@@ -36,12 +36,15 @@ export function listFunctionRows({ firstRow, declarations }: ListedScript): Map<
  * folder with its whole path, then a row for each script, which has its own document, with a row for each of the
  * script's functions with a name after it. A function is below the nearest function around it that has a name, else
  * below the script.
+ *
+ * The keys of a script and its functions don't change when another script gets functions, because each script takes as
+ * many keys as its file has bytes.
  */
 export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
     const rows: Row[] = [];
 
-    function add(row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>, detail = ''): number {
-        return rows.push({ ...row, key: rows.length, detail, hiddenViews: 0 }) - 1;
+    function add(row: Pick<Row, 'kind' | 'flags' | 'name' | 'parent'>, detail = '', key = rows.length): number {
+        return rows.push({ ...row, key, detail, hiddenViews: 0 }) - 1;
     }
 
     if (resources.length > 0) {
@@ -55,13 +58,18 @@ export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
     // folder's path -> the index of the folder's row
     const folderRows = new Map(folders.map(name => [name, add({ kind: 'folder', flags: 0, name, parent: -1 })]));
 
+    let scriptKey = rows.length;
+
     const listed = scripts.map(script => {
         const parent = folderRows.get(script.folder) ?? -1;
-        const firstRow = add({ kind: 'resource', flags: flagsOf('', 'document'), name: script.name, parent });
-        for (const { name, parent: outer } of script.functions) {
+        const firstRow = add({ kind: 'resource', flags: flagsOf('', 'document'), name: script.name, parent }, '', scriptKey);
+        for (const [index, { name, parent: outer }] of script.functions.entries()) {
             // puts a function with the parent -1 below the script's row
-            add({ kind: 'function', flags: 0, name, parent: firstRow + 1 + outer });
+            add({ kind: 'function', flags: 0, name, parent: firstRow + 1 + outer }, '', scriptKey + 1 + index);
         }
+
+        // leaves enough keys for the script's functions because each takes at least 1 byte of the script
+        scriptKey += 1 + script.size;
 
         const declaration = { start: 0, nameStart: 0, nameLength: 0, parametersEnd: 0, end: script.text.length };
 

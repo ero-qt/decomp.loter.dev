@@ -1,6 +1,6 @@
 import { formatTarget } from '#contract/document';
 import { EngineError } from '#contract/reply';
-import { findDocumentRow, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
 import type { QuickPickItem } from 'vscode';
 import { vscode } from './api';
 import { listNames } from './candidates';
@@ -8,7 +8,7 @@ import type { RowDocuments } from './documents';
 import type { OpenFile, OpenFiles } from './files';
 import { type ScoredMatch, scoreMatches, sortMatches } from './matches';
 import { isBlank, isInPlace, matchesRow, parseQuery, type SymbolQuery } from './query';
-import { findRowIndex, symbolKinds } from './rows';
+import { symbolKinds } from './rows';
 import { type Candidate, escapeIcons, listStrings, locateCandidate } from './search';
 
 const maxResults = 500;

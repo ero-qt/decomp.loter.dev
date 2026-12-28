@@ -1,5 +1,5 @@
 import { EngineError, failed, ok, type Reply, unwrap } from '#contract/reply';
-import type { Row } from '#contract/rows';
+import { findRowIndex, type Row } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { modifiersOf } from '#contract/symbols';
 
@@ -40,7 +40,7 @@ export function findDocumentRowReply(
     views: string[],
     refusals: Refusals,
 ): Reply<Row> {
-    const row = file.rows.find(found => found.key === key);
+    const row = file.rows[findRowIndex(file.rows, key)];
     if (!views.includes(view)) {
         return refusals.view(view);
     }

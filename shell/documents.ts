@@ -1,7 +1,7 @@
 import { formatTarget, parseTarget } from '#contract/document';
 import type { View } from '#contract/manifest';
 import { CanceledError } from '#contract/reply';
-import { findDocumentRow, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
 import { kinds } from '#contract/symbols';
 import type {
     CancellationToken,
@@ -19,7 +19,6 @@ import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-r
 import type { SiteEngine } from './engines';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
 import { createPositionFinder } from './lines';
-import { findRowIndex } from './rows';
 import { listTabs, readTabUri } from './tabs';
 import { findDeclarations, readTokenModifiers } from './tokens';
 

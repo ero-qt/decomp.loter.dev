@@ -348,5 +348,5 @@ test('lua engine follows `require` again after a canceled search', async () => {
         mock.restore();
     }
 
-    expect((await handlers.read(1, 0, 'lua', signal)).value!.targets).toEqual(['1:0', '1:1', '1:2']);
+    expect((await handlers.read(1, 0, 'lua', signal)).value!.targets).toEqual(['1:0', '1:11', '1:12']);
 });

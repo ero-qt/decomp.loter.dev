@@ -14,8 +14,9 @@ const connect = useLuaEngine();
 async function openFile(file: File): Promise<(name: string) => Promise<string[]>> {
     const engine = connect();
     const fileId = await engine.open(file.name, file);
-    const names = readRows(await engine.list(fileId)).map(row => row.name);
-    const targets = names.map((_, key) => formatTarget({ fileId, key }));
+    const rows = readRows(await engine.list(fileId));
+    const names = rows.map(row => row.name);
+    const targets = rows.map(({ key }) => formatTarget({ fileId, key }));
 
     return async name => {
         const references = await engine.findReferences(targets[names.indexOf(name)], 'lua');
@@ -106,7 +107,7 @@ test('lua engine finds the users of a function again after a cancel', async () =
         mock.restore();
     }
 
-    expect((await handlers.findReferences('1:1', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:2', '1:3']);
+    expect((await handlers.findReferences('1:1', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:11', '1:15']);
 });
 
 test('lua engine parses no script again to find the users of a second function', async () => {
@@ -118,14 +119,14 @@ test('lua engine parses no script again to find the users of a second function',
     const parse = spyOn(luaparse, 'parse');
 
     try {
-        expect((await handlers.findReferences('1:2', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:3']);
+        expect((await handlers.findReferences('1:2', 'lua', signal)).value!.map(({ user }) => user)).toEqual(['1:22']);
         expect(await handlers.findReferences('1:1', 'lua', signal)).toEqual(first);
         expect(parse).not.toHaveBeenCalled();
     } finally {
         mock.restore();
     }
 
-    expect(first.value!.map(({ user }) => user)).toEqual(['1:3', '1:4']);
+    expect(first.value!.map(({ user }) => user)).toEqual(['1:22', '1:32']);
 });
 
 test('lua engine finds the users in the file that opens with the id of a closed file', async () => {
@@ -143,7 +144,7 @@ test('lua engine finds the users in the file that opens with the id of a closed 
         await handlers.close(1, signal);
     }
 
-    expect(users).toEqual([['1:2', '1:3'], ['1:3']]);
+    expect(users).toEqual([['1:11', '1:15'], ['1:12']]);
 });
 
 test('lua engine finds the script of a file with 1 script as the user of its function', async () => {
@@ -179,7 +180,7 @@ test('lua engine parses no script to find the users of a folder or a resource', 
             expect(parse, kind).not.toHaveBeenCalled();
         }
 
-        await handlers.findReferences(formatTarget({ fileId: 1, key: rows.findIndex(row => row.kind === 'function') }), 'lua', signal);
+        await handlers.findReferences(formatTarget({ fileId: 1, key: rows.find(row => row.kind === 'function')!.key }), 'lua', signal);
         expect(parse).toHaveBeenCalled();
     } finally {
         mock.restore();

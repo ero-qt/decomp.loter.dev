@@ -1,7 +1,9 @@
 import { readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
+import type { Script } from './files';
 import { files } from './fixture';
+import { listRows } from './rows';
 import { compileSource, replaceSourceName, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
@@ -38,6 +40,23 @@ async function listFile(file: File): Promise<Row[]> {
     await engine.close(fileId);
 
     return readRows(listing);
+}
+
+// creates a script of 40 bytes with 1 function for each name
+function createScript(name: string, functionNames: string[]): Script {
+    const declaration = { start: 0, nameStart: 0, nameLength: 0, parametersEnd: 0, end: 0 };
+
+    return {
+        name,
+        folder: 'libs',
+        path: `libs/${name}`,
+        size: 40,
+        text: '',
+        dialect: null,
+        sourcePath: '',
+        functions: functionNames.map(functionName => ({ ...declaration, name: functionName, parent: -1, sourceStart: 0, sourceEnd: 0 })),
+        incompleteCount: 0,
+    };
 }
 
 // joins the names from the script down to each row, like `shapes.lua > makeCounter`
@@ -138,4 +157,18 @@ test('lua engine only replaces the extension .luac in the name of a stripped fil
     const scripts = await Promise.all(names.map(async name => (await listFile(new File([files.lua51Stripped], name)))[0].name));
 
     expect(scripts).toEqual(['SHAPES.lua', 'shapes.luac.bak', 'shapes']);
+});
+
+test("listRows keeps the keys of a script's functions when an earlier script gets functions", () => {
+    const player = createScript('player.lua', ['jump', 'run']);
+    const listKeys = (functionNames: string[]) => {
+        const { rows } = listRows([createScript('main.lua', functionNames), player], [{ name: 'icon.png', size: 5 }]);
+
+        return rows.map(({ name, key }) => [name, key]);
+    };
+
+    const before = [['Resources', 0], ['icon.png', 1], ['libs', 2], ['main.lua', 3]];
+    const after = [['player.lua', 44], ['jump', 45], ['run', 46]];
+    expect(listKeys([])).toEqual([...before, ...after]);
+    expect(listKeys(['load', 'draw'])).toEqual([...before, ['load', 4], ['draw', 5], ...after]);
 });

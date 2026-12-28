@@ -16,6 +16,8 @@ export interface Script {
     folder: string;
     /** The file's whole path in the archive, like `hump/timer.luac`, or the file's name outside an archive. */
     path: string;
+    /** The size in bytes of the file or of the script's entry in the archive. */
+    size: number;
     /** The plain source, or the decompiled text of bytecode. */
     text: string;
     /** The bytecode's format as unluac-js writes it, like `lua5.1` or `luajit`, or `null` for plain source. */
@@ -98,7 +100,14 @@ async function decompileScript(bytes: Uint8Array, loadDecompiler: LoadDecompiler
     const { source: text, dialect, protos, failedProtos } = await decompile(bytes);
     const functions = listCompiledFunctions(text, protos);
 
-    return { text, dialect, sourcePath: findSourcePath(protos[0].name), functions, incompleteCount: failedProtos.length };
+    return {
+        size: bytes.length,
+        text,
+        dialect,
+        sourcePath: findSourcePath(protos[0].name),
+        functions,
+        incompleteCount: failedProtos.length,
+    };
 }
 
 // decodes plain source without a byte order mark and with the line ends that a document needs
@@ -106,7 +115,7 @@ function readSource(bytes: Uint8Array): Omit<Script, 'name' | 'folder' | 'path'>
     const source = sourceDecoder.decode(bytes).replace(/\r\n?/g, '\n');
     const text = source === '' || source.endsWith('\n') ? source : `${source}\n`;
 
-    return { text, dialect: null, sourcePath: '', functions: listSourceFunctions(text), incompleteCount: 0 };
+    return { size: bytes.length, text, dialect: null, sourcePath: '', functions: listSourceFunctions(text), incompleteCount: 0 };
 }
 
 function writeIncomplete(scripts: Script[]): string {

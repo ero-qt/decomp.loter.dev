@@ -189,6 +189,24 @@ test("createEngine finds a target's row and passes the text of a symbol outside 
     }
 });
 
+test("createEngine finds a row by its key in a file whose keys aren't the rows' indexes", async () => {
+    const rows = listRows(['a.txt', 'b.txt', 'c.txt']).map((row, index) => ({ ...row, key: [2, 5, 9][index] }));
+    const handlers = await openFiles([], { open: async (_, name) => ok({ name, note: '', rows }) });
+
+    for (const { key, name } of rows) {
+        expect(await handlers.read(1, key, 'text', signal)).toEqual(ok(writeTokens(`${name}\n`, [], [])));
+        expect(await handlers.describe(`1:${key}`, 'text', signal)).toMatchObject({ value: { text: name } });
+        expect(await handlers.findReferences(`1:${key}`, 'text', signal)).toEqual(ok([{ user: `first.list ${name}`, ranges: null }]));
+        expect(await handlers.resolve(`1:${key}`, signal)).toEqual(ok(`1:${key}`));
+    }
+
+    // the index of a row that has another key
+    expect(await handlers.read(1, 1, 'text', signal)).toEqual(failed("first.list doesn't have a symbol with the key 1."));
+    expect(await handlers.describe('1:1', 'text', signal)).toEqual(ok(null));
+    expect(await handlers.findReferences('1:1', 'text', signal)).toEqual(ok([]));
+    expect(await handlers.resolve('1:1', signal)).toEqual(ok(null));
+});
+
 test("createEngine doesn't find a symbol outside the open files for an engine without parts for one", async () => {
     const handlers = await openFiles();
 

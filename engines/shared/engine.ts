@@ -1,11 +1,11 @@
 import { type Document, parseTarget } from '#contract/document';
 import type { Description, Reference, StringUse } from '#contract/engine';
 import { ok, type Reply, unwrap } from '#contract/reply';
-import { type Row, writeRows } from '#contract/rows';
+import { findRowIndex, type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { findDocumentRowReply, type Refusals, refuseEngineErrors, useFile } from './refusals';
 
-/** An open file, whose rows have their indexes as their keys. */
+/** An open file with its rows. */
 export interface EngineFile {
     name: string;
     rows: Row[];
@@ -72,7 +72,7 @@ export function createEngine<File extends EngineFile>(parts: EngineParts<File>):
 
         const { fileId, key } = parsed;
         const file = files.get(fileId);
-        const row = file?.rows[key];
+        const row = file?.rows[findRowIndex(file.rows, key)];
 
         return file && row && useRow({ fileId, file, row });
     }

@@ -1,7 +1,7 @@
 import type { Row } from '#contract/rows';
 import { type Accessibility, flagsOf, type Kind, type Modifier } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { compareRows, findRowIndex, writeTooltip } from './rows';
+import { compareRows, writeTooltip } from './rows';
 
 function createRow(kind: Kind, name: string, detail = '', accessibility: Accessibility = 'public', ...modifiers: Modifier[]): Row {
     return { kind, flags: flagsOf(accessibility, ...modifiers), parent: -1, key: 0, name, detail, hiddenViews: 0 };
@@ -95,10 +95,4 @@ test("writeTooltip writes a row's accessibility, static mark, name and detail", 
 
 test('writeTooltip writes only the name of a row without an accessibility, a static mark or a detail', () => {
     expect(writeTooltip(createRow('namespace', 'Drawing', '', ''))).toBe('Drawing');
-});
-
-test("findRowIndex finds the index of the first row with each key and -1 for a key that isn't a row's key", () => {
-    const rows = [5, 3, 9, 3].map(key => ({ ...createRow('class', `Class${key}`), key }));
-
-    expect([5, 3, 9, 4].map(key => findRowIndex(rows, key))).toEqual([0, 1, 2, -1]);
 });

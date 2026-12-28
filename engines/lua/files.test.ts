@@ -7,7 +7,7 @@ import * as unluac from 'unluac-js';
 import { zipFile } from '../shared/zip-testing';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
-import { breakReads, packGame, useLuaEngine } from './testing';
+import { breakReads, packGame, startInThreadDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 const compiled = await files.lua51.bytes();
@@ -30,7 +30,7 @@ async function listNames(entries: Record<string, string | Uint8Array>): Promise<
 
 // opens the archive and returns the refusal, or `undefined` for an archive that opens
 async function readRefusal(file: File): Promise<string | undefined> {
-    return (await createLuaHandlers().open(1, file.name, file, signal)).error;
+    return (await createLuaHandlers(startInThreadDecompiler).open(1, file.name, file, signal)).error;
 }
 
 test("lua engine lists an archive's folders by path, then its scripts by path with their functions", async () => {
@@ -86,7 +86,6 @@ test("lua engine lists an archive's other files by path with their sizes in a se
         'libs/shapes.luac': compiled,
         'images/player.png': 'an image',
         '__MACOSX/images/._player.png': 'attributes',
-        'broken.lua': broken,
         'data/levels': '',
     });
 
@@ -101,7 +100,7 @@ test("lua engine lists an archive's other files by path with their sizes in a se
     expect(rows.at(-2)).toMatchObject({ kind: 'resource', name: 'main.lua', detail: '', parent: -1 });
     expect(rows.slice(0, 6).map(row => row.key)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(rows.at(-2)!.key).toBe(5 + 1 + compiled.length);
-    expect(note).toBe("1 script that the engine can't read not shown");
+    expect(note).toBe('');
 });
 
 test("lua engine keeps an archive's folder with the name Resources apart from the section of the other files", async () => {
@@ -177,21 +176,26 @@ for (const { title, source, text } of [
     });
 }
 
-test("lua engine counts an archive's scripts that it can't read in the note and lists the others", async () => {
+test("lua engine counts an archive's scripts that it can't read in the note and marks their rows", async () => {
     const first = await listGame({ 'main.lua': 'return 1', 'broken.lua': broken });
     const second = await listGame({ 'main.lua': compiled, 'broken.lua': broken, 'libs/broken.luac': broken });
 
-    expect(first.note).toBe("1 script that the engine can't read not shown");
-    expect(first.rows.map(row => row.name)).toEqual(['main.lua']);
-    expect(second.note).toBe("2 scripts that the engine can't read not shown");
-    expect(second.rows[0].name).toBe('main.lua');
+    expect(first.note).toBe("1 script isn't decompiled");
+    expect(first.rows.map(({ name, detail }) => [name, detail])).toEqual([['broken.lua', 'not decompiled'], ['main.lua', '']]);
+    expect(second.note).toBe("2 scripts aren't decompiled");
+    expect(second.rows.slice(0, 4).map(({ name, detail, parent }) => [name, detail, parent])).toEqual([
+        ['libs', '', -1],
+        ['broken.lua', 'not decompiled', -1],
+        ['broken.lua', 'not decompiled', 0],
+        ['main.lua', '', -1],
+    ]);
 });
 
 test("lua engine writes the scripts that it can't read before the functions with an error in the note", async () => {
     const damaged = await (await breakReads('function first(list, key) return list[key] end')).bytes();
     const { note } = await listGame({ 'a.lua': damaged, 'b.lua': damaged, 'broken.lua': broken });
 
-    expect(note).toBe("1 script that the engine can't read not shown; 2 functions aren't complete");
+    expect(note).toBe("1 script isn't decompiled; 2 functions aren't complete");
 });
 
 test("lua engine leaves out an archive's scripts over 16 MB in all and counts them in the note", async () => {
@@ -211,30 +215,26 @@ test('lua engine counts a single script over 16 MB as over the limit and refuses
     expect(await readRefusal(packGame({ 'large.lua': large }))).toBe("The engine can't read game.love: large.lua has more than 16 MB.");
 });
 
-test("lua engine doesn't count a script that it can't read toward the limit of 16 MB", async () => {
+test('lua engine counts a script that the decompiler refuses toward the limit of 16 MB but not a damaged entry of the zip file', async () => {
     const megabyte = 1024 * 1024;
-    const { note, rows } = await listGame({
-        'broken.lua': Buffer.concat([broken, Buffer.alloc(10 * megabyte, 0xff)]),
-        'main.lua': `--${' '.repeat(8 * megabyte)}\n`,
+    const source = Buffer.from(`--${' '.repeat(8 * megabyte)}\n`);
+    const refused = Buffer.concat([broken, Buffer.alloc(10 * megabyte, 0xff)]);
+    const openWith = async (entry: Parameters<typeof zipFile>[0][number]) => {
+        const engine = connect();
+        const zip = zipFile([entry, { name: 'main.lua', bytes: source }]);
+        const { note, ...rows } = await engine.list(await engine.open('game.love', new File([zip], 'game.love')));
+
+        return { names: readRows(rows).map(row => row.name), note };
+    };
+
+    expect(await openWith({ name: 'broken.lua', bytes: refused })).toEqual({
+        names: ['broken.lua'],
+        note: "1 script over the limit of 16 MB for all scripts not shown; 1 script isn't decompiled",
     });
-
-    expect(rows.map(row => row.name)).toEqual(['main.lua']);
-    expect(note).toBe("1 script that the engine can't read not shown");
-});
-
-test("lua engine counts an archive's encrypted scripts, scripts with another compression and damaged scripts as unreadable", async () => {
-    const bytes = Buffer.from('return 1');
-    const zip = zipFile([
-        { name: 'encrypted.lua', bytes, flags: 1 },
-        { name: 'lzma.lua', bytes, method: 14 },
-        { name: 'main.lua', bytes },
-        { name: 'short.lua', bytes, size: 1 },
-    ]);
-    const engine = connect();
-    const { note, ...rows } = await engine.list(await engine.open('game.love', new File([zip], 'game.love')));
-
-    expect(readRows(rows).map(row => row.name)).toEqual(['main.lua']);
-    expect(note).toBe("3 scripts that the engine can't read not shown");
+    expect(await openWith({ name: 'broken.lua', bytes: refused, flags: 1 })).toEqual({
+        names: ['broken.lua', 'main.lua'],
+        note: "1 script isn't decompiled",
+    });
 });
 
 test('lua engine opens the document of each script when scripts have the same name in the tree', async () => {
@@ -268,11 +268,10 @@ test('lua engine opens 2 archives and a bytecode file at once with their own scr
     expect(names).toEqual([['a.lua', 'b.lua'], ['shapes.lua'], ['c.lua', 'd.lua']]);
 });
 
-test('lua engine refuses an archive without a script, with only broken scripts or with a damaged zip file', async () => {
+test('lua engine refuses an archive without a script or with a damaged zip file', async () => {
     const zip = await packGame({ 'main.lua': 'return 1' }).bytes();
 
     expect(await readRefusal(packGame({ 'readme.md': 'A text file.' }))).toBe("game.love doesn't have a Lua script.");
-    expect(await readRefusal(packGame({ 'main.lua': broken }))).toStartWith("The engine can't read game.love: unexpected end of input at offset ");
     expect(await readRefusal(new File([zip.slice(0, 40)], 'game.love'))).toBe("game.love: The file isn't a zip file.");
 });
 
@@ -291,7 +290,7 @@ test('lua engine only loads the decompiler for an archive with a compiled script
 });
 
 test('lua engine stops opening an archive once its signal aborts', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startInThreadDecompiler);
     const game = packGame({ 'a.lua': compiled, 'b.lua': compiled });
     const controller = new AbortController();
     const decompile = spyOn(unluac, 'decompileRich').mockImplementation(async () => {
@@ -302,7 +301,7 @@ test('lua engine stops opening an archive once its signal aborts', async () => {
     try {
         await expect(handlers.open(1, game.name, game, AbortSignal.abort())).rejects.toThrow('aborted');
         expect(decompile).not.toHaveBeenCalled();
-        await expect(handlers.open(1, game.name, game, controller.signal)).rejects.toThrow('aborted');
+        await expect(handlers.open(1, game.name, game, controller.signal)).rejects.toThrow('canceled');
         expect(decompile).toHaveBeenCalledTimes(1);
         expect(await handlers.list(1, signal)).toEqual(failed("The Lua engine doesn't have an open file with the id 1."));
     } finally {
@@ -310,25 +309,21 @@ test('lua engine stops opening an archive once its signal aborts', async () => {
     }
 });
 
-test('lua engine stops opening an archive for an abort that arrives while the engine decompiles a script', async () => {
+test('lua engine stops opening an archive for an abort that arrives while the engine reads the scripts', async () => {
+    const handlers = createLuaHandlers(startInThreadDecompiler);
     const controller = new AbortController();
-    const scripts = ['a.lua', 'b.lua', 'c.lua'].map(name => ({ name, bytes: compiled, stored: true }));
-    const decompile = spyOn(unluac, 'decompileRich').mockImplementation(async () => {
-        // arrives in the next turn of the message loop, like the message that stops the engine from opening a file
-        setTimeout(() => controller.abort());
-        throw new unluac.UnluacError('test', 'not decompiled');
-    });
+    const scripts = ['a.lua', 'b.lua', 'c.lua'].map(name => ({ name, bytes: Buffer.from('return 1'), stored: true }));
     // makes each script take a second
     let time = 0;
     const now = spyOn(performance, 'now').mockImplementation(() => (time += 1000));
 
     try {
-        const opened = createLuaHandlers().open(1, 'game.love', new File([zipFile(scripts)], 'game.love'), controller.signal);
+        const opened = handlers.open(1, 'game.love', new File([zipFile(scripts)], 'game.love'), controller.signal);
+        // arrives in the next turn of the message loop, like the message that stops the engine from opening a file
+        setTimeout(() => controller.abort());
 
         await expect(opened).rejects.toThrow('aborted');
-        expect(decompile).toHaveBeenCalledTimes(1);
     } finally {
         now.mockRestore();
-        decompile.mockRestore();
     }
 });

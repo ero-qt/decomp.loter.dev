@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A LÖVE game opens when 1 of its scripts crashes the decompiler, takes longer than 2 minutes or can't be read. The script keeps its row, and its document says what happened.
+
 ## [1.8.1] - 2026-12-28
 
 ### Fixed

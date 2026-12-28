@@ -137,6 +137,19 @@ test('loadEngines connects an engine with the memory limit and linked files of i
     });
 });
 
+test('loadEngines connects an engine with the time limit of its manifest and with the default limit without one', async () => {
+    const connectEngine = spyOn(queue, 'connectEngine');
+    serveSite({
+        'engines/index.json': ['fake', 'other'],
+        'engines/fake/manifest.json': { ...fakeManifest, timeLimitMs: 150000 },
+        'engines/other/manifest.json': { ...fakeManifest, id: 'other' },
+    });
+
+    await loadEngines(siteUrl);
+
+    expect(connectEngine.mock.calls.map(([, options]) => options.timeLimitMs)).toEqual([150000, 120000]);
+});
+
 test('loadEngines connects an engine with the cancel limit of its manifest and with the default limit without one', async () => {
     const connectEngine = spyOn(queue, 'connectEngine');
     serveSite({

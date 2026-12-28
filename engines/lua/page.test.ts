@@ -146,6 +146,27 @@ test('dropped LÖVE game lists its folder, resources and scripts and only opens 
     expect(violations).toEqual([]);
 }, testTimeoutMs);
 
+test('dropped LÖVE game keeps a script that the decompiler refuses and opens its document with the reason', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({ 'main.lua': await fixture.file.bytes(), 'player.lua': await fixture.broken.bytes() });
+
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+
+    const expected = ["game.love 1 script isn't decompiled", 'main.lua', 'player.lua not decompiled'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+
+    const reason = "-- The decompiler can't read player.lua: unexpected end of input at offset ";
+    await findRow(page, 'player.lua').click();
+    await waitForTabs(page, 'About', 'main.lua', 'player.lua');
+    expect(await readUntil(async () => (await readLines(page))[0]?.startsWith(reason), true)).toBe(true);
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
 test('F12 on a call in a LÖVE game opens the script with the function and Shift+F12 lists the calls', async () => {
     const { page, violations } = await openWorkbench();
     const game = packGame({

@@ -6,7 +6,7 @@ import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { files } from './fixture';
 import { createLuaHandlers } from './handlers';
-import { compileSource, packGame, useLuaEngine } from './testing';
+import { compileSource, packGame, startDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -86,7 +86,7 @@ test('lua engine finds the scripts that use a function under another name', asyn
 });
 
 test('lua engine finds the users of a function again after a cancel', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'function f() end', 'b.lua': 'f()', 'c.lua': 'f()' });
     await handlers.open(1, game.name, game, signal);
@@ -111,7 +111,7 @@ test('lua engine finds the users of a function again after a cancel', async () =
 });
 
 test('lua engine parses no script again to find the users of a second function', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'function f() end function g() end', 'b.lua': 'f() local x = g', 'c.lua': 'f()' });
     await handlers.open(1, game.name, game, signal);
@@ -130,7 +130,7 @@ test('lua engine parses no script again to find the users of a second function',
 });
 
 test('lua engine finds the users in the file that opens with the id of a closed file', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const games = [
         packGame({ 'a.lua': 'function f() end', 'b.lua': 'f()', 'c.lua': 'f()' }),
@@ -167,7 +167,7 @@ test('lua engine finds no user of a script that no script requires, a folder, a 
 });
 
 test('lua engine parses no script to find the users of a folder or a resource', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'libs/a.lua': 'function f() end', 'main.lua': 'f()', 'image.png': 'an image' });
     await handlers.open(1, game.name, game, signal);

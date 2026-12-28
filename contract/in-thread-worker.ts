@@ -1,6 +1,7 @@
 import { type EngineHandlers, serveEngine, type WorkerMessage, type WorkerPort, type WorkerRequest } from './serve';
 
-const RealWorker = globalThis.Worker;
+/** The global `Worker` before `useInThreadWorker` replaces it, for a worker that a test runs in a thread of its own. */
+export const RealWorker = globalThis.Worker;
 
 function refuseWorker(): never {
     throw new Error("the in-thread worker doesn't have handlers because the test didn't call useInThreadWorker");

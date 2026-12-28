@@ -4,6 +4,7 @@ import type { EngineHandlers } from '#contract/serve';
 import { expect, test } from 'bun:test';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
+import { startDecompiler, startInThreadDecompiler } from './testing';
 
 const signal = new AbortController().signal;
 
@@ -23,7 +24,7 @@ async function openDamaged(handlers: EngineHandlers, bytes: Uint8Array<ArrayBuff
 
 for (const file of [files.lua51, files.lua54, files.luajit]) {
     test(`lua engine refuses ${file.name} cut off after any byte and opens the next file`, async () => {
-        const handlers = createLuaHandlers();
+        const handlers = createLuaHandlers(startInThreadDecompiler);
         const bytes = await file.bytes();
 
         for (let length = 0; length < bytes.length; length++) {
@@ -37,7 +38,7 @@ for (const file of [files.lua51, files.lua54, files.luajit]) {
     }, 60000);
 
     test(`lua engine reads or refuses ${file.name} with any single byte changed and opens the next file`, async () => {
-        const handlers = createLuaHandlers();
+        const handlers = createLuaHandlers(startInThreadDecompiler);
         const bytes = await file.bytes();
 
         for (let index = 0; index < bytes.length; index++) {
@@ -53,3 +54,14 @@ for (const file of [files.lua51, files.lua54, files.luajit]) {
         expect(await handlers.open(2, fixture.file.name, fixture.file, signal)).toEqual(ok(undefined));
     }, 60000);
 }
+
+test("lua engine refuses damaged files in the decompiler's own worker and opens the next file", async () => {
+    const handlers = createLuaHandlers(startDecompiler);
+    const bytes = await fixture.file.bytes();
+
+    for (const length of [4, 12, 200, bytes.length - 1]) {
+        expect(await openDamaged(handlers, bytes.slice(0, length))).toMatch(/^The engine can't read damaged\.luac: ./);
+    }
+
+    expect(await handlers.open(2, fixture.file.name, fixture.file, signal)).toEqual(ok(undefined));
+});

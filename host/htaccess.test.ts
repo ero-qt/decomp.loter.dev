@@ -10,7 +10,7 @@ const scriptFiles = ['a.php', 'A.PHP', 'a.php3', 'a.php8', 'a.phtml', 'a.phar', 
 // the files whose names stay the same from build to build, with their brotli copies
 const lastingNames = new RegExp(
     '^/(index\\.html|404\\.html|favicon\\.svg|robots\\.txt|sitemap\\.xml|balance\\.json|third-party-notices\\.txt'
-        + '|engines/index\\.json|engines/[^/]+/(manifest\\.json|worker\\.js)'
+        + '|engines/index\\.json|engines/[^/]+/(manifest\\.json|(part-)?worker\\.js)'
         + '|engines/(dotnet|gamemaker)/(_framework/dotnet\\.js|THIRD-PARTY-NOTICES\\.TXT)|engines/lua/unluac_wasm\\.js'
         + '|engines/native/(module\\.json|source/.+))(\\.br)?$',
 );

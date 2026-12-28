@@ -44,6 +44,11 @@ export interface Manifest {
     /** The size in bytes of the worker's wasm memory above which the page stops the worker after a call. */
     memoryLimitBytes?: number;
     /**
+     * The milliseconds that a call may run before the page stops the worker, for an engine that stops a long step by
+     * itself, like decompiling a script, and then replies. The page's own limit applies without it.
+     */
+    timeLimitMs?: number;
+    /**
      * The milliseconds that a canceled call may block the next call before the page restarts the worker, for an engine
      * whose call can't stop in the middle, like a decompile. The page's own limit applies without it.
      */
@@ -176,6 +181,7 @@ const manifestKeys = [
     'unlistedView',
     'showsParentOnTabs',
     'memoryLimitBytes',
+    'timeLimitMs',
     'cancelLimitMs',
     'repliesDuringReads',
     'priority',
@@ -232,6 +238,7 @@ export function readManifest(value: unknown): Manifest {
         unlistedView: manifest.unlistedView === undefined ? undefined : readView(manifest.unlistedView, views.length),
         showsParentOnTabs: readOptionalBoolean(manifest.showsParentOnTabs, 'showsParentOnTabs'),
         memoryLimitBytes: readOptionalPositiveInteger(manifest.memoryLimitBytes, 'memoryLimitBytes'),
+        timeLimitMs: readOptionalPositiveInteger(manifest.timeLimitMs, 'timeLimitMs'),
         cancelLimitMs: readOptionalPositiveInteger(manifest.cancelLimitMs, 'cancelLimitMs'),
         repliesDuringReads: readOptionalBoolean(manifest.repliesDuringReads, 'repliesDuringReads'),
         priority: readOptionalInteger(manifest.priority, 'priority'),

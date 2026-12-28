@@ -1,30 +1,24 @@
-import type { WorkerMessage } from '#contract/serve';
+import { connectEngine } from '#contract/queue';
+import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { fixture } from './fixture';
 
-const workerPath = fileURLToPath(new URL('../../artifacts/site/engines/lua/worker.js', import.meta.url));
+const siteFolder = new URL('../../artifacts/site/engines/lua/', import.meta.url);
 
-test("built worker replies with the size of the decompiler's memory after it opens a file", async () => {
-    const worker = new Worker(workerPath, { type: 'module' });
-    const { promise, resolve } = Promise.withResolvers<WorkerMessage>();
-    worker.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
-        if ('ready' in data) {
-            worker.postMessage({ method: 'open', args: [1, fixture.file.name, fixture.file] });
-        } else {
-            resolve(data);
-        }
-    };
+test("built worker decompiles a file in the decompiler's built worker and lists its functions", async () => {
+    const engine = connectEngine(fileURLToPath(new URL('worker.js', siteFolder)), { timeLimitMs: 60000, cancelLimitMs: 1000 });
+    const fileId = await engine.open(fixture.file.name, fixture.file);
+    const names = readRows(await engine.list(fileId)).map(row => row.name);
+    await engine.close(fileId);
 
-    const message = await promise;
-    worker.terminate();
-
-    expect(message).toEqual({ reply: { value: undefined }, wasmMemoryBytes: expect.any(Number) });
-    expect('wasmMemoryBytes' in message && message.wasmMemoryBytes).toBeGreaterThan(1024 * 1024);
+    expect(names).toEqual(['shapes.lua', 'multiply', 'sum', 'Shape.new', 'Shape.area', 'Shape.scale', 'makeCounter', 'describe']);
 });
 
-test("built worker doesn't have a path of the machine that built it", async () => {
-    const script = await Bun.file(workerPath).text();
+for (const name of ['worker.js', 'part-worker.js']) {
+    test(`built ${name} doesn't have a path of the machine that built it`, async () => {
+        const script = await Bun.file(new URL(name, siteFolder)).text();
 
-    expect(script.includes(process.cwd())).toBe(false);
-});
+        expect(script.includes(process.cwd())).toBe(false);
+    });
+}

@@ -12,7 +12,11 @@ function writeFormat(dialect: ListedScript['dialect']): string {
     return dialect === 'luajit' ? 'LuaJIT' : dialect.replace('lua', 'Lua ');
 }
 
-function listScriptFacts({ dialect, sourcePath }: ListedScript): Description['facts'] {
+function listScriptFacts({ dialect, sourcePath, missingReason }: ListedScript): Description['facts'] {
+    if (missingReason !== null) {
+        return [];
+    }
+
     const facts: Description['facts'] = [['format', writeFormat(dialect)]];
     if (sourcePath !== '') {
         facts.push(['source', sourcePath]);

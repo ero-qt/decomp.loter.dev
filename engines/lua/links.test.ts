@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { createLuaHandlers } from './handlers';
-import { compileSource, packGame, readLinks, useLuaEngine } from './testing';
+import { compileSource, packGame, readLinks, startDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -238,7 +238,7 @@ test("lua engine only searches a game's scripts for global functions with the fi
     const parse = spyOn(luaparse, 'parse');
 
     try {
-        const handlers = createLuaHandlers();
+        const handlers = createLuaHandlers(startDecompiler);
         const { signal } = new AbortController();
         const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f()' });
         await handlers.open(1, game.name, game, signal);
@@ -257,7 +257,7 @@ test("lua engine only searches a game's scripts for global functions with the fi
 });
 
 test('lua engine starts the search for global functions again after a cancel', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f = nil' });
     await handlers.open(1, game.name, game, signal);
@@ -282,7 +282,7 @@ test('lua engine starts the search for global functions again after a cancel', a
 });
 
 test('lua engine reads a document while another first read of the game is canceled', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f()' });
     await handlers.open(1, game.name, game, signal);

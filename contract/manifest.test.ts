@@ -34,6 +34,14 @@ test("readManifest returns a memory limit and refuses one that isn't a positive 
     }
 });
 
+test("readManifest returns a time limit and refuses one that isn't a positive whole number", () => {
+    expect(readManifest({ ...manifest, timeLimitMs: 150000 }).timeLimitMs).toBe(150000);
+    expect(readManifest(manifest).timeLimitMs).toBeUndefined();
+    for (const timeLimitMs of [0, -1, 1.5, 2 ** 53, '1000']) {
+        expect(() => readManifest({ ...manifest, timeLimitMs })).toThrow("timeLimitMs isn't a positive whole number");
+    }
+});
+
 test("readManifest returns a cancel limit and refuses one that isn't a positive whole number", () => {
     expect(readManifest({ ...manifest, cancelLimitMs: 10000 }).cancelLimitMs).toBe(10000);
     expect(readManifest(manifest).cancelLimitMs).toBeUndefined();

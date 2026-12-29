@@ -21,6 +21,23 @@ interface ResultItem extends QuickPickItem {
     candidate: Candidate;
 }
 
+/** An open file that the picker searches, with the matches of the file's last search. */
+interface SearchedFile {
+    file: OpenFile;
+    matches: ScoredMatch<Candidate>[];
+    /** Whether the file's search still runs or the file's listing was partial. */
+    isBusy: boolean;
+    /** The count of the file's searches for the query, because only the last one's matches show up. */
+    searchCount: number;
+}
+
+// compares the targets because 2 listings of a file have the same row at different indexes
+function isSameTarget(first: Candidate, second: Candidate): boolean {
+    const isSameRow = first.file === second.file && first.rows[first.index]?.key === second.rows[second.index]?.key;
+
+    return isSameRow && first.string?.text === second.string?.text;
+}
+
 // keeps the best results of a file after each part, so a short text doesn't keep a million matches
 function keepBest(matches: ScoredMatch<Candidate>[]): ScoredMatch<Candidate>[] {
     return matches.length > maxResults ? sortMatches(matches).slice(0, maxResults) : matches;
@@ -49,33 +66,68 @@ function writeItem(candidate: Candidate): ResultItem {
 /**
  * Shows a picker that finds the open files' symbols by name and the strings of their code by text, with the filters of
  * `parseQuery`, and opens the picked result's document at the symbol or the string. Shows each file's results once the
- * file is searched, so a slow file doesn't hold back the others.
+ * file is searched, so a slow file doesn't hold back the others. Searches again after each new listing of a file whose
+ * listing was partial.
  */
 export class SymbolPicker {
     constructor(private readonly openFiles: OpenFiles, private readonly documents: RowDocuments) {}
 
     show() {
         const picker = vscode.window.createQuickPick<ResultItem>();
-        let searchCount = 0;
+        let query = parseQuery('');
+        let searchedFiles: SearchedFile[] = [];
 
         picker.placeholder = placeholder;
         // keeps the items in the order of their scores, which the picker would else sort by their names. The API's
         // types leave the property out
         (picker as unknown as { sortByLabel: boolean }).sortByLabel = false;
-        picker.onDidChangeValue(async value => {
-            const search = ++searchCount;
-            const isStale = () => search !== searchCount;
-            const found: ScoredMatch<Candidate>[][] = [];
-            picker.busy = true;
 
-            await this.search(parseQuery(value), isStale, (fileIndex, matches) => {
-                found[fileIndex] = matches;
-                picker.items = sortMatches(found.flat()).slice(0, maxResults).map(({ item }) => writeItem(item));
-            });
+        const showResults = () => {
+            // keeps the result active that the user moved to, but not the first result, because the workbench makes the
+            // first result active after each key press
+            const moved = picker.activeItems.find(item => item !== picker.items[0]);
+            picker.items = sortMatches(searchedFiles.flatMap(({ matches }) => matches)).slice(0, maxResults).map(({ item }) => writeItem(item));
+            const kept = moved && picker.items.find(({ candidate }) => isSameTarget(candidate, moved.candidate));
+            picker.activeItems = kept ? [kept] : picker.items.slice(0, 1);
+            picker.busy = searchedFiles.some(({ isBusy }) => isBusy);
+        };
+        const search = async (searched: SearchedFile) => {
+            const count = ++searched.searchCount;
+            const isStale = () => count !== searched.searchCount || !searchedFiles.includes(searched);
+            searched.isBusy = true;
+
+            const { matches, isPartial } = await this.searchFile(searched.file, query, isStale);
             if (!isStale()) {
-                picker.items = found.length === 0 ? [] : picker.items;
-                picker.busy = false;
+                Object.assign(searched, { matches, isBusy: isPartial });
+                showResults();
             }
+        };
+
+        picker.onDidChangeValue(value => {
+            query = parseQuery(value);
+            const files = isBlank(query) ? [] : this.openFiles.files.filter(file => file.fileId !== undefined);
+            searchedFiles = files.map(file => ({ file, matches: [], isBusy: true, searchCount: 0 }));
+            picker.busy = files.length > 0;
+            if (files.length === 0) {
+                picker.items = [];
+            }
+
+            for (const searched of searchedFiles) {
+                void search(searched);
+            }
+        });
+        const listAgainListener = this.openFiles.onDidListAgain(({ file }) => {
+            // also searches the strings of the engine's other files again because their user can be in the file
+            const isAffected = (other: OpenFile) => other === file || (query.isStrings && other.siteEngine === file.siteEngine);
+            for (const searched of searchedFiles.filter(searched => isAffected(searched.file))) {
+                void search(searched);
+            }
+        });
+        const changeListener = this.openFiles.onDidChange(() => {
+            // leaves out a closed file because a partial listing of the file would keep the picker busy
+            const { files } = this.openFiles;
+            searchedFiles = searchedFiles.filter(({ file }) => files.includes(file));
+            showResults();
         });
         picker.onDidAccept(() => {
             const [item] = picker.selectedItems;
@@ -85,32 +137,29 @@ export class SymbolPicker {
             }
         });
         picker.onDidHide(() => {
-            searchCount++;
+            searchedFiles = [];
+            listAgainListener.dispose();
+            changeListener.dispose();
             picker.dispose();
         });
         picker.show();
     }
 
-    // searches the files side by side and reports each file's matches, in the files' order, unless a later search runs
-    private async search(query: SymbolQuery, isStale: () => boolean, report: (fileIndex: number, matches: ScoredMatch<Candidate>[]) => void) {
-        const files = isBlank(query) ? [] : this.openFiles.files.filter(file => file.fileId !== undefined);
+    // leaves out the names of a file whose listing fails because the Symbols view shows the failure on the file's row
+    private async searchFile(file: OpenFile, query: SymbolQuery, isStale: () => boolean) {
+        // also lists the file for a query for strings because a partial listing's strings can be incomplete
+        const { rows, isPartial = false } = await this.openFiles.list(file).catch(() => ({ rows: [], isPartial: false }));
+        const matches = await (query.isStrings ? this.searchStrings(file, query) : this.searchNames(file, rows, query, isStale));
 
-        await Promise.all(files.map(async (file, fileIndex) => {
-            const matches = await (query.isStrings ? this.searchStrings(file, query) : this.searchNames(file, query, isStale));
-            if (!isStale()) {
-                report(fileIndex, matches);
-            }
-        }));
+        return { matches, isPartial };
     }
 
-    // leaves out a file whose listing fails because the Symbols view shows the failure on the file's row
-    private async searchNames(file: OpenFile, query: SymbolQuery, isStale: () => boolean): Promise<ScoredMatch<Candidate>[]> {
-        const rows = await this.openFiles.list(file).then(listing => listing.rows, () => undefined);
-        const names = rows ? listNames(rows) : [];
+    private async searchNames(file: OpenFile, rows: Row[], query: SymbolQuery, isStale: () => boolean): Promise<ScoredMatch<Candidate>[]> {
+        const names = listNames(rows);
         const engineId = file.siteEngine!.manifest.id;
         let matches: ScoredMatch<Candidate>[] = [];
 
-        for (let start = 0; rows && start < names.length && !isStale(); start += rowsPerTurn) {
+        for (let start = 0; start < names.length && !isStale(); start += rowsPerTurn) {
             if (start > 0) {
                 await new Promise(resolve => setTimeout(resolve));
             }

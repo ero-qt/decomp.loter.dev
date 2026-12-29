@@ -21,6 +21,11 @@ export interface Listing extends Rows {
     /** The text on the file's row, like how many classes the engine leaves out. */
     note: string;
     missingFiles: MissingFile[];
+    /**
+     * Whether the engine still reads parts of the file, so the page lists the file again. The strings of `listStrings`
+     * can be incomplete until then too. A row has the same key in each listing of the file.
+     */
+    isPartial?: boolean;
 }
 
 /** The hover text of a symbol. */

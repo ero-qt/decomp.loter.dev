@@ -165,3 +165,62 @@ test("the picker shows a fast file's strings while it waits for a slow file's an
     await findProgress(page).waitFor({ state: 'detached' });
     expect(errors).toEqual([]);
 }, testTimeoutMs);
+
+// `Shape` and the string `Shape` only show up in the file's 4th listing
+const growing = `fake
+class ShapeA
+later 3 class Shape
+ string Shape
+class ShapeB
+`;
+
+function readActiveResult(page: Page) {
+    return page.locator('.quick-input-list .monaco-list-row.focused .label-name').textContent();
+}
+
+test('the picker is busy until the file is listed in full and adds the later rows without a key press, with the active result kept', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'growing.fake': growing });
+    const [shape, shapeA, shapeB] = ['Shape', 'ShapeA', 'ShapeB'].map(name => `symbol-class ${name} growing.fake`);
+
+    await search(page, 'shape');
+    expect(await readUntil(() => readResults(page), [shapeA, shapeB])).toEqual([shapeA, shapeB]);
+    await page.keyboard.press('ArrowDown');
+    expect(await readActiveResult(page)).toBe('ShapeB');
+    await findProgress(page).waitFor();
+
+    expect(await readUntil(() => readResults(page), [shape, shapeA, shapeB])).toEqual([shape, shapeA, shapeB]);
+    await findProgress(page).waitFor({ state: 'detached' });
+    expect(await readActiveResult(page)).toBe('ShapeB');
+
+    await page.keyboard.press('Enter');
+    expect(await readUntil(() => readActiveTab(page), 'ShapeB.code')).toBe('ShapeB.code');
+}, testTimeoutMs);
+
+test('the picker makes the first result active after a key press, also when the user moved to another result before', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': 'fake\nclass ShapeA\nclass ShapeB\n' });
+    await search(page, 'shap');
+    await page.locator('.quick-input-list .monaco-list-row').nth(1).waitFor();
+    await page.keyboard.press('ArrowDown');
+    expect(await readActiveResult(page)).toBe('ShapeB');
+
+    await page.keyboard.insertText('e');
+
+    expect(await readUntil(() => readActiveResult(page), 'ShapeA')).toBe('ShapeA');
+    // waits for the results of the new query, which would make the other result active again
+    await Bun.sleep(500);
+    expect(await readActiveResult(page)).toBe('ShapeA');
+}, testTimeoutMs);
+
+test("the picker adds the later rows' strings without a key press", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'growing.fake': growing });
+
+    await search(page, '"sha');
+    await findProgress(page).waitFor();
+
+    const expected = ['symbol-string "Shape" Shape • growing.fake'];
+    expect(await readUntil(() => readResults(page), expected)).toEqual(expected);
+    await findProgress(page).waitFor({ state: 'detached' });
+}, testTimeoutMs);

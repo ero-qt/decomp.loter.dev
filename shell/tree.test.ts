@@ -53,6 +53,15 @@ namespace Beta
 namespace Alpha
 `;
 
+// a file whose row `Middle` only shows up in the file's 6th listing, between rows that are there from the start
+const growing = `fake
+${Array.from({ length: 40 }, (_, index) => `class Class${index}\n`).join('')}later 5 class Middle
+class Nested
+ method Inner
+class Zeta
+class Zoom
+`;
+
 function listEngineWorkers(page: Page): string[] {
     return page.workers().map(worker => new URL(worker.url()).pathname).filter(pathname => pathname.startsWith('/engines/'));
 }
@@ -276,6 +285,59 @@ test("file's row shows the listing's note, with each missing file below the row 
     expect(before).toEqual(['drawing.fake 1 class left out', 'drawing.notes not loaded', 'shapes.fake not loaded', 'Drawing']);
     expect(missingFileIcon).toContain('codicon-library');
     expect(await readRowTexts(page)).toEqual(['drawing.fake 1 class left out', 'drawing.notes not loaded', 'Drawing', 'shapes.fake']);
+}, testTimeoutMs);
+
+test('Symbols view lists the rows that the engine added after the file opened', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'growing.fake': 'fake\nnote all read\nclass First\nlater 2 class Second\n method Draw\nclass Third\n' });
+
+    await expandRows(page, 'growing.fake');
+    const before = ['growing.fake still reading', 'First', 'Third'];
+    expect(await readUntil(() => readRowTexts(page), before)).toEqual(before);
+
+    const after = ['growing.fake all read', 'First', 'Second', 'Third'];
+    expect(await readUntil(() => readRowTexts(page), after)).toEqual(after);
+    await expandRows(page, 'Second');
+    expect(await readRowTexts(page)).toEqual([...after.slice(0, 3), 'Draw', 'Third']);
+}, testTimeoutMs);
+
+test("a collapsed file's row shows the note of each new listing", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'growing.fake': 'fake\nnote all read\nclass First\nlater 2 class Second\n' });
+
+    await expandRows(page, 'growing.fake');
+    await findRow(page, 'growing.fake').locator('.monaco-tl-twistie').click();
+    const before = ['growing.fake still reading'];
+    expect(await readUntil(() => readRowTexts(page), before)).toEqual(before);
+
+    const after = ['growing.fake all read'];
+    expect(await readUntil(() => readRowTexts(page), after)).toEqual(after);
+}, testTimeoutMs);
+
+test('an added row keeps the row below it expanded, another row selected with its document and the scroll position', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'growing.fake': growing });
+    await expandRows(page, 'growing.fake');
+    // scrolls to the last row with the key because the click on the twistie before it gave the view the focus
+    await page.keyboard.press('End');
+    await expandRows(page, 'Nested');
+    await page.keyboard.press('End');
+    await findRow(page, 'Zeta').click();
+    await waitForTabs(page, 'About', 'Zeta.code');
+    const before = await readRowTexts(page);
+
+    await findRow(page, 'Middle').waitFor();
+    // waits for a scroll or a reveal of another row, which would come after the listing
+    await Bun.sleep(1000);
+    const after = await readRowTexts(page);
+
+    // skips the file's row, which stays at the view's top
+    expect(after[1]).toBe(before[1]);
+    // the added row moves the last row out of the view
+    expect(before.slice(-4)).toEqual(['Nested', 'Inner', 'Zeta', 'Zoom']);
+    expect(after.slice(-4)).toEqual(['Middle', 'Nested', 'Inner', 'Zeta']);
+    expect(await readSelectedRows(page)).toEqual(['Zeta']);
+    expect(await readTabs(page)).toEqual([aboutTab, { label: 'Zeta.code', isPreview: true }]);
 }, testTimeoutMs);
 
 test("Open Files passes the extensions of the engines' manifests to the browser's file dialog", async () => {

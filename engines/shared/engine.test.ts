@@ -79,6 +79,17 @@ test('createEngine keeps the file that a part opens and lists its rows with its 
     expect(await handlers.listStrings(2, signal)).toEqual(ok([{ text: 'b.txt', user: '2:0' }]));
 });
 
+test('createEngine lists a file as partial until the part that opened the file read all of it', async () => {
+    const file: EngineFile = { name: 'first.list', note: '', rows: listRows(['a.txt']), isPartial: true };
+    const handlers = await openFiles([], { open: async () => ok(file) });
+
+    expect(await handlers.list(1, signal)).toMatchObject({ value: { isPartial: true } });
+
+    file.isPartial = false;
+
+    expect(await handlers.list(1, signal)).toMatchObject({ value: { isPartial: false } });
+});
+
 test("createEngine doesn't keep a file that a part refuses or can't load its reader for", async () => {
     const handlers = createTextHandlers();
 

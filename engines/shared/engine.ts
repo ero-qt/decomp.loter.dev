@@ -11,6 +11,8 @@ export interface EngineFile {
     rows: Row[];
     /** The text on the file's row. */
     note: string;
+    /** Whether the engine still reads parts of the file, see `Listing.isPartial`. */
+    isPartial?: boolean;
 }
 
 /** A row of an open file. */
@@ -98,9 +100,9 @@ export function createEngine<File extends EngineFile>(parts: EngineParts<File>):
             return refusals.otherFile();
         },
         list(fileId) {
-            const { rows, note } = useFile(files, fileId, refusals);
+            const { rows, note, isPartial } = useFile(files, fileId, refusals);
 
-            return ok({ ...writeRows(rows), note, missingFiles: [] });
+            return ok({ ...writeRows(rows), note, missingFiles: [], isPartial });
         },
         read(fileId, key, view, signal) {
             const file = useFile(files, fileId, refusals);

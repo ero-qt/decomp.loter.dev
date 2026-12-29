@@ -64,6 +64,7 @@ const listingRules: FieldRules = {
     details: [Array.isArray, "details that aren't a list"],
     note: [isString, "a note that isn't a string"],
     missingFiles: [value => isListOf(value, isMissingFile), "a missing file that isn't a name, a reason and isCompanion"],
+    isPartial: [value => value === undefined || typeof value === 'boolean', "an isPartial that isn't a boolean"],
 };
 
 const documentRules: FieldRules = {

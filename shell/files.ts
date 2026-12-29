@@ -11,6 +11,12 @@ export interface ReadListing extends Omit<Listing, keyof Rows> {
     rows: Row[];
 }
 
+/** A file that the page listed again after a partial listing, with the new listing or the call's error. */
+export interface FileListedAgain {
+    file: OpenFile;
+    result: PromiseSettledResult<ReadListing>;
+}
+
 /** A document with the engine's values read into tokens. */
 export interface ReadDocument extends Omit<Document, 'tokens' | 'targets'> {
     tokens: Token[];
@@ -45,6 +51,9 @@ export function readErrorText(error: unknown, crashText: string): string {
     return crashText;
 }
 
+// the time between a partial listing and the file's next listing, in which the engine reads more of the file
+const listAgainDelayMs = 1000;
+
 // the languages whose grammar already loads
 const warmedLanguages = new Set<string>();
 
@@ -70,10 +79,17 @@ function readFolder(path: string): string {
 export class OpenFiles {
     // file's path -> the open file
     private readonly filesByPath = new Map<string, OpenFile>();
+    // the files whose last listing was partial
+    private readonly partialFiles = new WeakSet<OpenFile>();
+    // open file -> the listing that started last, also after the listing failed or was dropped
+    private readonly lastListings = new WeakMap<OpenFile, Promise<ReadListing>>();
     private queued = Promise.resolve();
     private readonly changed = new vscode.EventEmitter<OpenFile>();
     /** Fires with a file after the file opens, closes or gets a file through `load`. */
     readonly onDidChange = this.changed.event;
+    private readonly listedAgain = new vscode.EventEmitter<FileListedAgain>();
+    /** Fires after each listing that follows a partial listing of the same file, also after a failed listing. */
+    readonly onDidListAgain = this.listedAgain.event;
 
     constructor(private readonly engines: SiteEngine[]) {}
 
@@ -357,13 +373,54 @@ export class OpenFiles {
 
     /**
      * Lists an open file's rows once and keeps the listing until the file's engine drops it, but not a failed listing.
+     * Lists the file again 1 second after a partial listing, until a listing is complete or fails or the file closes.
      */
     list(file: OpenFile): Promise<ReadListing> {
-        return this.keep(file, 'listing', async () => {
-            const { note, missingFiles, ...rows } = await file.siteEngine!.engine.list(this.useOpen(file));
+        return this.keep(file, 'listing', () => {
+            const listing = this.readListing(file);
+            this.lastListings.set(file, listing);
+            void this.followListing(file, listing);
 
-            return { note, missingFiles, rows: readRows(rows) };
+            return listing;
         });
+    }
+
+    private async readListing(file: OpenFile): Promise<ReadListing> {
+        const { note, missingFiles, isPartial, ...rows } = await file.siteEngine!.engine.list(this.useOpen(file));
+
+        return { note, missingFiles, isPartial, rows: readRows(rows) };
+    }
+
+    // fires `onDidListAgain` when the listing before was partial, and lists the file again after a partial
+    // listing, unless the file closed or a newer listing started
+    private async followListing(file: OpenFile, listing: Promise<ReadListing>) {
+        const isNewest = () => this.filesByPath.get(file.picked.path) === file && this.lastListings.get(file) === listing;
+        const [result] = await Promise.allSettled([listing]);
+        const isPartial = result.status === 'fulfilled' && result.value.isPartial === true;
+        const isAgain = this.partialFiles.has(file);
+        // also marks the file for a dropped listing because the listing's callers still have the partial rows
+        if (isPartial) {
+            this.partialFiles.add(file);
+        }
+        if (!isNewest()) {
+            return;
+        }
+
+        if (isAgain) {
+            this.listedAgain.fire({ file, result });
+        }
+        if (!isPartial) {
+            this.partialFiles.delete(file);
+            return;
+        }
+
+        setTimeout(() => {
+            if (isNewest()) {
+                file.listing = undefined;
+                file.strings = undefined;
+                void this.list(file).catch(() => undefined);
+            }
+        }, listAgainDelayMs);
     }
 
     /** Lists an open file's strings once and keeps them like `list` keeps the listing. */

@@ -110,6 +110,50 @@ test("fake engine lists a file's note and rows, each row with a key of its own",
     ]);
 });
 
+test('fake file lists the symbol of a `later` line and the symbols below it between the others after the count of listings', async () => {
+    const [engine, fileId] = await openText(`fake
+note all read
+class First
+later 1 class Second
+ method Draw
+  string brush
+ later 2 method Erase
+class Third
+ method Area
+  string size
+`);
+    const list = async () => {
+        const listing = await engine.list(fileId);
+        const strings = await engine.listStrings(fileId);
+
+        return {
+            note: listing.note,
+            isPartial: listing.isPartial,
+            rows: readRows(listing).map(({ name, key, parent }) => [name, key, parent]),
+            strings: strings.map(({ text }) => text),
+        };
+    };
+
+    expect(await list()).toEqual({
+        note: 'still reading',
+        isPartial: true,
+        rows: [['First', 1, -1], ['Third', 5, -1], ['Area', 6, 1]],
+        strings: ['size'],
+    });
+    expect(await list()).toEqual({
+        note: 'still reading',
+        isPartial: true,
+        rows: [['First', 1, -1], ['Second', 2, -1], ['Draw', 3, 1], ['Third', 5, -1], ['Area', 6, 3]],
+        strings: ['brush', 'size'],
+    });
+    expect(await list()).toEqual({
+        note: 'all read',
+        isPartial: false,
+        rows: [['First', 1, -1], ['Second', 2, -1], ['Draw', 3, 1], ['Erase', 4, 1], ['Third', 5, -1], ['Area', 6, 4]],
+        strings: ['brush', 'size'],
+    });
+});
+
 test('fake engine writes the document of the second class of a file', async () => {
     const [engine, fileId] = await openText('fake\nclass First\n method Draw\nclass Second\n method Area');
 

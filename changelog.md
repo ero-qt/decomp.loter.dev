@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Changed
 
 - Missing files are listed in 1 row at the top of the Symbols view, like `22 files not loaded`. Before, they were above the symbols of each file.
+- A class's members are in the same order in the C# of .NET and Unity files as in the Symbols view. Nested types come first, then fields, constructors, properties, events and methods, each sorted by name. Before, they were in the same order as in the file.
+- Constructors come before the properties in the Symbols view. Finalizers are sorted among the constructors, indexers among the properties and operators among the methods.
 
 ### Fixed
 

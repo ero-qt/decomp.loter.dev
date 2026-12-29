@@ -2,13 +2,14 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 
+[assembly: SupportedOSPlatform("browser")]
+
 namespace Decomp.Dotnet;
 
 /// <summary>
 ///     Exports the methods that the engine's worker calls. Each method returns its reply as JSON, like
 ///     <c>{ "value": true, "error": null }</c>.
 /// </summary>
-[SupportedOSPlatform("browser")]
 public static partial class Exports
 {
     private static readonly Session _session = new();

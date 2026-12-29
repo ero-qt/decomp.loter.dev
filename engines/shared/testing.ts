@@ -1,10 +1,14 @@
+import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { restoreWorker, useInThreadWorker } from '#contract/in-thread-worker';
 import { connectEngine, type ConnectOptions } from '#contract/queue';
+import type { Row } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
+import { modifiersOf } from '#contract/symbols';
 import { afterEach, beforeEach } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { compareRows } from '../../shell/rows';
 
 export { buildStamped, type StampedBuild } from './stamp';
 
@@ -35,4 +39,54 @@ export function requireTool(names: string[], what: string, why: string, envName?
     }
 
     return found;
+}
+
+/** The order of a type's members in a document and in the Symbols view. */
+export interface MemberOrder {
+    type: string;
+    /** The names in the order of their declarations in the document. */
+    declared: string[];
+    /** The names in the order of the Symbols view. */
+    shown: string[];
+}
+
+/** Lists the member order of each type that the documents of `documentRows` declare. */
+export async function listMemberOrders(
+    rows: Row[],
+    fileId: number,
+    documentRows: Row[],
+    read: (key: number) => Promise<Document>,
+): Promise<MemberOrder[]> {
+    const orders: MemberOrder[] = [];
+    for (const documentRow of documentRows) {
+        const declarations = new Map<string, number>();
+        for (const { target, flags, start } of readTokens(await read(documentRow.key))) {
+            if (target !== null && modifiersOf(flags).includes('declaration') && !declarations.has(target)) {
+                declarations.set(target, start);
+            }
+        }
+
+        const starts = new Map<Row, number>();
+        for (const row of rows) {
+            const start = declarations.get(formatTarget({ fileId, key: row.key }));
+            if (start === undefined || row === documentRow) {
+                continue;
+            }
+
+            // takes the property for its accessors because the C# has 2 methods for a property that C# can't declare
+            const parent = rows[row.parent];
+            const member = parent.kind === 'property' || parent.kind === 'indexer' ? parent : row;
+            starts.set(member, Math.min(start, starts.get(member) ?? start));
+        }
+
+        for (const [parent, members] of Map.groupBy(starts.keys(), member => member.parent)) {
+            orders.push({
+                type: rows[parent].name,
+                declared: members.toSorted((first, second) => starts.get(first)! - starts.get(second)!).map(member => member.name),
+                shown: members.toSorted(compareRows).map(member => member.name),
+            });
+        }
+    }
+
+    return orders;
 }

@@ -1,6 +1,7 @@
 import { readRows, type Row } from '#contract/rows';
 import { accessibilityOf, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
+import { methodAttributes, typeAttributes } from './fixture/model';
 import type { Game, GameMethod, GameType } from './game';
 import { countMemberStarts, firstKeys, indexCodeMethods, listRows } from './rows';
 import { loadTestRuntime, readFixture, useIl2CppEngine } from './testing';
@@ -127,6 +128,49 @@ test('listRows lists the types that a game has for an image that refers to more 
         ['Big.dll', -1],
         ['Kept', 0],
         ['Past.dll', -1],
+    ]);
+});
+
+test("listRows only lists a class's Finalize as a constructor when C# writes the method as a finalizer", () => {
+    const { family, public: isPublic, virtual, hideBySig } = methodAttributes;
+    const finalize = (flags: number, genericParameters: string[] = []): GameMethod => ({
+        name: 'Finalize',
+        flags,
+        returnType: { name: 'void', definition: -1 },
+        parameters: [],
+        genericParameters,
+        rva: null,
+    });
+    const type = (name: string, flags: number, isValueType: boolean, methods: GameMethod[]): GameType => ({
+        namespace: '',
+        name,
+        declaringType: -1,
+        flags,
+        isValueType,
+        isEnum: false,
+        genericParameters: [],
+        baseType: null,
+        fields: [],
+        methods,
+        properties: [],
+    });
+    const overriding = virtual | hideBySig;
+    const rows = listRows(gameOf([
+        type('Handle', typeAttributes.public, false, [
+            finalize(family | overriding),
+            finalize(family | overriding, ['T']),
+            finalize(isPublic | hideBySig),
+        ]),
+        type('IJob', typeAttributes.public | typeAttributes.interface, false, [finalize(isPublic | overriding)]),
+        type('Job', typeAttributes.public, true, [finalize(isPublic | overriding)]),
+    ]));
+
+    expect(rows.filter(row => row.name.startsWith('Finalize')).map(row => `${rows[row.parent].name} ${row.name} ${row.kind}`)).toEqual([
+        'Handle Finalize() constructor',
+        'Handle Finalize<T>() method',
+        'Handle Finalize() method',
+        'IJob Finalize() method',
+        'Job Finalize() method',
     ]);
 });
 

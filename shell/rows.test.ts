@@ -71,7 +71,7 @@ test('compareRows puts nested types before members and sorts members by kind, th
         createRow('class', 'Part'),
     ];
 
-    expect(sortNames(...rows)).toEqual(['Part', 'sides', 'Name', 'this[]', 'Changed', 'Shape', 'Area', 'Scale', 'op_Addition']);
+    expect(sortNames(...rows)).toEqual(['Part', 'sides', 'Shape', 'Name', 'this[]', 'Changed', 'Area', 'op_Addition', 'Scale']);
 });
 
 test("compareRows keeps enum members in the engine's order before the other members", () => {

@@ -56,9 +56,9 @@ internal sealed class CSharpOutput : ITextOutput, IDisposable
     private int NameLength => _writer.GetStringBuilder().Length - _nameStart;
 
     /// <summary>
-    ///     Writes the C# of a syntax tree with the tokens of its names and their targets. Each method with an empty
-    ///     body goes into <paramref name="emptyBodies" /> with the start of the line of its body's <c>}</c>, for an
-    ///     engine that fills the bodies in later.
+    ///     Writes the C# of a syntax tree with the tokens of its names and their targets, after sorting the members of
+    ///     its types like the Symbols view. Each method with an empty body goes into <paramref name="emptyBodies" />
+    ///     with the start of the line of its body's <c>}</c>, for an engine that fills the bodies in later.
     /// </summary>
     public static Document Write(
         SyntaxTree syntaxTree,
@@ -69,6 +69,7 @@ internal sealed class CSharpOutput : ITextOutput, IDisposable
         using CSharpOutput output = new(targets, settings.CSharpFormattingOptions, emptyBodies);
         NameTokenWriter tokenWriter = new(new TextTokenWriter(output, settings), output);
 
+        MemberOrder.Sort(syntaxTree, targets);
         syntaxTree.AcceptVisitor(new CSharpOutputVisitor(tokenWriter, settings.CSharpFormattingOptions));
 
         return output._tokens.ToDocument(output._writer.ToString());

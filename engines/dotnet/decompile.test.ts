@@ -5,7 +5,8 @@ import { EngineError } from '#contract/reply';
 import { findDocumentRow, readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { compileAssembly, loadTestRuntime, readFixture, useDotnetEngine } from './testing';
+import { listMemberOrders, type MemberOrder } from '../shared/testing';
+import { compileAssembly, findMetadataStream, loadTestRuntime, patchBytes, readFixture, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
 await loadTestRuntime();
@@ -82,6 +83,141 @@ test("C# of every type of both fixture files declares each of its rows that the 
     }
 
     expect(missing).toEqual([]);
+});
+
+// lists the member order of each type of a file whose C# the engine writes
+async function listOrders(engine: Engine, file: File): Promise<MemberOrder[]> {
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+    const documentRows = rows.filter((row, index) => findDocumentRow(rows, index) === index && !(row.hiddenViews & 1));
+
+    return listMemberOrders(rows, fileId, documentRows, key => engine.read(fileId, key, 'csharp'));
+}
+
+test('C# of every type of both fixture files declares the members in the order of the Symbols view', async () => {
+    const engine = connect();
+    const orders = [...await listOrders(engine, await readFixture('Drawing.dll')), ...await listOrders(engine, await readFixture('Shapes.dll'))];
+
+    expect(orders.map(order => order.type)).toContain('Painter');
+    expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
+});
+
+// a class with every kind of member and with names that need the Symbols view's rules for numbers, case, `_` and
+// overloads
+const mixedMembers = `
+using System;
+public interface ITool { void Use(); int Size { get; } }
+public class Mixed : ITool, IDisposable
+{
+    public void Zoom() { }
+    public void Item10() { }
+    public void Item2() { }
+    public void Item02(int count) { }
+    public void Pick(string text) { }
+    public void Pick(int count, int start) { }
+    public void Pick(int count) { }
+    public void Pick() { }
+    public T Pick<T>(T item) => item;
+    public static Mixed operator -(Mixed first, Mixed second) => first;
+    public static Mixed operator +(Mixed first, Mixed second) => first;
+    public static explicit operator int(Mixed mixed) => 0;
+    void ITool.Use() { }
+    void IDisposable.Dispose() { }
+    ~Mixed() { Console.WriteLine(twin); }
+    public Mixed(int size) { name2 = size; }
+    public Mixed() { _name = 1; }
+    static Mixed() { Same = Environment.ProcessorCount; }
+    public event Action Moved { add { } remove { } }
+    public event Action Closed { add { } remove { } }
+    public int this[int index] => index;
+    public int @class => 1;
+    public int Width => 1;
+    int ITool.Size => 1;
+    public int Alpha => 1;
+    public int twin;
+    public int Twin;
+    public static int Same;
+    public static int same;
+    public int name2;
+    public int _name;
+    public int name10;
+    public enum Mode { Slow, Fast, Off }
+    public class Inner { public void Run() { } public Inner(int speed) { Speed = speed; } public int Speed; public int Age; }
+}
+`;
+
+test('C# of a class with every kind of member sorts them by kind and by name, and the members of its nested types', async () => {
+    const orders = await listOrders(connect(), await compileAssembly('Mixed', mixedMembers));
+    const declaredOf = (type: string) => orders.find(order => order.type === type)?.declared;
+
+    expect(declaredOf('Mixed')).toEqual([
+        'Inner', 'Mode',
+        '_name', 'name2', 'name10', 'Same', 'same', 'twin', 'Twin',
+        '~Mixed()', 'Mixed()', 'Mixed()', 'Mixed(int)',
+        '@class', 'Alpha', 'ITool.Size', 'this[int]', 'Width',
+        'Closed', 'Moved',
+        'explicit operator int(Mixed)', 'IDisposable.Dispose()', 'Item2()', 'Item02(int)', 'Item10()', 'ITool.Use()',
+        'operator -(Mixed, Mixed)', 'operator +(Mixed, Mixed)', 'Pick()', 'Pick(int, int)', 'Pick(int)', 'Pick(string)', 'Pick<T>(T)', 'Zoom()',
+    ]);
+    expect(declaredOf('Inner')).toEqual(['Age', 'Speed', 'Inner(int)', 'Run()']);
+    expect(declaredOf('Mode')).toEqual(['Slow', 'Fast', 'Off']);
+    expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
+});
+
+test('C# of a static class puts its extension blocks first and sorts the members inside a block', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Blocks', `public static class Texts {
+        public static int Count;
+        extension(string text) { public void Trim() { } public void Join() { } public int Words => 1; }
+    }`);
+    const fileId = await engine.open(file.name, file);
+    const { text } = await engine.read(fileId, findRow(readRows(await engine.list(fileId)), 'Texts', file.name).key, 'csharp');
+
+    expect(text.match(/extension|Words|Join|Trim|Count/g)).toEqual(['extension', 'Words', 'Join', 'Trim', 'Count']);
+});
+
+test('C# sorts names with letters outside ASCII like the Symbols view', async () => {
+    const names = [
+        'Zone', 'État', 'etat2', 'état1', 'Über', 'Unter', 'Łata', 'Lufa', 'žába', 'Жук', 'ель',
+        'Maß', 'Masa', 'Æon', 'Ago', 'Œa', 'Od', 'șa', 'sb', 'ạa', 'ab', 'ıa', 'ib',
+    ];
+    const text = `public class Letters { ${names.map(name => `public int ${name};`).join(' ')} }`;
+    const [order] = await listOrders(connect(), await compileAssembly('Letters', text));
+
+    expect(order.declared).toEqual([
+        'ạa', 'ab', 'Æon', 'Ago', 'État', 'état1', 'etat2', 'ib', 'ıa', 'Łata', 'Lufa', 'Masa', 'Maß',
+        'Od', 'Œa', 'șa', 'sb', 'Über', 'Unter', 'žába', 'Zone', 'ель', 'Жук',
+    ]);
+    expect(order.declared).toEqual(order.shown);
+});
+
+test('C# keeps the comment and the methods that the decompiler adds for a member at the place of the member', async () => {
+    const assembly = await compileAssembly('Added', `
+public interface IRun { void Go(); }
+public class Added : IRun
+{
+    public void Zoom() { }
+    void IRun.Go() { }
+    public void Able() { }
+    public int Zone => 1;
+    public int this[int index] { get => index; set { } }
+    public int Area => 1;
+}`);
+    const bytes = await assembly.bytes();
+    const encode = (text: string) => [...new TextEncoder().encode(text)];
+    // makes the indexer a property that C# doesn't have syntax for and the explicit implementation a plain method
+    patchBytes(bytes, [4, ...encode('Item')], [4, ...encode('Else')], findMetadataStream(bytes, '#Blob'));
+    patchBytes(bytes, encode('IRun.'), encode('Runs_'), findMetadataStream(bytes, '#Strings'));
+
+    const engine = connect();
+    const file = new File([bytes], assembly.name);
+    const fileId = await engine.open(file.name, file);
+    const { text } = await engine.read(fileId, findRow(readRows(await engine.list(fileId)), 'Added', file.name).key, 'csharp');
+
+    expect([...text.matchAll(/^\t(?:public |private )?(?:virtual )?(?:int|void) ([\w.]+)/gm)].map(match => match[1])).toEqual([
+        'Area', 'get_Item', 'set_Item', 'Zone', 'Able', 'Runs_Go', 'IRun.Go', 'Zoom',
+    ]);
+    expect(text).toMatch(/parameterized property 'Item'\.\n\tpublic int get_Item/);
 });
 
 test("C# of Painter declares no row that the view csharp hides, like the field of the event Painted", async () => {

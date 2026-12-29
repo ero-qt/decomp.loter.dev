@@ -46,7 +46,7 @@ const maxNesting = 64;
 
 /** The flags of types, methods and fields of ECMA-335 II.23.1.15, II.23.1.10 and II.23.1.5 that the engine reads. */
 export const typeFlags = { visibility: 0x7, interface: 0x20, abstract: 0x80, sealed: 0x100 };
-export const methodFlags = { access: 0x7, static: 0x10, virtual: 0x40, newSlot: 0x100, abstract: 0x400 };
+export const methodFlags = { access: 0x7, family: 0x4, static: 0x10, virtual: 0x40, hideBySig: 0x80, newSlot: 0x100, abstract: 0x400 };
 export const fieldFlags = { access: 0x7, static: 0x10, initOnly: 0x20, literal: 0x40 };
 
 /** Returns a name without the count of generic parameters after its backtick, like `List` for `List`1`. */
@@ -206,6 +206,20 @@ export function isConstructor(method: GameMethod): boolean {
     return method.name === '.ctor' || method.name === '.cctor';
 }
 
+// returns whether C# writes a method as a finalizer, always `false` without the binary because only the binary has the
+// return type
+function isFinalizer(typeKind: Kind, { name, returnType, parameters, genericParameters, flags }: GameMethod): boolean {
+    // also matches `public`, whose value has the bit of `family`
+    const finalizerFlags = methodFlags.family | methodFlags.virtual | methodFlags.hideBySig;
+
+    return typeKind === 'class'
+        && name === 'Finalize'
+        && returnType?.name === 'void'
+        && parameters.length === 0
+        && genericParameters.length === 0
+        && (flags & finalizerFlags) === finalizerFlags;
+}
+
 function formatMethodName(type: GameType, method: GameMethod): string {
     const name = isConstructor(method) ? stripArity(type.name) : method.name;
     const generics = method.genericParameters.length > 0 ? `<${method.genericParameters.join(', ')}>` : '';
@@ -254,7 +268,8 @@ export function listRows(game: Game): Row[] {
             const flags = flagsOf(findMethodAccessibility(method), ...findMethodModifiers(method));
             const key = firstKeys.method + starts.methods[typeIndex] + index;
             const address = method.rva === null ? '' : `0x${method.rva.toString(16)}`;
-            addRow(isConstructor(method) ? 'constructor' : 'method', flags, parent, key, formatMethodName(type, method), address);
+            const methodKind = isConstructor(method) || isFinalizer(kind, method) ? 'constructor' : 'method';
+            addRow(methodKind, flags, parent, key, formatMethodName(type, method), address);
         }
 
         // keeps each accessor for the row of its first property, because crafted metadata can give 2 properties 1 method

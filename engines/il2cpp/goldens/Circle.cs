@@ -2,23 +2,16 @@ namespace Shapes;
 
 public class Circle : Shape
 {
-	public static Circle unit;
+	public static int count;
 
 	public static int[] sizes;
 
-	public static int count;
+	public static Circle unit;
 
-	public int Radius { get; set; }
-
-	public bool IsUnit
+	public Circle()
 	{
-		get
-		{
-			int iVar1;
-
-			iVar1 = this.Radius;
-			return iVar1 == 1;
-		}
+		// Shares its code with Square.Square, Square.Clear.
+		return;
 	}
 
 	public Circle(int radius)
@@ -32,23 +25,30 @@ public class Circle : Shape
 		return;
 	}
 
+	public bool IsUnit
+	{
+		get
+		{
+			int iVar1;
+
+			iVar1 = this.Radius;
+			return iVar1 == 1;
+		}
+	}
+
+	public int Radius { get; set; }
+
 	internal static void <Grow>g__Step|9_0()
 	{
 		return;
 	}
 
-	public static bool operator ==(Circle left, Circle right)
+	public override string Describe()
 	{
-		// Shares its code with Circle.Matches.
-		return left.<Radius>k__BackingField == right.<Radius>k__BackingField;
-	}
+		string pSVar1;
 
-	public bool Same(Circle other)
-	{
-		bool bVar1;
-
-		bVar1 = this == other;
-		return bVar1;
+		pSVar1 = base.Describe();
+		return pSVar1;
 	}
 
 	public bool Differs(Circle other)
@@ -57,6 +57,21 @@ public class Circle : Shape
 
 		bVar1 = other.IsUnit;
 		return !bVar1;
+	}
+
+	public static int Find(int radius)
+	{
+		int iVar1;
+		void *in_R8;
+		bool var_9h;
+
+		var_9h = false;
+		Circle.TryFind(radius, &var_9h);
+		iVar1 = -1;
+		if (var_9h != false) {
+			iVar1 = radius;
+		}
+		return iVar1;
 	}
 
 	public void Grow(Circle other)
@@ -71,22 +86,33 @@ public class Circle : Shape
 		throw new NullReferenceException();
 	}
 
-	public override string Describe()
+	public static int Larger(int first, int second)
 	{
-		string pSVar1;
-
-		pSVar1 = base.Describe();
-		return pSVar1;
+		// Shares its code with Square.Bigger.
+		if (second < first) {
+			second = first;
+		}
+		return second;
 	}
 
-	public static Circle Unit()
+	public static bool Matches(Circle left, Circle right)
 	{
-		Circle __this;
-		void *in_R8;
+		// Shares its code with Circle.op_Equality.
+		return left.<Radius>k__BackingField == right.<Radius>k__BackingField;
+	}
 
-		__this = new Circle(1);
-		Circle.unit = __this;
-		return __this;
+	public static bool operator ==(Circle left, Circle right)
+	{
+		// Shares its code with Circle.Matches.
+		return left.<Radius>k__BackingField == right.<Radius>k__BackingField;
+	}
+
+	public bool Same(Circle other)
+	{
+		bool bVar1;
+
+		bVar1 = this == other;
+		return bVar1;
 	}
 
 	public static int Total()
@@ -116,40 +142,14 @@ public class Circle : Shape
 		return 0 < radius;
 	}
 
-	public static int Find(int radius)
+	public static Circle Unit()
 	{
-		int iVar1;
+		Circle __this;
 		void *in_R8;
-		bool var_9h;
 
-		var_9h = false;
-		Circle.TryFind(radius, &var_9h);
-		iVar1 = -1;
-		if (var_9h != false) {
-			iVar1 = radius;
-		}
-		return iVar1;
-	}
-
-	public static bool Matches(Circle left, Circle right)
-	{
-		// Shares its code with Circle.op_Equality.
-		return left.<Radius>k__BackingField == right.<Radius>k__BackingField;
-	}
-
-	public static int Larger(int first, int second)
-	{
-		// Shares its code with Square.Bigger.
-		if (second < first) {
-			second = first;
-		}
-		return second;
-	}
-
-	public Circle()
-	{
-		// Shares its code with Square.Square, Square.Clear.
-		return;
+		__this = new Circle(1);
+		Circle.unit = __this;
+		return __this;
 	}
 
 	public void Wipe()

@@ -27,6 +27,9 @@ export interface Rows {
 
 const valuesPerRow = 5;
 
+// compares names without case and numbers by value because a file manager sorts files that way
+export const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export function writeRows(rows: Row[]): Rows {
     const values = new Int32Array(rows.length * valuesPerRow);
     rows.forEach(({ kind, flags, parent, key, hiddenViews }, index) => {

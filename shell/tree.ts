@@ -1,10 +1,10 @@
-import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, nameCollator, type Row } from '#contract/rows';
 import type { TreeDataProvider } from 'vscode';
 import { vscode } from './api';
 import { type OpenFile, type OpenFiles, readErrorText, type ReadListing } from './files';
 import { drawIcon } from './icons';
 import { loadMissingFileCommand } from './missing-files';
-import { compareRows, nameCollator, writeTooltip } from './rows';
+import { compareRows, writeTooltip } from './rows';
 
 /** A row of the Symbols view for an open file, a symbol, a missing file or all missing files. */
 export class ViewRow extends vscode.TreeItem {

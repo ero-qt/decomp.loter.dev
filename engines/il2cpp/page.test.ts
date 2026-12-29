@@ -127,8 +127,8 @@ test("a click on an accessor's row opens the stub with the cursor on the accesso
     await findRow(page, 'get_Radius()').click();
     await waitForTabs(page, 'About', 'Circle.cs');
 
-    // the stub writes `Radius { get; set; }` on line 11, below the 2 lines of the note about the missing binary
-    expect(await readUntil(() => readCursor(page), 'Ln 11, Col 19')).toBe('Ln 11, Col 19');
+    // the stub writes `Radius { get; set; }` on line 15, below the 2 lines of the note about the missing binary
+    expect(await readUntil(() => readCursor(page), 'Ln 15, Col 19')).toBe('Ln 15, Col 19');
 }, testTimeoutMs * 2);
 
 test("GameAssembly.dll picked from the missing file's row adds the methods' C to the stubs and their addresses to the hover", async () => {
@@ -214,14 +214,19 @@ test("F12 on a function of the binary in a stub's code opens the binary's own C,
     await page.keyboard.type('Vector3');
     await findRow(page, 'Vector3').click();
     await waitForTabs(page, 'About', 'Vector3.cs');
-    // `Vector3.Normalize` calls a function of the binary that isn't a method of the game on line 136
+    // `Vector3.Normalize` calls a function of the binary that isn't a method of the game on line 667
     const callLine = 'sub_18012712c();';
     await readUntil(async () => (await readLines(page)).some(line => line.includes('public struct Vector3')), true);
     await waitForWholeStub(page);
-    await page.keyboard.press('Control+G');
-    await page.keyboard.insertText('136');
-    await page.keyboard.press('Enter');
-    expect(await readUntil(async () => (await readLines(page)).some(line => line.includes(callLine)), true)).toBe(true);
+    // goes to the line again until it has the call, because the bodies that come later move the line down
+    const isCallShown = async () => {
+        await page.keyboard.press('Control+G');
+        await page.keyboard.insertText('667');
+        await page.keyboard.press('Enter');
+
+        return (await readLines(page)).some(line => line.includes(callLine));
+    };
+    expect(await readUntil(isCallShown, true)).toBe(true);
     await findWord(page, callLine, 'sub_18012712c').click();
     await page.keyboard.press('F12');
 

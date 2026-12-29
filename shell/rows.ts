@@ -1,4 +1,4 @@
-import type { Row } from '#contract/rows';
+import { nameCollator, type Row } from '#contract/rows';
 import { accessibilityOf, type Kind, modifiersOf } from '#contract/symbols';
 import type { SymbolKind } from 'vscode';
 
@@ -12,25 +12,25 @@ const places: Record<Kind, number> = {
     delegate: 1,
     enum_member: 2,
     field: 3,
-    property: 4,
+    constructor: 4,
+    property: 5,
     indexer: 5,
     event: 6,
-    constructor: 7,
-    method: 8,
-    operator: 9,
-    parameter: 10,
-    local: 10,
-    type_parameter: 10,
-    label: 10,
-    opcode: 10,
+    method: 7,
+    operator: 7,
+    parameter: 8,
+    local: 8,
+    type_parameter: 8,
+    label: 8,
+    opcode: 8,
     record: 1,
     annotation: 1,
     section: -2,
     reference: 0,
     resource: 0,
-    function: 8,
+    function: 7,
     variable: 3,
-    keyword: 10,
+    keyword: 8,
     folder: -1,
 };
 
@@ -68,9 +68,6 @@ export const symbolKinds: Record<Kind, keyof typeof SymbolKind> = {
     keyword: 'Key',
     folder: 'Package',
 };
-
-// compares names without case and numbers by value because a file manager sorts files that way
-export const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /**
  * Compares 2 rows below the same row for the Symbols view. Sections come before folders, folders before namespaces,

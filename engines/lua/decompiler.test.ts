@@ -2,50 +2,18 @@ import { formatTarget } from '#contract/document';
 import { failed, ok } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import * as unluac from 'unluac-js';
-import { InThreadPartWorker } from '../shared/part-testing';
 import { zipFile } from '../shared/zip-testing';
-import { loadDecompiler } from './decompiler';
+import { crashing, endless, useTestDecompiler } from './decompiler-testing';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
 import { compileSource, packGame, startInThreadDecompiler } from './testing';
 
 const signal = new AbortController().signal;
 const compiled = await files.lua51.bytes();
-// the bytecode that the decompiler crashes on and the bytecode that it never finishes
-const crashing = await compileSource('shapes.luac', 'crash()').bytes();
-const endless = await compileSource('shapes.luac', 'endless(1)').bytes();
 const broken = await fixture.broken.bytes();
-const { decompileRich } = unluac;
-const decompile = spyOn(unluac, 'decompileRich');
-let workers: InThreadPartWorker[] = [];
-
-function isSame(first: Parameters<typeof decompileRich>[0], second: Uint8Array): boolean {
-    return Buffer.from(first as Uint8Array).equals(second);
-}
-
-// creates the engine with the decompiler in the test's thread, which crashes on `crashing` and never finishes `endless`
-function createHandlers(scriptLimitMs?: number, fileLimitMs?: number): EngineHandlers {
-    decompile.mockImplementation((bytes, options) => {
-        if (isSame(bytes, crashing)) {
-            return Promise.reject(new WebAssembly.RuntimeError('Out of bounds memory access'));
-        }
-
-        return isSame(bytes, endless) ? new Promise(() => {}) : decompileRich(bytes, options);
-    });
-
-    return createLuaHandlers(() => {
-        const worker = new InThreadPartWorker(loadDecompiler);
-        workers.push(worker);
-
-        return worker as unknown as Worker;
-    }, scriptLimitMs, fileLimitMs);
-}
-
-function countRunningWorkers(): number {
-    return workers.filter(({ isStopped }) => !isStopped).length;
-}
+const { decompile, workers, countRunningWorkers, createHandlers } = useTestDecompiler();
 
 // opens the file as file 1 and returns its note, its rows and the text of each script
 async function readScripts(handlers: EngineHandlers, file: File) {
@@ -59,12 +27,6 @@ async function readScripts(handlers: EngineHandlers, file: File) {
 
     return { note, rows, scripts };
 }
-
-afterEach(() => {
-    expect(countRunningWorkers()).toBe(0);
-    workers = [];
-    decompile.mockReset();
-});
 
 test('lua engine keeps a script that crashes the decompiler as a row whose document says what happened', async () => {
     const { note, rows, scripts } = await readScripts(createHandlers(), packGame({ 'libs/player.luac': crashing, 'main.lua': compiled }));
@@ -82,7 +44,7 @@ test('lua engine keeps a script that crashes the decompiler as a row whose docum
 
 test('lua engine keeps the code of the other scripts when the decompiler never finishes a script', async () => {
     const game = packGame({ 'a.lua': endless, 'b.lua': compiled, 'c.lua': endless, 'd.lua': 'return 1' });
-    const { note, scripts } = await readScripts(createHandlers(500), game);
+    const { note, scripts } = await readScripts(createHandlers({ scriptLimitMs: 500 }), game);
 
     expect(note).toBe("2 scripts aren't decompiled");
     expect(scripts).toEqual({
@@ -91,19 +53,6 @@ test('lua engine keeps the code of the other scripts when the decompiler never f
         'c.lua': "-- The decompiler didn't finish c.lua within 2 minutes.\n",
         'd.lua': 'return 1\n',
     });
-});
-
-test("lua engine opens an archive before the page's time limit when the decompiler never finishes several scripts", async () => {
-    const game = packGame({ 'a.lua': endless, 'b.lua': endless, 'c.lua': 'return 1' });
-    const { note, scripts } = await readScripts(createHandlers(undefined, 50), game);
-
-    expect(note).toBe("2 scripts aren't decompiled");
-    expect(scripts).toEqual({
-        'a.lua': "-- The decompiler didn't finish a.lua within 2 minutes.\n",
-        'b.lua': "-- The decompiler didn't finish b.lua within 2 minutes.\n",
-        'c.lua': 'return 1\n',
-    });
-    expect(workers).toHaveLength(1);
 });
 
 test('lua engine keeps the scripts that the decompiler or the zip reader refuses with the reason in their documents', async () => {
@@ -169,7 +118,7 @@ for (const { problem, bytes, refusal } of [
     { problem: 'takes longer than the time limit', bytes: endless, refusal: "The decompiler didn't finish shapes.luac within 2 minutes." },
 ]) {
     test(`lua engine refuses a single file that ${problem} and keeps the other open files`, async () => {
-        const handlers = createHandlers(500);
+        const handlers = createHandlers({ scriptLimitMs: 500 });
         await handlers.open(1, fixture.file.name, fixture.file, signal);
 
         expect(await handlers.open(2, 'shapes.luac', new File([bytes], 'shapes.luac'), signal)).toEqual(failed(refusal));
@@ -199,7 +148,7 @@ for (const { kind, file } of [
         const opened = handlers.open(1, file.name, file, controller.signal);
         setTimeout(() => controller.abort(), 30);
 
-        await expect(opened).rejects.toThrow('canceled');
+        await expect(opened).rejects.toThrow(/canceled|aborted/);
         expect(workers).toHaveLength(1);
         expect(countRunningWorkers()).toBe(0);
         expect(await handlers.list(1, signal)).toEqual(failed("The Lua engine doesn't have an open file with the id 1."));
@@ -247,23 +196,8 @@ test('lua engine opens a file while the call that opens another file aborts', as
     expect((await handlers.list(2, signal)).value!.note).toBe("1 script isn't decompiled");
 });
 
-test("lua engine opens an archive again after the decompiler didn't load for the script after a crash", async () => {
-    const handlers = createHandlers();
-    const game = packGame({ 'a.lua': crashing, 'b.lua': compiled, 'c.lua': 'return 1' });
-    const init = spyOn(unluac, 'init').mockResolvedValueOnce(undefined as never).mockRejectedValueOnce(new Error('Failed to fetch'));
-
-    try {
-        expect(await handlers.open(1, game.name, game, signal)).toEqual(failed("The Lua engine couldn't load its decompiler: Failed to fetch"));
-        expect(countRunningWorkers()).toBe(0);
-        expect((await readScripts(handlers, game)).note).toBe("1 script isn't decompiled");
-    } finally {
-        init.mockRestore();
-    }
-});
-
 test('lua engine opens an archive with any byte of its zip file changed or refuses the archive', async () => {
     const handlers = createLuaHandlers(startInThreadDecompiler);
-    decompile.mockImplementation(decompileRich);
     const bytes = await packGame({ 'a.lua': 'return 1', 'libs/b.luac': compiled }).bytes();
 
     for (let index = 0; index < bytes.length; index++) {

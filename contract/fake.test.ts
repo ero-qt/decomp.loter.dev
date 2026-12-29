@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readTokens, type Token } from './document';
+import { formatTarget, readTokens, type Token } from './document';
 import type { Engine } from './engine';
 import { fakeManifest, sampleFiles } from './fake';
 import { areaOutside, useFakeEngine } from './fake-testing';
@@ -152,6 +152,16 @@ class Third
         rows: [['First', 1, -1], ['Second', 2, -1], ['Draw', 3, 1], ['Erase', 4, 1], ['Third', 5, -1], ['Area', 6, 4]],
         strings: ['brush', 'size'],
     });
+});
+
+test('fake document points at the row of a symbol of a `later` line once the listing has the symbol', async () => {
+    const [engine, fileId] = await openText('fake\nclass First\n uses written.fake|Second\nlater 1 class Second\n');
+    const readTarget = async () => (await engine.read(fileId, 1, 'code')).targets.at(-1);
+    await engine.list(fileId);
+
+    expect(await readTarget()).toBe('|written.fake|Second');
+    await engine.list(fileId);
+    expect(await readTarget()).toBe(formatTarget({ fileId, key: 2 }));
 });
 
 test('fake engine writes the document of the second class of a file', async () => {

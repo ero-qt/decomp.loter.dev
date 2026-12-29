@@ -22,10 +22,10 @@ export function startInThreadDecompiler(): Worker {
 
 /**
  * Serves the Lua engine in an in-thread worker during each test of a file and returns the function that connects a
- * test.
+ * test. A game only opens once all its scripts are decompiled.
  */
 export function useLuaEngine(): () => Engine {
-    return useEngine(() => createLuaHandlers(startDecompiler), { timeLimitMs: 60000, cancelLimitMs: 10000 });
+    return useEngine(() => createLuaHandlers(startDecompiler, undefined, 60000), { timeLimitMs: 60000, cancelLimitMs: 10000 });
 }
 
 /** Compiles a Lua source to `compiled.luac` with the compiler of the fixture's file of that name. */

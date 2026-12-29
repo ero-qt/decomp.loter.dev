@@ -22,8 +22,10 @@ export interface Listing extends Rows {
     note: string;
     missingFiles: MissingFile[];
     /**
-     * Whether the engine still reads parts of the file, so the page lists the file again. The strings of `listStrings`
-     * can be incomplete until then too. A row has the same key in each listing of the file.
+     * Whether the engine still reads parts of the file, so the page lists the file again. The results of
+     * `listStrings` and `findReferences` can be incomplete until then too. The page reads the open documents of the
+     * file again once after the next complete listing, because the engine can leave out links to the parts that it
+     * still reads. A row has the same key in each listing of the file.
      */
     isPartial?: boolean;
 }

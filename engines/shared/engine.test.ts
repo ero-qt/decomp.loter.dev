@@ -132,6 +132,27 @@ test('createEngine passes the file id, the file, the row and the view to the par
     expect(await handlers.read(1, 2, 'tree', signal)).toEqual(ok(writeTokens('1 first.list broken.txt tree', [], [])));
 });
 
+test("createEngine marks each document of a file whose rows changed after the file's complete listing, until the next listing", async () => {
+    const file: EngineFile = { name: 'first.list', note: '', rows: listRows(['a.txt']), isPartial: true };
+    const handlers = await openFiles([], { open: async () => ok(file) });
+    const readMark = async () => (await handlers.read(1, 0, 'text', signal)).value!.hasNewRows ?? false;
+
+    expect(await readMark()).toBe(false);
+    await handlers.list(1, signal);
+    file.rows = listRows(['a.txt', 'b.txt']);
+    file.isPartial = false;
+    // the page lists the file again after a partial listing anyway
+    expect(await readMark()).toBe(false);
+
+    await handlers.list(1, signal);
+    expect(await readMark()).toBe(false);
+    file.rows = listRows(['a.txt', 'b.txt', 'c.txt']);
+    expect([await readMark(), await readMark()]).toEqual([true, true]);
+
+    await handlers.list(1, signal);
+    expect(await readMark()).toBe(false);
+});
+
 test('createEngine refuses to read a file that it started to close', async () => {
     const handlers = await openFiles();
 

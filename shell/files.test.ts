@@ -1,3 +1,4 @@
+import { type Document, writeTokens } from '#contract/document';
 import type { Listing, StringUse } from '#contract/engine';
 import { fakeManifest } from '#contract/fake';
 import { EngineError } from '#contract/reply';
@@ -96,6 +97,7 @@ async function openGame(manifest = fakeManifest) {
     const events: string[] = [];
     let openCount = 0;
     let stringsCount = 0;
+    const document: Document = { ...writeTokens('class main\n', [], []) };
     const engine = {
         claims: async () => true,
         open: async () => ++openCount,
@@ -107,6 +109,7 @@ async function openGame(manifest = fakeManifest) {
 
             return promise;
         },
+        read: async () => document,
         listStrings: async (): Promise<StringUse[]> => [{ text: `call ${++stringsCount}`, user: null }],
     };
     const openFiles = new OpenFiles([{ manifest, engine } as unknown as SiteEngine]);
@@ -117,7 +120,7 @@ async function openGame(manifest = fakeManifest) {
         events.push(result.status === 'fulfilled' ? result.value.rows.map(row => row.name).join(' ') : result.reason.message);
     });
 
-    return { openFiles, file: openFiles.files[0], pending, events, pick };
+    return { openFiles, file: openFiles.files[0], pending, events, pick, document };
 }
 
 async function readNames(openFiles: InstanceType<typeof OpenFiles>, file: OpenFile): Promise<string[]> {
@@ -178,6 +181,38 @@ test('OpenFiles lists the strings again beside each new listing', async () => {
     expect(await texts()).toEqual(['call 2']);
     await waitFor(5000);
     expect(await texts()).toEqual(['call 2']);
+});
+
+test("OpenFiles lists a file again at once after a document of a file with new rows, but not after another document", async () => {
+    const { openFiles, file, pending, events, document } = await openGame();
+    void openFiles.list(file);
+    pending[0].resolve(writeListing(['main']));
+    expect(await openFiles.listStrings(file)).toMatchObject([{ text: 'call 1' }]);
+
+    await openFiles.read(file, 1, 'code');
+    await waitFor(5000);
+    expect(pending).toHaveLength(1);
+
+    document.hasNewRows = true;
+    await openFiles.read(file, 1, 'code');
+    expect(pending).toHaveLength(2);
+    pending[1].resolve(writeListing(['main', 'player']));
+    await waitFor(5000);
+
+    expect(pending).toHaveLength(2);
+    expect(events).toEqual(['main player']);
+    expect(await openFiles.listStrings(file)).toMatchObject([{ text: 'call 2' }]);
+});
+
+test("OpenFiles doesn't list a file again for a document that comes after the file closed", async () => {
+    const { openFiles, file, pending, events, document } = await openGame();
+    document.hasNewRows = true;
+    const read = openFiles.read(file, 1, 'code');
+    await openFiles.close(file);
+    await read;
+
+    expect(pending).toHaveLength(0);
+    expect(events).toEqual(['change']);
 });
 
 test("OpenFiles doesn't list a file again after the file closed", async () => {
@@ -352,7 +387,7 @@ async function searchBothFiles(query: string) {
     return game;
 }
 
-test('SymbolPicker is no longer busy after the only file with a partial listing closed', async () => {
+test("SymbolPicker isn't busy after the only file with a partial listing closed", async () => {
     const { openFiles, file } = await searchBothFiles('kind:class');
     expect(picker.items).toHaveLength(2);
     expect(picker.busy).toBe(true);

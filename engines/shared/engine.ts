@@ -8,6 +8,7 @@ import { findDocumentRowReply, type Refusals, refuseEngineErrors, useFile } from
 /** An open file with its rows. */
 export interface EngineFile {
     name: string;
+    /** The file's rows, in a new array after the rows change, because the page then lists the file again. */
     rows: Row[];
     /** The text on the file's row. */
     note: string;
@@ -56,6 +57,8 @@ export interface EngineParts<File extends EngineFile> {
 export function createEngine<File extends EngineFile>(parts: EngineParts<File>): EngineHandlers {
     const { refusals, files = new Map<number, File>() } = parts;
     const views = parts.views.map(view => view.id);
+    // open file -> the rows of the file's last listing, unless the listing was partial
+    const listedRows = new WeakMap<File, Row[]>();
 
     // calls the function for a target's row or for the text of a symbol outside the open files, or returns `undefined`
     // for any other target, like a closed file's row
@@ -100,15 +103,23 @@ export function createEngine<File extends EngineFile>(parts: EngineParts<File>):
             return refusals.otherFile();
         },
         list(fileId) {
-            const { rows, note, isPartial } = useFile(files, fileId, refusals);
+            const file = useFile(files, fileId, refusals);
+            const { rows, note, isPartial } = file;
+            if (isPartial) {
+                listedRows.delete(file);
+            } else {
+                listedRows.set(file, rows);
+            }
 
             return ok({ ...writeRows(rows), note, missingFiles: [], isPartial });
         },
-        read(fileId, key, view, signal) {
+        async read(fileId, key, view, signal) {
             const file = useFile(files, fileId, refusals);
             const row = unwrap(findDocumentRowReply(file, key, view, views, refusals));
+            const document = unwrap(await parts.read({ fileId, file, row }, view, signal));
+            const listed = listedRows.get(file);
 
-            return parts.read({ fileId, file, row }, view, signal);
+            return ok(listed && listed !== file.rows ? { ...document, hasNewRows: true } : document);
         },
         async describe(target, view) {
             return views.includes(view) ? ok(await useTarget(target, parts.describeRow, parts.describeOutside) ?? null) : refusals.view(view);

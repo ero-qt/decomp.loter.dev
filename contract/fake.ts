@@ -209,7 +209,7 @@ function writeDeclaration({ kind, flags, name, detail }: Row, view: string): [be
  * below it and their strings. A listing without all symbols is partial and has the note `still reading`. A symbol's
  * `var <name>` line is a local, its `string <text>` line is a string and its `uses <file>|<path>` line is a used symbol
  * like `shapes.fake|Shapes.Shape.Area`. A used symbol has the target `|<file>|<path>` and lists the file as a missing
- * file while the file isn't open.
+ * file while the file isn't open. It also has that target while the file's listing leaves it out.
  */
 export function createFakeHandlers(): EngineHandlers {
     const files = new Map<number, FakeFile>();
@@ -229,7 +229,7 @@ export function createFakeHandlers(): EngineHandlers {
             } else if ('outside' in parsed && parsed.outside.startsWith(`${file.name}|`)) {
                 index = file.paths.indexOf(parsed.outside.slice(file.name.length + 1));
             }
-            if (file.rows[index]) {
+            if (file.rows[index] && isListed(file, index)) {
                 return { file, row: file.rows[index], target: formatTarget({ fileId, key: index + 1 }) };
             }
         }

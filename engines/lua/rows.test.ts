@@ -57,6 +57,8 @@ function createScript(name: string, functionNames: string[]): Script {
         functions: functionNames.map(functionName => ({ ...declaration, name: functionName, parent: -1, sourceStart: 0, sourceEnd: 0 })),
         incompleteCount: 0,
         missingReason: null,
+        isWaiting: false,
+        bytecode: null,
     };
 }
 

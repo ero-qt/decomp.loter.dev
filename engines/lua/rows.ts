@@ -34,8 +34,9 @@ export function listFunctionRows({ firstRow, declarations }: ListedScript): Map<
 /**
  * Lists the section `Resources` with a row for each resource when the file has resources, then a flat row for each
  * folder with its whole path, then a row for each script, which has its own document, with a row for each of the
- * script's functions with a name after it, or with `not decompiled` for a script without its code. A function is below
- * the nearest function around it that has a name, else below the script.
+ * script's functions with a name after it, or with `not decompiled` for a script without its code unless the script
+ * still waits for the decompiler. A function is below the nearest function around it that has a name, else below the
+ * script.
  *
  * The keys of a script and its functions don't change when another script gets functions, because each script takes as
  * many keys as its file has bytes.
@@ -62,7 +63,7 @@ export function listRows(scripts: Script[], resources: Resource[]): LuaRows {
 
     const listed = scripts.map(script => {
         const parent = folderRows.get(script.folder) ?? -1;
-        const detail = script.missingReason === null ? '' : 'not decompiled';
+        const detail = script.missingReason === null || script.isWaiting ? '' : 'not decompiled';
         const firstRow = add({ kind: 'resource', flags: flagsOf('', 'document'), name: script.name, parent }, detail, scriptKey);
         for (const [index, { name, parent: outer }] of script.functions.entries()) {
             // puts a function with the parent -1 below the script's row

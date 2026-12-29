@@ -5,5 +5,6 @@
   "magics": ["1b4c7561", "1b4c4a"],
   "views": [{ "id": "lua", "title": "Lua", "extension": ".lua", "language": "lua" }],
   "formats": "Lua scripts and LÖVE games",
-  "timeLimitMs": 150000
+  "timeLimitMs": 150000,
+  "repliesDuringReads": true
 }

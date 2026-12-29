@@ -170,7 +170,7 @@ interface EngineCalls {
 
 // counts the calls to the engines' workers and their replies because a test waits for a late reply before it checks
 // that the reply didn't change the page
-function countEngineCalls() {
+function trackEngineCalls() {
     const calls: EngineCalls = { methods: [], replyCount: 0, cancelCount: 0 };
     Object.assign(window, { engineCalls: calls });
     window.Worker = class extends Worker {
@@ -197,6 +197,13 @@ function countEngineCalls() {
             super.postMessage(message, Array.isArray(transfer) ? { transfer } : transfer);
         }
     };
+}
+
+/** Counts the calls with the method that the page sent to the engines' workers. */
+export function countEngineCalls(page: Page, method: string): Promise<number> {
+    return page.evaluate(method => {
+        return (window as unknown as { engineCalls: EngineCalls }).engineCalls.methods.filter(sent => sent === method).length;
+    }, method);
 }
 
 /** Counts the cancel messages that the page sent to the engines' workers, also to a worker that stopped since. */
@@ -270,7 +277,7 @@ export function startWorkbench() {
             }
         });
         await page.addInitScript(reportViolations);
-        await page.addInitScript(countEngineCalls);
+        await page.addInitScript(trackEngineCalls);
         // adds the listener to each engine's worker script because an init script doesn't run in a worker
         await page.route('**/engines/*/worker.js', async route => {
             const response = await route.fetch();

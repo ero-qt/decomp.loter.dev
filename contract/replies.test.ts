@@ -19,6 +19,7 @@ const kept: [method: keyof Engine, value: unknown][] = [
     ['listStrings', [{ text: 'a', user: '1:2' }, { text: 'b', user: null }]],
     ['list', { ...listing, missingFiles: [{ ...missingFile, otherNames: ['app_v2.pdb'] }] }],
     ['list', { ...listing, isPartial: true }],
+    ['read', { ...document, hasNewRows: true }],
     ['open', undefined],
     ['close', 'anything'],
     ['provide', 3],
@@ -54,6 +55,12 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
     ['document tokens in a plain list', 'read', { ...document, tokens: [] }, "the reply of read has tokens that aren't an Int32Array"],
     ["a document target that isn't a string", 'read', { ...document, targets: [1] }, "the reply of read has targets that aren't a list of strings"],
     ["a document local that isn't a string", 'read', { ...document, locals: [null] }, "the reply of read has locals that aren't a list of strings"],
+    [
+        "a document hasNewRows that isn't a boolean",
+        'read',
+        { ...document, hasNewRows: 1 },
+        "the reply of read has a hasNewRows that isn't a boolean",
+    ],
     ["a description text that isn't a string", 'describe', { ...description, text: 3 }, "the reply of describe has a text that isn't a string"],
     [
         "a description container that isn't a string",

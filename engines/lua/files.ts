@@ -31,6 +31,13 @@ export interface Script {
     incompleteCount: number;
     /** The reason for missing code, like `The decompiler crashed on player.lua.`, or `null` for a script with code. */
     missingReason: string | null;
+    /** Whether the code is only missing until the decompiler finishes the script. */
+    isWaiting: boolean;
+    /**
+     * The bytecode of an archive's script that the decompiler didn't read yet, also after the decompiler didn't load,
+     * or `null` for any other script.
+     */
+    bytecode: Uint8Array | null;
 }
 
 /** A file of an archive that isn't a script, like an image or a sound. */
@@ -40,20 +47,16 @@ export interface Resource {
     size: number;
 }
 
-/**
- * The scripts of a file and the other files of an archive with the text on the file's row, which counts the scripts and
- * functions with a problem.
- */
+/** The scripts of a file and the other files of an archive. */
 export interface LuaFile {
     scripts: Script[];
     resources: Resource[];
-    note: string;
+    /** The count of the scripts that the engine leaves out because of `maxScriptBytes`. */
+    oversized: number;
 }
 
 /** The parts of a script that don't depend on the script's place in the file. */
 type ScriptContent = Omit<Script, 'name' | 'folder' | 'path'>;
-
-type Decompile = (bytes: Uint8Array) => Promise<PartOutcome<Decompiled>>;
 
 // the length of the longest magic and of a zip file's first bytes
 const magicSize = 4;
@@ -67,11 +70,6 @@ export const maxScriptBytes = 16 * 1024 * 1024;
 const decompileLimitMinutes = 2;
 /** The time that the decompiler may take for 1 script. */
 export const decompileLimitMs = decompileLimitMinutes * 60 * 1000;
-/**
- * The time after which an `open` stops the decompiler and keeps the scripts that are done, which is 10 seconds before
- * the page stops the engine's worker, because Chromium keeps the decompiler's worker running after that.
- */
-export const openLimitMs = manifest.timeLimitMs - 10000;
 
 const sourceDecoder = new TextDecoder();
 
@@ -122,6 +120,8 @@ function readSource(bytes: Uint8Array): ScriptContent {
         functions: listSourceFunctions(text),
         incompleteCount: 0,
         missingReason: null,
+        isWaiting: false,
+        bytecode: null,
     };
 }
 
@@ -129,45 +129,65 @@ function readSource(bytes: Uint8Array): ScriptContent {
 function createMissingScript(size: number, missingReason: string): ScriptContent {
     const text = `-- ${missingReason.replace(/[\r\n]+/g, ' ')}\n`;
 
-    return { size, text, dialect: null, sourcePath: '', functions: [], incompleteCount: 0, missingReason };
+    return { size, text, dialect: null, sourcePath: '', functions: [], incompleteCount: 0, missingReason, isWaiting: false, bytecode: null };
 }
 
-async function decompileScript(name: string, bytes: Uint8Array, decompile: Decompile): Promise<ScriptContent> {
-    const outcome = await decompile(bytes);
+/** Returns the content of an archive's script until the decompiler finishes it, with a comment in place of its code. */
+export function createWaitingScript(name: string, bytecode: Uint8Array): ScriptContent {
+    return { ...createMissingScript(bytecode.length, `${name} is still being decompiled…`), isWaiting: true, bytecode };
+}
+
+/** Returns an archive's script with its code from the decompiler, or with the reason in place of the code. */
+export function finishScript(script: Script, outcome: PartOutcome<Decompiled>): Script {
+    const { name, size } = script;
     if ('stopped' in outcome) {
-        return createMissingScript(bytes.length, writeStopReason(outcome.stopped, name));
+        return { ...script, ...createMissingScript(size, writeStopReason(outcome.stopped, name)) };
     }
     if ('unreadable' in outcome.result) {
-        return createMissingScript(bytes.length, `The decompiler can't read ${name}: ${outcome.result.unreadable}`);
+        return { ...script, ...createMissingScript(size, `The decompiler can't read ${name}: ${outcome.result.unreadable}`) };
     }
 
-    return { ...outcome.result.script, size: bytes.length, missingReason: null };
+    return { ...script, ...outcome.result.script, missingReason: null, isWaiting: false, bytecode: null };
 }
 
-function writeMissing(scripts: Script[]): string {
-    const count = scripts.filter(({ missingReason }) => missingReason !== null).length;
+/** Returns an archive's script with the reason why the decompiler didn't load, which keeps the bytecode for later. */
+export function failScript(script: Script, reason: string): Script {
+    return { ...script, ...createMissingScript(script.size, reason), bytecode: script.bytecode };
+}
+
+// returns an empty text for a count of 0
+function writeCount(count: number, one: string, many: string): string {
     if (count === 0) {
         return '';
     }
 
-    return count === 1 ? "1 script isn't decompiled" : `${count} scripts aren't decompiled`;
-}
-
-function writeIncomplete(scripts: Script[]): string {
-    const count = scripts.reduce((sum, script) => sum + script.incompleteCount, 0);
-    if (count === 0) {
-        return '';
-    }
-
-    return count === 1 ? "1 function isn't complete" : `${count} functions aren't complete`;
+    return count === 1 ? one : many;
 }
 
 /**
- * Decompiles a bytecode file. The script gets the name of the source file in the debug information, or the bytecode
- * file's name with `.lua` in place of `.luac` without one.
+ * Writes the note of a file, which counts the scripts that wait for the decompiler, then the scripts and functions with
+ * a problem.
  */
-export async function readBytecode(name: string, bytes: Uint8Array, decompile: Decompile): Promise<Reply<LuaFile>> {
-    const outcome = await decompile(bytes);
+export function writeNote({ scripts, oversized }: LuaFile): string {
+    const waiting = scripts.filter(({ isWaiting }) => isWaiting).length;
+    const missing = scripts.filter(({ missingReason }) => missingReason !== null).length - waiting;
+    const incomplete = scripts.reduce((sum, script) => sum + script.incompleteCount, 0);
+    const limit = `over the limit of ${maxScriptBytes / 1024 / 1024} MB for all scripts`;
+    const notes = [
+        writeCount(waiting, 'decompiling 1 script…', `decompiling ${waiting} scripts…`),
+        writeNotShown([oversized, `script ${limit}`, `scripts ${limit}`]),
+        writeCount(missing, "1 script isn't decompiled", `${missing} scripts aren't decompiled`),
+        writeCount(incomplete, "1 function isn't complete", `${incomplete} functions aren't complete`),
+    ];
+
+    return notes.filter(note => note !== '').join('; ');
+}
+
+/**
+ * Reads a bytecode file from what the decompiler made of it. The script gets the name of the source file in the debug
+ * information, or the bytecode file's name with `.lua` in place of `.luac` without one.
+ */
+export function readBytecode(name: string, size: number, outcome: PartOutcome<Decompiled>): Reply<LuaFile> {
     if ('stopped' in outcome) {
         return failed(writeStopReason(outcome.stopped, name));
     }
@@ -177,18 +197,18 @@ export async function readBytecode(name: string, bytes: Uint8Array, decompile: D
 
     const { script } = outcome.result;
     const scriptName = script.sourcePath.split(/[/\\]/).at(-1) || replaceExtension(name);
-    const scripts = [{ ...script, name: scriptName, folder: '', path: name, size: bytes.length, missingReason: null }];
+    const place = { name: scriptName, folder: '', path: name };
 
-    return ok({ scripts, resources: [], note: writeIncomplete(scripts) });
+    return ok({ scripts: [{ ...script, ...place, size, missingReason: null, isWaiting: false, bytecode: null }], resources: [], oversized: 0 });
 }
 
 /**
- * Reads the compiled and plain scripts of an archive in the order of their paths. Writes the reason in place of the
- * code of a script that the zip reader or the decompiler can't read and skips a script that would put the scripts over
- * `maxScriptBytes`, so 1 script doesn't hide the others. Counts both in the note. Lists the other files without reading
- * them. Gives the worker's message loop a turn between scripts and throws once the signal aborts.
+ * Reads the scripts of an archive in the order of their paths, where a compiled script waits for the decompiler. Writes
+ * the reason in place of the code of a script that the zip reader can't read and skips a script that would put the
+ * scripts over `maxScriptBytes`, so 1 script doesn't hide the others. Lists the other files without reading them. Gives
+ * the worker's message loop a turn between scripts and throws once the signal aborts.
  */
-export async function readArchive(name: string, bytes: Uint8Array, decompile: Decompile, signal: AbortSignal): Promise<Reply<LuaFile>> {
+export async function readArchive(name: string, bytes: Uint8Array, signal: AbortSignal): Promise<Reply<LuaFile>> {
     let zip: Zip;
     try {
         zip = openZip(bytes);
@@ -202,8 +222,7 @@ export async function readArchive(name: string, bytes: Uint8Array, decompile: De
 
     const paths = listFilePaths(zip);
     const yieldTurn = createYielder(signal);
-    // the scripts in the order of their paths, with the bytecode of each compiled script until the loop ends
-    const entries: { place: Pick<Script, 'name' | 'folder' | 'path'>; content: Uint8Array | ScriptContent }[] = [];
+    const scripts: Script[] = [];
     let limitError: EntryLimitError | undefined;
     let scriptBytes = 0;
     let oversized = 0;
@@ -213,37 +232,32 @@ export async function readArchive(name: string, bytes: Uint8Array, decompile: De
 
         const nameStart = path.lastIndexOf('/') + 1;
         const place = { name: replaceExtension(path.slice(nameStart)), folder: path.slice(0, Math.max(0, nameStart - 1)), path };
+
         try {
             const entryBytes = (await zip.read(path, maxScriptBytes - scriptBytes))!;
             const isCompiled = isBytecode(toHex(entryBytes.subarray(0, magicSize)));
             scriptBytes += entryBytes.length;
-            entries.push({ place, content: isCompiled ? entryBytes : readSource(entryBytes) });
+            scripts.push({ ...place, ...(isCompiled ? createWaitingScript(place.name, entryBytes) : readSource(entryBytes)) });
         } catch (error) {
             if (error instanceof EntryLimitError) {
                 limitError ??= error;
                 oversized++;
             } else if (error instanceof ZipError) {
                 // takes 0 as the size because a damaged entry's size can be any number
-                entries.push({ place, content: createMissingScript(0, `The decompiler can't read ${place.name}: ${error.message}`) });
+                scripts.push({ ...place, ...createMissingScript(0, `The decompiler can't read ${place.name}: ${error.message}`) });
             } else {
                 throw error;
             }
         }
     }
 
-    if (entries.length === 0) {
+    if (scripts.length === 0) {
         return failed(limitError ? `The engine can't read ${name}: ${limitError.message}` : `${name} doesn't have a Lua script.`);
     }
 
     await yieldTurn();
 
-    // starts to decompile after the last entry because the decompiler's worker stops whenever no script waits
-    const scripts = await Promise.all(entries.map(async ({ place, content }) => {
-        return { ...place, ...(content instanceof Uint8Array ? await decompileScript(place.name, content, decompile) : content) };
-    }));
     const resources = paths.filter(path => !isScriptEntry(path)).map(path => ({ name: path, size: zip.readSize(path)! }));
-    const limit = `over the limit of ${maxScriptBytes / 1024 / 1024} MB for all scripts`;
-    const notes = [writeNotShown([oversized, `script ${limit}`, `scripts ${limit}`]), writeMissing(scripts), writeIncomplete(scripts)];
 
-    return ok({ scripts, resources, note: notes.filter(note => note !== '').join('; ') });
+    return ok({ scripts, resources, oversized });
 }

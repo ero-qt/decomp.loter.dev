@@ -199,6 +199,8 @@ function listTexts(text: string): string[] {
         functions: [],
         incompleteCount: 0,
         missingReason: null,
+        isWaiting: false,
+        bytecode: null,
     };
 
     return listStrings(1, listRows([script], [])).map(string => string.text);

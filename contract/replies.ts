@@ -73,6 +73,7 @@ const documentRules: FieldRules = {
     targets: [value => isListOf(value, isString), "targets that aren't a list of strings"],
     locals: [value => isListOf(value, isString), "locals that aren't a list of strings"],
     isPartial: [value => value === undefined || typeof value === 'boolean', "an isPartial that isn't a boolean"],
+    hasNewRows: [value => value === undefined || typeof value === 'boolean', "a hasNewRows that isn't a boolean"],
 };
 
 const descriptionRules: FieldRules = {

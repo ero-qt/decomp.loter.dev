@@ -18,7 +18,7 @@ async function runPart([first]: Uint8Array): Promise<number> {
 }
 
 // creates a queue whose workers load with `load`, with the workers that the queue started and the first byte of each
-// part that they got
+// part that they got. `add` returns the queue's part and `run` only the part's outcome
 function createQueue(load: LoadReader = async () => runPart, timeLimitMs = 1000) {
     const workers: InThreadPartWorker[] = [];
     const queue = createPartQueue<number>(
@@ -32,10 +32,12 @@ function createQueue(load: LoadReader = async () => runPart, timeLimitMs = 1000)
         'Text',
         timeLimitMs,
     );
+    const add = (owner: unknown, ...bytes: number[]) => queue.run(Uint8Array.from(bytes), owner);
 
     return {
         ...queue,
-        run: (owner: unknown, ...bytes: number[]) => queue.run(Uint8Array.from(bytes), owner),
+        add,
+        run: (owner: unknown, ...bytes: number[]) => add(owner, ...bytes).outcome,
         workers,
         listReceived: () => workers.map(({ received }) => received.map(([first]) => first)),
         countRunning: () => workers.filter(({ isStopped }) => !isStopped).length,
@@ -82,7 +84,212 @@ test('part queue runs the smaller waiting parts first and parts of the same size
     const { run, listReceived } = createQueue();
     await Promise.all([run('a', 2, 0, 0, 0), run('a', 3, 0, 0), run('a', 4), run('a', 5, 0), run('a', 6)]);
 
-    expect(listReceived()).toEqual([[2, 4, 6, 5, 3]]);
+    expect(listReceived()).toEqual([[4, 6, 5, 3, 2]]);
+});
+
+test('part queue runs a hurried part before the smaller waiting parts in the worker that still loads', async () => {
+    const { add, run, listReceived } = createQueue();
+    const others = [run('a', 2), run('a', 3, 0)];
+    const hurried = add('a', 4, 0, 0);
+    hurried.hurry();
+
+    expect(await hurried.outcome).toEqual({ result: 4 });
+    await Promise.all(others);
+    expect(listReceived()).toEqual([[4, 2, 3]]);
+});
+
+test('part queue stops the running part for a hurried part and runs the stopped part again at its place by size', async () => {
+    const { add, run, drop, listReceived, countRunning } = createQueue();
+    const stopped = run('a', 1, 0, 0);
+    await Bun.sleep(20);
+    const smaller = run('a', 2, 0);
+    const larger = run('a', 3, 0, 0, 0);
+    const hurried = add('a', 4, 0, 0, 0, 0);
+    hurried.hurry();
+
+    expect(await hurried.outcome).toEqual({ result: 4 });
+    expect(await smaller).toEqual({ result: 2 });
+    await Bun.sleep(20);
+    expect(listReceived()).toEqual([[1], [4, 2, 1]]);
+    expect(countRunning()).toBe(1);
+
+    drop('a');
+    await expect(stopped).rejects.toBeInstanceOf(CanceledError);
+    await expect(larger).rejects.toBeInstanceOf(CanceledError);
+    expect(countRunning()).toBe(0);
+});
+
+test('part queue runs a hurried part that another hurried part stopped right after that part', async () => {
+    const { add, run, drop, listReceived } = createQueue();
+    const first = add('a', 1, 0, 0);
+    first.hurry();
+    const waiting = run('b', 3);
+    await Bun.sleep(20);
+    const second = add('a', 2, 0);
+    second.hurry();
+
+    expect(await second.outcome).toEqual({ result: 2 });
+    await Bun.sleep(20);
+    expect(listReceived()).toEqual([[1], [2, 1]]);
+
+    drop('a');
+    await expect(first.outcome).rejects.toBeInstanceOf(CanceledError);
+    expect(await waiting).toEqual({ result: 3 });
+});
+
+test("part queue doesn't stop a part when a part is hurried again, already runs or is finished", async () => {
+    const { add, drop, listReceived } = createQueue();
+    const finished = add('a', 2);
+    await finished.outcome;
+    const stopped = add('a', 1);
+    stopped.hurry();
+    await Bun.sleep(20);
+    stopped.hurry();
+    const running = add('a', 1, 0);
+    running.hurry();
+    await Bun.sleep(20);
+
+    stopped.hurry();
+    running.hurry();
+    finished.hurry();
+    await Bun.sleep(20);
+
+    expect(listReceived()).toEqual([[2], [1], [1]]);
+
+    drop('a');
+    await expect(stopped.outcome).rejects.toBeInstanceOf(CanceledError);
+    await expect(running.outcome).rejects.toBeInstanceOf(CanceledError);
+});
+
+test('part queue runs the part that was hurried last first when several parts are hurried while the worker loads', async () => {
+    const { add, run, listReceived } = createQueue();
+    const parts = [add('a', 2), add('a', 3, 0), add('b', 4, 0, 0)];
+    const smallest = run('b', 5);
+    parts[1].hurry();
+    parts[2].hurry();
+    parts[1].hurry();
+
+    await Promise.all([...parts.map(({ outcome }) => outcome), smallest]);
+    expect(listReceived()).toEqual([[4, 3, 2, 5]]);
+});
+
+test("part queue doesn't run a dropped part that is hurried after the drop", async () => {
+    const { add, drop, listReceived, countRunning } = createQueue();
+    const dropped = add('a', 2, 0);
+    const other = add('b', 3);
+    drop('a');
+    dropped.hurry();
+
+    await expect(dropped.outcome).rejects.toBeInstanceOf(CanceledError);
+    expect(await other.outcome).toEqual({ result: 3 });
+    expect(listReceived()).toEqual([[3]]);
+    expect(countRunning()).toBe(0);
+});
+
+test('part queue starts the time limit again for a part that it stopped for a hurried part', async () => {
+    const { add, run, workers } = createQueue(async () => async ([first]) => Bun.sleep(300).then(() => first), 500);
+    const stopped = run('a', 2);
+    while (workers[0].received.length === 0) {
+        await Bun.sleep(1);
+    }
+    await Bun.sleep(250);
+    const hurried = add('a', 3);
+    hurried.hurry();
+
+    expect(await Promise.all([hurried.outcome, stopped])).toEqual([{ result: 3 }, { result: 2 }]);
+});
+
+test("part queue rejects the stopped part too when the worker for a hurried part doesn't load", async () => {
+    let loads = 0;
+    const { add, run, listReceived, countRunning } = createQueue(async () => {
+        loads++;
+        if (loads === 2) {
+            throw new Error('Failed to fetch');
+        }
+
+        return runPart;
+    });
+    const stopped = run('a', 1);
+    await Bun.sleep(20);
+    const hurried = add('b', 2, 0);
+    hurried.hurry();
+    const failed = await Promise.allSettled([stopped, hurried.outcome]);
+    const error = new LoadError("The Text engine couldn't load its reader: Failed to fetch");
+
+    expect(failed).toEqual([{ status: 'rejected', reason: error }, { status: 'rejected', reason: error }]);
+    expect(listReceived()).toEqual([[1], []]);
+    expect(countRunning()).toBe(0);
+});
+
+test('part queue ends each part once in any order of new, hurried and dropped parts and never runs 2 workers', async () => {
+    let seed = 1;
+    // returns the same numbers on every run
+    const pick = (count: number) => {
+        seed = (seed * 48271) % 0x7fffffff;
+
+        return seed % count;
+    };
+
+    for (let round = 0; round < 40; round++) {
+        const { add, drop, countRunning } = createQueue();
+        const parts: { first: number; owner: string; part: ReturnType<typeof add> }[] = [];
+        const dropped = new Set<string>();
+        const ends: Promise<unknown>[] = [];
+
+        for (let step = 0; step < 30; step++) {
+            const action = pick(8);
+            if (action < 4) {
+                const first = pick(5);
+                // keeps the parts that never end under 1 owner because dropping that owner lets the other parts run
+                const owner = first === 1 ? 'endless' : `${step} ${pick(3)}`;
+                const part = add(owner, first, ...new Uint8Array(pick(4)));
+                parts.push({ first, owner, part });
+                ends.push(part.outcome.catch((error: unknown) => error));
+            } else if (action < 6 && parts.length > 0) {
+                parts[pick(parts.length)].part.hurry();
+            } else if (action === 6 && parts.length > 0) {
+                const { owner } = parts[pick(parts.length)];
+                dropped.add(owner);
+                drop(owner);
+            } else {
+                await Bun.sleep(pick(3));
+            }
+
+            expect(countRunning()).toBeLessThanOrEqual(1);
+        }
+
+        drop('endless');
+        for (const [index, end] of (await Promise.all(ends)).entries()) {
+            const { first, owner } = parts[index];
+            if (first === 1 || (dropped.has(owner) && end instanceof Error)) {
+                expect(end).toBeInstanceOf(CanceledError);
+            } else {
+                expect(end).toEqual(first === 0 ? { stopped: 'crash' } : { result: first });
+            }
+        }
+        expect(countRunning()).toBe(0);
+    }
+});
+
+test('part queue waits until its worker and each new worker is loaded', async () => {
+    const events: string[] = [];
+    const { add, run, waitForLoad } = createQueue(async () => {
+        await Bun.sleep(20);
+        events.push('loaded');
+
+        return runPart;
+    });
+    const crashed = run('a', 0);
+    await waitForLoad();
+    events.push('waited');
+
+    expect(await crashed).toEqual({ stopped: 'crash' });
+    const next = add('a', 2);
+    await waitForLoad();
+    events.push('waited');
+
+    expect(await next.outcome).toEqual({ result: 2 });
+    expect(events).toEqual(['loaded', 'waited', 'loaded', 'waited']);
 });
 
 test('part queue runs the next part in a new worker after a part crashed the worker', async () => {
@@ -141,19 +348,6 @@ test("part queue drops an owner's waiting and running parts and runs the other p
     for (const part of dropped) {
         await expect(part).rejects.toBeInstanceOf(CanceledError);
     }
-    expect(await other).toEqual({ result: 3 });
-    expect(listReceived()).toEqual([[1], [3]]);
-    expect(countRunning()).toBe(0);
-});
-
-test("part queue ends an owner's waiting and running parts at the owner's time limit and runs the other parts", async () => {
-    const { run, expire, listReceived, countRunning } = createQueue();
-    const expired = [run('a', 1), run('a', 2)];
-    const other = run('b', 3);
-    await Bun.sleep(20);
-    expire('a');
-
-    expect(await Promise.all(expired)).toEqual([{ stopped: 'timeLimit' }, { stopped: 'timeLimit' }]);
     expect(await other).toEqual({ result: 3 });
     expect(listReceived()).toEqual([[1], [3]]);
     expect(countRunning()).toBe(0);
@@ -226,7 +420,7 @@ test("part queue rejects with a load error when the worker throws before its lib
     const startMissing = () => {
         throw new ReferenceError('Worker is not defined');
     };
-    const missing = createPartQueue(startMissing, 'its reader', 'Text', 1000).run(Uint8Array.of(2), 'a');
+    const missing = createPartQueue(startMissing, 'its reader', 'Text', 1000).run(Uint8Array.of(2), 'a').outcome;
 
     await expect(missing).rejects.toEqual(new LoadError("The Text engine couldn't load its reader: Worker is not defined"));
 });
@@ -266,7 +460,7 @@ test('part queue rejects the waiting parts with a load error when the worker aft
     expect(countRunning()).toBe(0);
 });
 
-test('part queue runs the parts of the other owners in a new worker when it drops the running part while the worker loads', async () => {
+test('part queue runs the parts of the other owners when it drops the first part while the worker loads', async () => {
     const { run, drop, listReceived, countRunning } = createQueue();
     const dropped = run('a', 1);
     const others = [run('b', 2), run('c', 3)];
@@ -275,13 +469,13 @@ test('part queue runs the parts of the other owners in a new worker when it drop
 
     await expect(dropped).rejects.toBeInstanceOf(CanceledError);
     expect(await Promise.all(others)).toEqual([{ result: 2 }, { result: 3 }]);
-    expect(listReceived()).toEqual([[], [2, 3]]);
+    expect(listReceived()).toEqual([[2, 3]]);
     expect(countRunning()).toBe(0);
 });
 
-test('part queue runs the next parts after an error outside of the reader and a loop without an end in a worker with its own thread', async () => {
-    // runs a part by its first byte: 0 throws in a later turn, 1 blocks the thread forever and any other byte is the
-    // result
+// creates a queue whose workers have their own threads and run a part by its first byte: 0 throws in a later turn, 1
+// blocks the thread forever and any other byte is the result
+function createThreadQueue(timeLimitMs: number) {
     const source = `
         import { serveParts } from ${JSON.stringify(new URL('part-worker.ts', import.meta.url).href)};
 
@@ -300,13 +494,29 @@ test('part queue runs the next parts after an error outside of the reader and a 
         });
     `;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const queue = createPartQueue<number>(() => new Worker(url, { type: 'module' }), 'its reader', 'Text', 500);
 
-    try {
-        const outcomes = await Promise.all([0, 2, 1, 3].map(first => queue.run(Uint8Array.of(first), 'a')));
+    return {
+        ...createPartQueue<number>(() => new Worker(url, { type: 'module' }), 'its reader', 'Text', timeLimitMs),
+        [Symbol.dispose]: () => URL.revokeObjectURL(url),
+    };
+}
 
-        expect(outcomes).toEqual([{ stopped: 'crash' }, { result: 2 }, { stopped: 'timeLimit' }, { result: 3 }]);
-    } finally {
-        URL.revokeObjectURL(url);
-    }
+test('part queue runs the next parts after an error outside of the reader and a loop without an end in a worker with its own thread', async () => {
+    using queue = createThreadQueue(500);
+    const outcomes = await Promise.all([0, 2, 1, 3].map(first => queue.run(Uint8Array.of(first), 'a').outcome));
+
+    expect(outcomes).toEqual([{ stopped: 'crash' }, { result: 2 }, { stopped: 'timeLimit' }, { result: 3 }]);
+});
+
+test('part queue stops a loop without an end in a worker with its own thread for a hurried part', async () => {
+    using queue = createThreadQueue(60000);
+    const endless = queue.run(Uint8Array.of(1), 'endless');
+    await queue.waitForLoad();
+    const hurried = queue.run(Uint8Array.of(2, 0), 'a');
+    hurried.hurry();
+
+    expect(await hurried.outcome).toEqual({ result: 2 });
+
+    queue.drop('endless');
+    await expect(endless.outcome).rejects.toBeInstanceOf(CanceledError);
 });

@@ -301,7 +301,7 @@ test('lua engine stops opening an archive once its signal aborts', async () => {
     try {
         await expect(handlers.open(1, game.name, game, AbortSignal.abort())).rejects.toThrow('aborted');
         expect(decompile).not.toHaveBeenCalled();
-        await expect(handlers.open(1, game.name, game, controller.signal)).rejects.toThrow('canceled');
+        await expect(handlers.open(1, game.name, game, controller.signal)).rejects.toThrow('aborted');
         expect(decompile).toHaveBeenCalledTimes(1);
         expect(await handlers.list(1, signal)).toEqual(failed("The Lua engine doesn't have an open file with the id 1."));
     } finally {

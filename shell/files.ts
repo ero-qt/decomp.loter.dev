@@ -11,14 +11,14 @@ export interface ReadListing extends Omit<Listing, keyof Rows> {
     rows: Row[];
 }
 
-/** A file that the page listed again after a partial listing, with the new listing or the call's error. */
+/** A file that the page listed again because rows were missing, with the new listing or the call's error. */
 export interface FileListedAgain {
     file: OpenFile;
     result: PromiseSettledResult<ReadListing>;
 }
 
 /** A document with the engine's values read into tokens. */
-export interface ReadDocument extends Omit<Document, 'tokens' | 'targets'> {
+export interface ReadDocument extends Omit<Document, 'tokens' | 'targets' | 'hasNewRows'> {
     tokens: Token[];
 }
 
@@ -79,7 +79,7 @@ function readFolder(path: string): string {
 export class OpenFiles {
     // file's path -> the open file
     private readonly filesByPath = new Map<string, OpenFile>();
-    // the files whose last listing was partial
+    // the files whose last listing was partial or misses the rows that a document reported with `hasNewRows`
     private readonly partialFiles = new WeakSet<OpenFile>();
     // open file -> the listing that started last, also after the listing failed or was dropped
     private readonly lastListings = new WeakMap<OpenFile, Promise<ReadListing>>();
@@ -88,7 +88,10 @@ export class OpenFiles {
     /** Fires with a file after the file opens, closes or gets a file through `load`. */
     readonly onDidChange = this.changed.event;
     private readonly listedAgain = new vscode.EventEmitter<FileListedAgain>();
-    /** Fires after each listing that follows a partial listing of the same file, also after a failed listing. */
+    /**
+     * Fires after each listing that follows a partial listing of the same file or a document with `hasNewRows`, also
+     * after a failed listing.
+     */
     readonly onDidListAgain = this.listedAgain.event;
 
     constructor(private readonly engines: SiteEngine[]) {}
@@ -373,7 +376,8 @@ export class OpenFiles {
 
     /**
      * Lists an open file's rows once and keeps the listing until the file's engine drops it, but not a failed listing.
-     * Lists the file again 1 second after a partial listing, until a listing is complete or fails or the file closes.
+     * Lists the file again 1 second after a partial listing, until a listing is complete or fails or the file closes,
+     * and at once after a document with `hasNewRows`.
      */
     list(file: OpenFile): Promise<ReadListing> {
         return this.keep(file, 'listing', () => {
@@ -391,8 +395,14 @@ export class OpenFiles {
         return { note, missingFiles, isPartial, rows: readRows(rows) };
     }
 
-    // fires `onDidListAgain` when the listing before was partial, and lists the file again after a partial
-    // listing, unless the file closed or a newer listing started
+    private listAgain(file: OpenFile) {
+        file.listing = undefined;
+        file.strings = undefined;
+        void this.list(file).catch(() => undefined);
+    }
+
+    // fires `onDidListAgain` for a file in `partialFiles` and lists the file again after a partial listing, unless the
+    // file closed or a newer listing started
     private async followListing(file: OpenFile, listing: Promise<ReadListing>) {
         const isNewest = () => this.filesByPath.get(file.picked.path) === file && this.lastListings.get(file) === listing;
         const [result] = await Promise.allSettled([listing]);
@@ -416,9 +426,7 @@ export class OpenFiles {
 
         setTimeout(() => {
             if (isNewest()) {
-                file.listing = undefined;
-                file.strings = undefined;
-                void this.list(file).catch(() => undefined);
+                this.listAgain(file);
             }
         }, listAgainDelayMs);
     }
@@ -432,7 +440,11 @@ export class OpenFiles {
     async read(file: OpenFile, key: number, viewId: string, signal?: AbortSignal): Promise<ReadDocument> {
         const engineDocument = await file.siteEngine!.engine.read(file.fileId!, key, viewId, signal);
 
-        const { text, locals, isPartial } = engineDocument;
+        const { text, locals, isPartial, hasNewRows } = engineDocument;
+        if (hasNewRows && this.filesByPath.get(file.picked.path) === file) {
+            this.partialFiles.add(file);
+            this.listAgain(file);
+        }
 
         return { text, tokens: readTokens(engineDocument), locals, isPartial };
     }

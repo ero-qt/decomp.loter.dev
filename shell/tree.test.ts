@@ -53,6 +53,8 @@ namespace Beta
 namespace Alpha
 `;
 
+const usesShapes = 'fake\nclass Painter\n method Paint\n  uses shapes.fake|Shapes.Shape.Area\n';
+
 // a file whose row `Middle` only shows up in the file's 6th listing, between rows that are there from the start
 const growing = `fake
 ${Array.from({ length: 40 }, (_, index) => `class Class${index}\n`).join('')}later 5 class Middle
@@ -93,6 +95,25 @@ async function closeLastFile(page: Page, label: string) {
     const stopped = page.workers()[0].waitForEvent('close');
     await page.keyboard.press('Delete');
     await stopped;
+}
+
+// collects each different list of rows that the Symbols view shows in a frame of the page, because a wait would miss a
+// row that is gone for a short time
+async function watchRowTexts(page: Page): Promise<() => Promise<string[]>> {
+    const shown = await page.evaluateHandle(() => {
+        const texts = new Set<string>();
+        function readFrame() {
+            const rows = [...document.querySelectorAll<HTMLElement>('[role=tree][aria-label=Symbols] [role=treeitem]')];
+            const sorted = rows.sort((first, second) => Number(first.dataset.index) - Number(second.dataset.index));
+            texts.add(sorted.map(row => row.querySelector('.label-name')?.textContent).join(', '));
+            requestAnimationFrame(readFrame);
+        }
+        readFrame();
+
+        return texts;
+    });
+
+    return () => shown.evaluate(texts => [...texts]);
 }
 
 test("Symbols view lists a dropped fake file's namespace, class and members", async () => {
@@ -271,20 +292,137 @@ test("a switch back to a clicked member's document selects its class while the t
     expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
 }, testTimeoutMs);
 
-test("file's row shows the listing's note, with each missing file below the row until the missing file opens", async () => {
+test("Symbols view shows the listing's note on the file's row and each missing file below 1 row at the top until the file opens", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'drawing.fake': drawing });
     await expandRows(page, 'drawing.fake');
-    await findRow(page, 'drawing.fake').locator('.label-description').filter({ hasText: '1 class left out' }).waitFor();
+    const collapsed = ['2 files not loaded', 'drawing.fake 1 class left out', 'Drawing'];
+    expect(await readUntil(() => readRowTexts(page), collapsed)).toEqual(collapsed);
+
+    await expandRows(page, '2 files not loaded');
     const before = await readRowTexts(page);
-    const missingFileIcon = await findRow(page, 'drawing.notes').locator('.custom-view-tree-node-item-icon').getAttribute('class');
+    const icons = await Promise.all(['2 files not loaded', 'drawing.notes'].map(label => {
+        return findRow(page, label).locator('.custom-view-tree-node-item-icon').getAttribute('class');
+    }));
+    await dropFiles(page, { 'shapes.fake': shapes });
+
+    expect(before).toEqual([collapsed[0], 'drawing.notes not loaded', 'shapes.fake not loaded', ...collapsed.slice(1)]);
+    expect(icons).toEqual([expect.stringContaining('codicon-warning'), expect.stringContaining('codicon-library')]);
+    const after = ['1 file not loaded', 'drawing.notes not loaded', ...collapsed.slice(1), 'shapes.fake'];
+    expect(await readUntil(() => readRowTexts(page), after)).toEqual(after);
+}, testTimeoutMs);
+
+test('a file that 2 collapsed files miss has 1 row, whose tooltip has both files', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'b.fake': usesShapes, 'a.fake': usesShapes });
+
+    const collapsed = ['1 file not loaded', 'a.fake', 'b.fake'];
+    expect(await readUntil(() => readRowTexts(page), collapsed)).toEqual(collapsed);
+    await expandRows(page, '1 file not loaded');
+
+    expect(await readRowTexts(page)).toEqual(['1 file not loaded', 'shapes.fake not loaded', 'a.fake', 'b.fake']);
+    await findRow(page, 'shapes.fake').hover();
+    const hover = page.locator('.monaco-hover-content').filter({ hasText: 'Needed by' });
+    expect(await hover.textContent()).toBe('Needed by a.fake, b.fake');
+}, testTimeoutMs);
+
+test('a companion that 2 files miss has a row for each of them', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'a.fake': 'fake\nneeds game.notes\n', 'b.fake': 'fake\nneeds game.notes\n' });
+    await expandRows(page, '2 files not loaded');
+
+    const rowTexts = ['2 files not loaded', 'game.notes not loaded', 'game.notes not loaded', 'a.fake', 'b.fake'];
+    expect(await readRowTexts(page)).toEqual(rowTexts);
+}, testTimeoutMs);
+
+test("missing files' row goes away when the last missing file opens or the file that needs it closes", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'a.fake': usesShapes });
+    await expandRows(page, '1 file not loaded');
 
     await dropFiles(page, { 'shapes.fake': shapes });
-    await findRows(page).and(page.locator('[aria-level="1"]')).filter({ hasText: 'shapes.fake' }).waitFor();
+    expect(await readUntil(() => readRowTexts(page), ['a.fake', 'shapes.fake'])).toEqual(['a.fake', 'shapes.fake']);
 
-    expect(before).toEqual(['drawing.fake 1 class left out', 'drawing.notes not loaded', 'shapes.fake not loaded', 'Drawing']);
-    expect(missingFileIcon).toContain('codicon-library');
-    expect(await readRowTexts(page)).toEqual(['drawing.fake 1 class left out', 'drawing.notes not loaded', 'Drawing', 'shapes.fake']);
+    await closeWithMenu(page, 'shapes.fake');
+    await findRow(page, '1 file not loaded').waitFor();
+    await closeWithMenu(page, 'a.fake');
+    expect(await readUntil(() => readRowTexts(page), [])).toEqual([]);
+}, testTimeoutMs);
+
+test("missing files' row stays expanded with a missing file selected while the file opens again and the count changes", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'a.fake': 'fake\nneeds a.notes\n' });
+    await expandRows(page, '1 file not loaded');
+    const chooser = page.waitForEvent('filechooser');
+    await findRow(page, 'a.notes').click();
+    await (await chooser).setFiles([]);
+    const readShownTexts = await watchRowTexts(page);
+
+    await dropFiles(page, { 'a.fake': 'fake\nneeds a.notes\nneeds b.notes\n' });
+
+    const after = ['2 files not loaded', 'a.notes not loaded', 'b.notes not loaded', 'a.fake'];
+    expect(await readUntil(() => readRowTexts(page), after)).toEqual(after);
+    expect(await readUntil(() => readSelectedRows(page), ['a.notes'])).toEqual(['a.notes']);
+    const shownTexts = ['1 file not loaded, a.notes, a.fake', '2 files not loaded, a.notes, b.notes, a.fake'];
+    // waits because the page can have the last rows before its next frame, which collects them
+    expect(await readUntil(readShownTexts, shownTexts)).toEqual(shownTexts);
+}, testTimeoutMs);
+
+test("missing files' row stays collapsed after Collapse All while the count changes", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'a.fake': usesShapes });
+    await expandRows(page, '1 file not loaded', 'a.fake');
+
+    await findPaneHeader(page, 'Symbols').hover();
+    await page.getByRole('button', { name: 'Collapse All' }).click();
+    expect(await readUntil(() => readRowTexts(page), ['1 file not loaded', 'a.fake'])).toEqual(['1 file not loaded', 'a.fake']);
+    await dropFiles(page, { 'b.fake': 'fake\nneeds b.notes\n' });
+
+    const after = ['2 files not loaded', 'a.fake', 'b.fake'];
+    expect(await readUntil(() => readRowTexts(page), after)).toEqual(after);
+    expect(await findRow(page, '2 files not loaded').getAttribute('aria-expanded')).toBe('false');
+}, testTimeoutMs);
+
+test("missing files' row is expanded after an odd number of clicks while files open", async () => {
+    const { page } = await openWorkbench();
+    const errors = collectErrors(page);
+    await dropFiles(page, { 'a.fake': usesShapes });
+    // clicks at a place because the tree can reuse a row's element for another row before a click on the element
+    const { x, y, width, height } = (await findRow(page, '1 file not loaded').locator('.monaco-tl-twistie').boundingBox())!;
+
+    // clicks an odd number of times without waiting for the rows of the files in between
+    for (const index of Array(5).keys()) {
+        await dropFiles(page, { [`b${index}.fake`]: `fake\nneeds b${index}.notes\n` });
+        await page.mouse.click(x + width / 2, y + height / 2);
+    }
+
+    const names = ['b0', 'b1', 'b2', 'b3', 'b4'];
+    const expected = [
+        '6 files not loaded',
+        ...names.map(name => `${name}.notes not loaded`),
+        'shapes.fake not loaded',
+        'a.fake',
+        ...names.map(name => `${name}.fake`),
+    ];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+    expect(errors).toEqual([]);
+}, testTimeoutMs);
+
+test("Delete key doesn't close a file while the missing files' row is selected", async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'a.fake': usesShapes });
+
+    await findRow(page, '1 file not loaded').click();
+    await findRow(page, 'shapes.fake').waitFor();
+    await page.keyboard.press('Delete');
+    const chooser = page.waitForEvent('filechooser');
+    await findRow(page, 'shapes.fake').click();
+    await (await chooser).setFiles([]);
+    await page.keyboard.press('Delete');
+    await dropFiles(page, { 'b.fake': usesShapes });
+    await findRow(page, 'b.fake').waitFor();
+
+    expect(await readRowTexts(page)).toEqual(['1 file not loaded', 'shapes.fake not loaded', 'a.fake', 'b.fake']);
 }, testTimeoutMs);
 
 test('Symbols view lists the rows that the engine added after the file opened', async () => {
@@ -356,9 +494,9 @@ test('Open Folder lists the fake files of the folder and its subfolders', async 
     const { page } = await openWorkbench();
 
     await chooseFiles(page, 'Open Folder', `${folder}/bin`);
-    await findRow(page, 'shapes.fake').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'shapes.fake']);
+    const rowTexts = ['1 file not loaded', 'drawing.fake', 'shapes.fake'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("drop lists a folder's fake files past the first 100 entries and leaves out the files that the engine doesn't claim", async () => {
@@ -372,9 +510,10 @@ test("drop lists a folder's fake files past the first 100 entries and leaves out
         'bin/lib/shapes.fake': shapes,
         'drawing.fake': drawing,
     });
-    await findRows(page).and(page.locator('[aria-setsize="122"]')).first().waitFor();
+    // waits for the rows of the 122 files and the missing files' row
+    await findRows(page).and(page.locator('[aria-setsize="123"]')).first().waitFor();
 
-    expect((await readRowTexts(page)).slice(0, 4)).toEqual(['drawing.fake', 'file0.fake', 'file1.fake', 'file2.fake']);
+    expect((await readRowTexts(page)).slice(0, 5)).toEqual(['1 file not loaded', 'drawing.fake', 'file0.fake', 'file1.fake', 'file2.fake']);
 }, testTimeoutMs);
 
 test("drop of a file that no engine opens shows a warning with the file's name", async () => {
@@ -415,25 +554,6 @@ test('file opened again from the same path replaces the open file', async () => 
     await closeLastFile(page, 'drawing.fake');
 }, testTimeoutMs);
 
-// collects each different list of rows that the Symbols view shows in a frame of the page, because a wait would miss a
-// row that is gone for a short time
-async function watchRowTexts(page: Page): Promise<() => Promise<string[]>> {
-    const shown = await page.evaluateHandle(() => {
-        const texts = new Set<string>();
-        function readFrame() {
-            const rows = [...document.querySelectorAll<HTMLElement>('[role=tree][aria-label=Symbols] [role=treeitem]')];
-            const sorted = rows.sort((first, second) => Number(first.dataset.index) - Number(second.dataset.index));
-            texts.add(sorted.map(row => row.querySelector('.label-name')?.textContent).join(', '));
-            requestAnimationFrame(readFrame);
-        }
-        readFrame();
-
-        return texts;
-    });
-
-    return () => shown.evaluate(texts => [...texts]);
-}
-
 test("file's row stays expanded while the file opens again from the same path", async () => {
     const { page } = await openWorkbench();
     await startWithEngines(page, { test: testEngine });
@@ -472,9 +592,9 @@ test('file dropped twice back to back has 1 row and 1 open file in the engine', 
     await dropFiles(page, { 'drawing.fake': drawing });
     await dropFiles(page, { 'drawing.fake': drawing });
     await dropFiles(page, { 'shapes.fake': shapes });
-    await findRow(page, 'shapes.fake').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'shapes.fake']);
+    const rowTexts = ['1 file not loaded', 'drawing.fake', 'shapes.fake'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
     await closeWithMenu(page, 'drawing.fake');
     await closeLastFile(page, 'shapes.fake');
 }, testTimeoutMs);
@@ -510,7 +630,8 @@ test('Cmd+Backspace closes a file on a Mac, like in the explorer of VS Code', as
     await page.keyboard.press('Meta+Backspace');
     await findRow(page, 'shapes.fake').waitFor({ state: 'detached' });
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake']);
+    const rowTexts = ['2 files not loaded', 'drawing.fake'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("Delete key doesn't close a file while a symbol's row or no row is selected", async () => {
@@ -523,9 +644,9 @@ test("Delete key doesn't close a file while a symbol's row or no row is selected
     await page.keyboard.press('Escape');
     await page.keyboard.press('Delete');
     await dropFiles(page, { 'drawing.fake': drawing });
-    await findRow(page, 'drawing.fake').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'shapes.fake', 'Shapes', 'Shape']);
+    const rowTexts = ['1 file not loaded', 'drawing.fake', 'shapes.fake', 'Shapes', 'Shape'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("row of a file that the engine can't open shows the engine's error text", async () => {
@@ -576,10 +697,13 @@ test("file's row shows while a later file of the same drop still opens", async (
     expect(await readRowTexts(page)).toEqual(['a.test']);
 }, testTimeoutMs);
 
-test("expand lists a file again after the engine refused the file's first listing", async () => {
+test("expanding a file's row lists the file again after the engine refused the listing before", async () => {
     const { page } = await openWorkbench();
     await startWithEngines(page, { test: { extensions: ['.test'], serve: serveTestEngine } });
     await dropFiles(page, { 'flaky.test': '' });
+    // waits for the listing that starts when the file opens because expanding the row would otherwise use the same
+    // listing
+    await waitForEngineReplies(page, 'list');
     const twistie = findRow(page, 'flaky.test').locator('.monaco-tl-twistie');
 
     await twistie.click();

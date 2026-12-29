@@ -55,7 +55,7 @@ export interface GlueListing {
     strings: number;
 }
 
-/** The rows of a file with the keys of its functions and globals and the text and missing files of the file's row. */
+/** The rows of a file with the keys of its functions and globals, the text of the file's row and the missing files. */
 export interface NativeRows {
     rows: Row[];
     keys: AddressKeys;

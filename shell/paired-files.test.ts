@@ -36,9 +36,9 @@ test('file dropped beside a file that misses it as a companion goes to provide w
     const { page } = await openWorkbench();
 
     await dropFiles(page, { 'drawing.fake': drawing, 'drawing.notes': 'A note.' });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '1 file not loaded');
 
-    const expected = ['drawing.fake 1 class left out', 'shapes.fake not loaded', 'Drawing'];
+    const expected = ['1 file not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     await waitForEngineReplies(page, 'provide');
     expect(await readWarnings(page)).toEqual([]);
@@ -49,9 +49,9 @@ test('companion dropped beside its file also opens in the engine that claims it'
     await startWithEngines(page, { fake: null, notes: { extensions: ['.notes'], serve: serveTestEngine } });
 
     await dropFiles(page, { 'drawing.fake': drawing, 'drawing.notes': 'A note.' });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '1 file not loaded');
 
-    const expected = ['drawing.fake 1 class left out', 'shapes.fake not loaded', 'Drawing', 'drawing.notes'];
+    const expected = ['1 file not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing', 'drawing.notes'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     await waitForEngineReplies(page, 'provide');
 }, testTimeoutMs);
@@ -120,7 +120,7 @@ test("file dropped later doesn't get a companion from another folder that went t
     await waitForEngineReplies(page, 'provide');
 
     await dropFiles(page, { 'b/b.fake': 'fake\nneeds drawing.notes\nnamespace B\n' });
-    await expandRows(page, 'b.fake');
+    await expandRows(page, '1 file not loaded');
     await waitForEngineReplies(page, 'open', 3);
     await findProgressStrip(page).waitFor({ state: 'hidden' });
 

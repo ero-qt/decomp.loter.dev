@@ -1,5 +1,5 @@
 import { type Document, readTokens, type Token } from '#contract/document';
-import type { Listing, StringUse } from '#contract/engine';
+import type { Listing, MissingFile, StringUse } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows, type Row, type Rows } from '#contract/rows';
 import { vscode } from './api';
@@ -11,7 +11,7 @@ export interface ReadListing extends Omit<Listing, keyof Rows> {
     rows: Row[];
 }
 
-/** A file that the page listed again because rows were missing, with the new listing or the call's error. */
+/** A file that the page listed again after a partial or failed listing, with the new listing or the call's error. */
 export interface FileListedAgain {
     file: OpenFile;
     result: PromiseSettledResult<ReadListing>;
@@ -33,6 +33,11 @@ export interface OpenFile {
     errorText?: string;
     /** The picked files that went to a successful `provide` call by their paths. */
     companions: Map<string, PickedFile>;
+    /**
+     * The missing files from the last listing, or an empty list after a failed listing. Starts with the missing files
+     * of the open file that this file replaced.
+     */
+    missingFiles: MissingFile[];
     listing?: Promise<ReadListing>;
     strings?: Promise<StringUse[]>;
 }
@@ -81,6 +86,10 @@ export class OpenFiles {
     private readonly filesByPath = new Map<string, OpenFile>();
     // the files whose last listing was partial or misses the rows that a document reported with `hasNewRows`
     private readonly partialFiles = new WeakSet<OpenFile>();
+    // the files whose last listing failed
+    private readonly failedFiles = new WeakSet<OpenFile>();
+    // the files that opened or lost their listing to a change, until their next listing starts
+    private readonly unlistedFiles = new WeakSet<OpenFile>();
     // open file -> the listing that started last, also after the listing failed or was dropped
     private readonly lastListings = new WeakMap<OpenFile, Promise<ReadListing>>();
     private queued = Promise.resolve();
@@ -90,9 +99,12 @@ export class OpenFiles {
     private readonly listedAgain = new vscode.EventEmitter<FileListedAgain>();
     /**
      * Fires after each listing that follows a partial listing of the same file or a document with `hasNewRows`, also
-     * after a failed listing.
+     * when the new listing fails, and after a listing that succeeds after a failed listing.
      */
     readonly onDidListAgain = this.listedAgain.event;
+    private readonly missingFilesChanged = new vscode.EventEmitter<void>();
+    /** Fires after a listing that changes a file's `missingFiles`. */
+    readonly onDidChangeMissingFiles = this.missingFilesChanged.event;
 
     constructor(private readonly engines: SiteEngine[]) {}
 
@@ -163,7 +175,7 @@ export class OpenFiles {
      * unclaimed file for a warning.
      */
     private async openFile(picked: PickedFile, claim?: SiteEngine | Error): Promise<OpenFile | undefined> {
-        const file: OpenFile = { picked, companions: new Map() };
+        const file: OpenFile = { picked, companions: new Map(), missingFiles: [] };
         try {
             if (claim instanceof Error) {
                 throw claim;
@@ -185,6 +197,9 @@ export class OpenFiles {
         const replaced = this.filesByPath.get(picked.path);
         this.filesByPath.set(picked.path, file);
         if (replaced) {
+            // keeps the closed file's missing files until the new file's first listing because their row in the Symbols
+            // view would otherwise go away in the meantime too
+            file.missingFiles = file.fileId === undefined ? [] : replaced.missingFiles;
             await this.closeInEngine(replaced);
         }
 
@@ -287,7 +302,6 @@ export class OpenFiles {
     private async pairWithOpenFiles(openedFiles: OpenFile[]) {
         const opened = openedFiles.filter(file => file.fileId !== undefined);
         const earlier = this.files.filter(file => file.fileId !== undefined && !openedFiles.includes(file));
-        // only lists the files when there's a file to pair with, because a listing can take long
         if (opened.length === 0 || earlier.length === 0) {
             return;
         }
@@ -352,6 +366,7 @@ export class OpenFiles {
             if (file === changed || (changed.siteEngine?.manifest.hasLinkedFiles && file.siteEngine === changed.siteEngine)) {
                 file.listing = undefined;
                 file.strings = undefined;
+                this.unlistedFiles.add(file);
             }
         }
 
@@ -382,11 +397,26 @@ export class OpenFiles {
     list(file: OpenFile): Promise<ReadListing> {
         return this.keep(file, 'listing', () => {
             const listing = this.readListing(file);
+            this.unlistedFiles.delete(file);
             this.lastListings.set(file, listing);
             void this.followListing(file, listing);
 
             return listing;
         });
+    }
+
+    /**
+     * Lists the files that opened or lost their listing to a change, but not a file whose listing failed after its last
+     * change. Waits until the queued files are open because each file that opens in an engine with linked files drops
+     * the listings of the engine's other files.
+     */
+    async listUnlisted() {
+        await this.queued;
+        for (const file of this.files) {
+            if (file.fileId !== undefined && this.unlistedFiles.has(file)) {
+                void this.list(file).catch(() => undefined);
+            }
+        }
     }
 
     private async readListing(file: OpenFile): Promise<ReadListing> {
@@ -401,21 +431,33 @@ export class OpenFiles {
         void this.list(file).catch(() => undefined);
     }
 
-    // fires `onDidListAgain` for a file in `partialFiles` and lists the file again after a partial listing, unless the
-    // file closed or a newer listing started
+    // keeps the listing's missing files, fires `onDidListAgain` after a partial or failed listing and lists the file
+    // again after a partial listing, unless the file closed or a newer listing started
     private async followListing(file: OpenFile, listing: Promise<ReadListing>) {
         const isNewest = () => this.filesByPath.get(file.picked.path) === file && this.lastListings.get(file) === listing;
         const [result] = await Promise.allSettled([listing]);
         const isPartial = result.status === 'fulfilled' && result.value.isPartial === true;
-        const isAgain = this.partialFiles.has(file);
-        // also marks the file for a dropped listing because the listing's callers still have the partial rows
+        const isAgain = this.partialFiles.has(file) || (result.status === 'fulfilled' && this.failedFiles.has(file));
+        // also marks the file for a dropped listing because the listing's callers still have the partial rows or the
+        // error
         if (isPartial) {
             this.partialFiles.add(file);
+        }
+        if (result.status === 'rejected') {
+            this.failedFiles.add(file);
         }
         if (!isNewest()) {
             return;
         }
 
+        const missingFiles = result.status === 'fulfilled' ? result.value.missingFiles : [];
+        if (JSON.stringify(file.missingFiles) !== JSON.stringify(missingFiles)) {
+            file.missingFiles = missingFiles;
+            this.missingFilesChanged.fire();
+        }
+        if (result.status === 'fulfilled') {
+            this.failedFiles.delete(file);
+        }
         if (isAgain) {
             this.listedAgain.fire({ file, result });
         }

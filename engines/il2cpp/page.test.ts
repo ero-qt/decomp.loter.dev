@@ -134,8 +134,7 @@ test("a click on an accessor's row opens the stub with the cursor on the accesso
 test("GameAssembly.dll picked from the missing file's row adds the methods' C to the stubs and their addresses to the hover", async () => {
     const { page, violations } = await openWorkbench();
     await dropFiles(page, { 'global-metadata.dat': metadata });
-    await expandRows(page, 'global-metadata.dat');
-    await findRow(page, 'GameAssembly.dll').waitFor();
+    await expandRows(page, 'global-metadata.dat', '1 file not loaded');
 
     const chooser = page.waitForEvent('filechooser');
     await findRow(page, 'GameAssembly.dll').click();
@@ -163,7 +162,7 @@ test("GameAssembly.dll picked from the missing file's row adds the methods' C to
 test("GameAssembly.dll dropped first lists the game's metadata, which pairs with it once picked on that row", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'GameAssembly.dll': binary });
-    await expandRows(page, 'GameAssembly.dll');
+    await expandRows(page, '2 files not loaded');
     const metadataRow = findRow(page, 'global-metadata.dat');
     await metadataRow.waitFor();
     const missingRows = ['global-metadata.dat IL2CPP metadata, not loaded', 'script.json IL2CPP names, not loaded'];
@@ -202,7 +201,7 @@ test("F12 on a function of the binary in a stub's code opens the binary's own C,
     const { page } = await openWorkbench();
     const build = realBuilds['2019.4.34'];
     await dropFiles(page, { 'global-metadata.dat': await (await readBuildFile(build.metadata)).bytes() });
-    await expandRows(page, 'global-metadata.dat');
+    await expandRows(page, 'global-metadata.dat', '1 file not loaded');
     const chooser = page.waitForEvent('filechooser');
     await findRow(page, 'GameAssembly.dll').click();
     const realBinary = Buffer.from(await (await readBuildFile(build.binary)).bytes());

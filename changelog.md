@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Missing files are listed in 1 row at the top of the Symbols view, like `22 files not loaded`. Before, they were above the symbols of each file.
+
 ### Fixed
 
 - The Explorer can be dragged back to the left after you moved it to the right or the bottom.

@@ -6,13 +6,13 @@ import { drawIcon } from './icons';
 import { loadMissingFileCommand } from './missing-files';
 import { compareRows, nameCollator, writeTooltip } from './rows';
 
-/** A row of the Symbols view: a file's row, a missing file's row or a symbol's row. */
+/** A row of the Symbols view for an open file, a symbol, a missing file or all missing files. */
 export class ViewRow extends vscode.TreeItem {
-    /** The open file that the row belongs to. */
+    /** The open file of a file's row or a symbol's row. */
     file?: OpenFile;
     /** The symbol of a symbol's row. */
     row?: Row;
-    /** The row above the row, which a file's row doesn't have. */
+    /** The row above the row, or `undefined` for a file's row and the missing files' row. */
     above?: ViewRow;
     listBelow?: () => ViewRow[] | Promise<ViewRow[]>;
 
@@ -56,12 +56,35 @@ function isSameListing(first: ReadListing, second: ReadListing): boolean {
     const isSameRow = (row: Row, index: number) => {
         return (Object.keys(row) as (keyof Row)[]).every(field => row[field] === second.rows[index][field]);
     };
-    const isSameFileRow = first.note === second.note && JSON.stringify(first.missingFiles) === JSON.stringify(second.missingFiles);
 
-    return isSameFileRow && first.rows.length === second.rows.length && first.rows.every(isSameRow);
+    return first.note === second.note && first.rows.length === second.rows.length && first.rows.every(isSameRow);
 }
 
-/** Lists a row in the Symbols view for each open file, with the file's missing files and symbols below the row. */
+// creates 1 row for a missing file of several files because the page opens the missing file for all of them, but a row
+// for each file that misses a companion because only 1 file gets the picked companion
+function createMissingFileRows(files: OpenFile[], above: ViewRow): ViewRow[] {
+    const missing = files
+        .flatMap(file => file.missingFiles.map(missingFile => ({ file, missingFile })))
+        .toSorted((first, second) => nameCollator.compare(first.missingFile.name, second.missingFile.name));
+    const groups = Map.groupBy(missing, ({ missingFile }) => (missingFile.isCompanion ? missingFile : missingFile.name));
+
+    return [...groups.values()].map(group => {
+        const [{ file, missingFile: { name, reason } }] = group;
+
+        return new ViewRow(name, {
+            above,
+            description: reason,
+            tooltip: `Needed by ${group.map(({ file }) => file.picked.path).join(', ')}`,
+            iconPath: new vscode.ThemeIcon('library'),
+            command: { command: loadMissingFileCommand, title: 'Load', arguments: [name, file.picked.path] },
+        });
+    });
+}
+
+/**
+ * Lists the missing files of all open files below 1 row at the top of the Symbols view, then a row for each open file
+ * with the file's symbols below the row.
+ */
 export class SymbolsTree implements TreeDataProvider<ViewRow> {
     private readonly changed = new vscode.EventEmitter<ViewRow | undefined>();
     // open file -> the file's row
@@ -70,10 +93,21 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
     private readonly listedTexts = new WeakMap<OpenFile, string>();
     // open file -> the listing that the file's row and the rows below it show
     private readonly shownListings = new WeakMap<OpenFile, ReadListing>();
+    // has an id because the workbench otherwise finds a row by its label and collapses the row when the count in the
+    // label changes
+    private readonly missingFilesRow = new ViewRow('', {
+        id: 'missing files',
+        iconPath: new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground')),
+        listBelow: () => [],
+    });
     readonly onDidChangeTreeData = this.changed.event;
 
     constructor(private readonly openFiles: OpenFiles) {
-        openFiles.onDidChange(() => this.changed.fire(undefined));
+        openFiles.onDidChange(() => {
+            this.changed.fire(undefined);
+            void openFiles.listUnlisted();
+        });
+        openFiles.onDidChangeMissingFiles(() => this.changed.fire(undefined));
         openFiles.onDidListAgain(({ file, result }) => {
             if (result.status === 'fulfilled') {
                 this.showListing(file, result.value);
@@ -123,7 +157,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
     private async listBelowFile(fileRow: ViewRow, file: OpenFile): Promise<ViewRow[]> {
         try {
             const listing = await this.openFiles.list(file);
-            const { rows, note, missingFiles } = listing;
+            const { rows, note } = listing;
             this.shownListings.set(file, listing);
             this.listedTexts.set(file, note);
             const description = file.errorText ?? note;
@@ -135,13 +169,8 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
             // leaves out the rows that the first view hides because a click on a row opens the first view
             const shownIndexes = [...rows.keys()].filter(index => !(rows[index].hiddenViews & 1));
             const rowsBelow = Map.groupBy(shownIndexes, index => rows[index].parent);
-            const missingFileRows = missingFiles.map(({ name, reason }) => {
-                const command = { command: loadMissingFileCommand, title: 'Load', arguments: [name, file.picked.path] };
 
-                return new ViewRow(name, { file, above: fileRow, description: reason, iconPath: new vscode.ThemeIcon('library'), command });
-            });
-
-            return [...missingFileRows, ...createViewRows(file, rows, rowsBelow, -1, fileRow)];
+            return createViewRows(file, rows, rowsBelow, -1, fileRow);
         } catch (error) {
             this.showFailedListing(file, error);
 
@@ -189,6 +218,11 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
             return nameCollator.compare(first.picked.file.name, second.picked.file.name);
         });
 
-        return files.map(file => this.findFileRow(file));
+        const missingFileRows = createMissingFileRows(files, this.missingFilesRow);
+        const count = missingFileRows.length;
+        this.missingFilesRow.label = `${count} ${count === 1 ? 'file' : 'files'} not loaded`;
+        this.missingFilesRow.listBelow = () => missingFileRows;
+
+        return [...(count > 0 ? [this.missingFilesRow] : []), ...files.map(file => this.findFileRow(file))];
     }
 }

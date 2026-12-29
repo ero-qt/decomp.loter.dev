@@ -67,6 +67,10 @@ interface FakeFile {
      * `Drawing.Circle.Draw`.
      */
     paths: string[];
+    /** The count of the file's listings that leave out each row. */
+    leftOutCounts: number[];
+    /** The count of the file's listings so far. */
+    listingCount: number;
     lines: Line[];
     /** The names of the file's companions that `provide` hasn't got yet. */
     neededNames: Set<string>;
@@ -111,6 +115,8 @@ function parseFile(name: string, fileText: string): Reply<FakeFile> {
         note: '',
         rows: [],
         paths: [],
+        leftOutCounts: [],
+        listingCount: 0,
         lines: [],
         neededNames: new Set(),
         providedNames: [],
@@ -124,7 +130,8 @@ function parseFile(name: string, fileText: string): Reply<FakeFile> {
         const text = words.join(' ');
         const parent: number | undefined = depth === 0 ? -1 : rowAtDepth[depth - 1];
         const parentHiddenViews = file.rows[parent ?? -1]?.hiddenViews ?? 0;
-        const row = parent === undefined ? undefined : parseRow([word, ...words], parent, file.rows.length + 1, parentHiddenViews);
+        const rowWords = word === 'later' ? words.slice(1) : [word, ...words];
+        const row = parent === undefined ? undefined : parseRow(rowWords, parent, file.rows.length + 1, parentHiddenViews);
         if (word === 'note' && depth === 0) {
             file.note = text;
         } else if (word === 'needs' && depth === 0) {
@@ -137,6 +144,8 @@ function parseFile(name: string, fileText: string): Reply<FakeFile> {
             rowAtDepth.splice(depth, Infinity, file.rows.length);
             file.lines.push({ depth, row: file.rows.length, word: '', text: '' });
             file.paths.push(row.parent < 0 ? row.name : `${file.paths[row.parent]}.${row.name}`);
+            // leaves out a row as long as the row above it because a listing can't have a row without its parent
+            file.leftOutCounts.push(Math.max(word === 'later' ? Number(words[0]) : 0, file.leftOutCounts[row.parent] ?? 0));
             file.rows.push(row);
         } else {
             return failed(`The fake engine can't read the line '${line.trim()}' of ${name}.`);
@@ -150,6 +159,11 @@ function parseFile(name: string, fileText: string): Reply<FakeFile> {
 // nested type is in the outer type's document
 function hasDocument({ rows }: FakeFile, { kind, parent }: Row): boolean {
     return !['namespace', 'folder', 'section'].includes(kind) && (parent < 0 || rows[parent].kind === 'namespace');
+}
+
+// returns whether the file's last listing has a row, or whether the first one will while the file isn't listed yet
+function isListed({ leftOutCounts, listingCount }: FakeFile, row: number): boolean {
+    return leftOutCounts[row] < Math.max(listingCount, 1);
 }
 
 function hasView(view: string): boolean {
@@ -191,10 +205,11 @@ function writeDeclaration({ kind, flags, name, detail }: Row, view: string): [be
  * below them. At the top, `note <text>` is the text on the file's row and `needs <name>` is a missing companion file
  * that `provide` takes. Each document of the file ends with the line `notes <name>` once `provide` got the companion.
  * The next `<count>` reads after `partial <count>` write their document in part, with the line `more to come` at its
- * end. A symbol's
+ * end. The file's first `<count>` listings leave out the symbol of a line that starts with `later <count>`, the symbols
+ * below it and their strings. A listing without all symbols is partial and has the note `still reading`. A symbol's
  * `var <name>` line is a local, its `string <text>` line is a string and its `uses <file>|<path>` line is a used symbol
  * like `shapes.fake|Shapes.Shape.Area`. A used symbol has the target `|<file>|<path>` and lists the file as a missing
- * file while the file isn't open.
+ * file while the file isn't open. It also has that target while the file's listing leaves it out.
  */
 export function createFakeHandlers(): EngineHandlers {
     const files = new Map<number, FakeFile>();
@@ -214,7 +229,7 @@ export function createFakeHandlers(): EngineHandlers {
             } else if ('outside' in parsed && parsed.outside.startsWith(`${file.name}|`)) {
                 index = file.paths.indexOf(parsed.outside.slice(file.name.length + 1));
             }
-            if (file.rows[index]) {
+            if (file.rows[index] && isListed(file, index)) {
                 return { file, row: file.rows[index], target: formatTarget({ fileId, key: index + 1 }) };
             }
         }
@@ -335,9 +350,20 @@ export function createFakeHandlers(): EngineHandlers {
         },
         list(fileId) {
             return handleFile(fileId, file => {
-                const rows = file.rows.map(row => ({ ...row, flags: row.flags | (hasDocument(file, row) ? flagsOf('', 'document') : 0) }));
+                file.listingCount++;
 
-                return ok({ ...writeRows(rows), note: file.note, missingFiles: listMissingFiles(file) });
+                const listed = [...file.rows.keys()].filter(row => isListed(file, row));
+                // row's index in the file -> the row's index in the listing
+                const listedIndexes = new Map(listed.map((row, index) => [row, index]));
+                const rows = listed.map(index => {
+                    const row = file.rows[index];
+                    const flags = row.flags | (hasDocument(file, row) ? flagsOf('', 'document') : 0);
+
+                    return { ...row, parent: listedIndexes.get(row.parent) ?? -1, flags };
+                });
+                const isPartial = rows.length < file.rows.length;
+
+                return ok({ ...writeRows(rows), note: isPartial ? 'still reading' : file.note, missingFiles: listMissingFiles(file), isPartial });
             });
         },
         read(fileId, key, view) {
@@ -407,7 +433,7 @@ export function createFakeHandlers(): EngineHandlers {
         },
         listStrings(fileId) {
             return handleFile(fileId, file => {
-                const strings = file.lines.filter(line => line.word === 'string');
+                const strings = file.lines.filter(line => line.word === 'string' && (line.row < 0 || isListed(file, line.row)));
 
                 return ok(strings.map(line => ({ text: line.text, user: formatUser(fileId, file, line) })));
             });

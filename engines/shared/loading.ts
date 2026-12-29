@@ -20,12 +20,17 @@ export function loadOnce<T>(load: () => Promise<T>): () => Promise<T> {
     };
 }
 
+/** Creates the load error of `what` with the engine's name, like `native`, and the text of `error`. */
+export function createLoadError(what: string, engineName: string, error: unknown): LoadError {
+    return new LoadError(`The ${engineName} engine couldn't load ${what}: ${readErrorText(error)}`);
+}
+
 /** Calls `load`, or throws a load error with the engine's name, like `native`, and `what` when `load` fails. */
 export async function loadPart<T>(load: () => Promise<T>, what: string, engineName: string): Promise<T> {
     try {
         return await load();
     } catch (error) {
-        throw new LoadError(`The ${engineName} engine couldn't load ${what}: ${readErrorText(error)}`);
+        throw createLoadError(what, engineName, error);
     }
 }
 

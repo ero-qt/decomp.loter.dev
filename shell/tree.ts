@@ -1,10 +1,10 @@
-import { findDocumentRow, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
 import type { TreeDataProvider } from 'vscode';
 import { vscode } from './api';
-import { type OpenFile, type OpenFiles, readErrorText } from './files';
+import { type OpenFile, type OpenFiles, readErrorText, type ReadListing } from './files';
 import { drawIcon } from './icons';
 import { loadMissingFileCommand } from './missing-files';
-import { compareRows, findRowIndex, nameCollator, writeTooltip } from './rows';
+import { compareRows, nameCollator, writeTooltip } from './rows';
 
 /** A row of the Symbols view: a file's row, a missing file's row or a symbol's row. */
 export class ViewRow extends vscode.TreeItem {
@@ -52,6 +52,15 @@ function createViewRows(file: OpenFile, rows: Row[], rowsBelow: RowsBelow, paren
     });
 }
 
+function isSameListing(first: ReadListing, second: ReadListing): boolean {
+    const isSameRow = (row: Row, index: number) => {
+        return (Object.keys(row) as (keyof Row)[]).every(field => row[field] === second.rows[index][field]);
+    };
+    const isSameFileRow = first.note === second.note && JSON.stringify(first.missingFiles) === JSON.stringify(second.missingFiles);
+
+    return isSameFileRow && first.rows.length === second.rows.length && first.rows.every(isSameRow);
+}
+
 /** Lists a row in the Symbols view for each open file, with the file's missing files and symbols below the row. */
 export class SymbolsTree implements TreeDataProvider<ViewRow> {
     private readonly changed = new vscode.EventEmitter<ViewRow | undefined>();
@@ -59,10 +68,37 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
     private readonly fileRows = new WeakMap<OpenFile, ViewRow>();
     // open file -> the text of the file's last listing: the listing's note or why the listing failed
     private readonly listedTexts = new WeakMap<OpenFile, string>();
+    // open file -> the listing that the file's row and the rows below it show
+    private readonly shownListings = new WeakMap<OpenFile, ReadListing>();
     readonly onDidChangeTreeData = this.changed.event;
 
     constructor(private readonly openFiles: OpenFiles) {
         openFiles.onDidChange(() => this.changed.fire(undefined));
+        openFiles.onDidListAgain(({ file, result }) => {
+            if (result.status === 'fulfilled') {
+                this.showListing(file, result.value);
+            } else {
+                this.showFailedListing(file, result.reason);
+            }
+        });
+    }
+
+    // refreshes the file's row and the rows below it, also while the file's row is collapsed
+    private showListing(file: OpenFile, listing: ReadListing) {
+        const shown = this.shownListings.get(file);
+        if (!shown || !isSameListing(shown, listing)) {
+            this.shownListings.set(file, listing);
+            this.listedTexts.set(file, listing.note);
+            this.changed.fire(this.findFileRow(file));
+        }
+    }
+
+    private showFailedListing(file: OpenFile, error: unknown) {
+        this.shownListings.delete(file);
+        this.listedTexts.set(file, readErrorText(error, 'The engine crashed while it listed the file.'));
+        // gives the file's row a new id because the workbench only lists an expanded row again as a new, collapsed row
+        this.findFileRow(file).id = `failed listing ${++failedListingCount}`;
+        this.changed.fire(undefined);
     }
 
     private findFileRow(file: OpenFile): ViewRow {
@@ -86,7 +122,9 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
 
     private async listBelowFile(fileRow: ViewRow, file: OpenFile): Promise<ViewRow[]> {
         try {
-            const { rows, note, missingFiles } = await this.openFiles.list(file);
+            const listing = await this.openFiles.list(file);
+            const { rows, note, missingFiles } = listing;
+            this.shownListings.set(file, listing);
             this.listedTexts.set(file, note);
             const description = file.errorText ?? note;
             if ((fileRow.description || '') !== description) {
@@ -105,13 +143,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
 
             return [...missingFileRows, ...createViewRows(file, rows, rowsBelow, -1, fileRow)];
         } catch (error) {
-            const errorText = readErrorText(error, 'The engine crashed while it listed the file.');
-            this.listedTexts.set(file, errorText);
-            fileRow.description = errorText;
-            // gives the file's row a new id because the workbench only lists an expanded row again as a new, collapsed
-            // row
-            fileRow.id = `failed listing ${++failedListingCount}`;
-            this.changed.fire(undefined);
+            this.showFailedListing(file, error);
 
             return [];
         }

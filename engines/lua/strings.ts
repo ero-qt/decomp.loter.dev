@@ -98,7 +98,7 @@ function addStrings(strings: StringUse[], fileId: number, rows: Row[], { text, f
         const use = `${user} ${string}`;
         if (string !== '' && !listed.has(use)) {
             listed.add(use);
-            strings.push({ text: string, user: formatTarget({ fileId, key: firstRow + user }) });
+            strings.push({ text: string, user: formatTarget({ fileId, key: rows[firstRow + user].key }) });
         }
     }
 }

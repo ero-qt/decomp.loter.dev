@@ -3,7 +3,7 @@ import { readRows } from '#contract/rows';
 import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { createLuaHandlers } from './handlers';
-import { compileSource, packGame, readLinks, useLuaEngine } from './testing';
+import { compileSource, packGame, readLinks, startDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -328,7 +328,7 @@ for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
 }
 
 test('lua engine follows `require` again after a canceled search', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': "require('b').f()", 'b.lua': 'return { f = function() end }' });
     await handlers.open(1, game.name, game, signal);
@@ -348,5 +348,5 @@ test('lua engine follows `require` again after a canceled search', async () => {
         mock.restore();
     }
 
-    expect((await handlers.read(1, 0, 'lua', signal)).value!.targets).toEqual(['1:0', '1:1', '1:2']);
+    expect((await handlers.read(1, 0, 'lua', signal)).value!.targets).toEqual(['1:0', '1:11', '1:12']);
 });

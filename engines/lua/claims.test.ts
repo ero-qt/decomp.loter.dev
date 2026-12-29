@@ -3,13 +3,13 @@ import { expect, spyOn, test } from 'bun:test';
 import * as unluac from 'unluac-js';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
-import { packGame, useLuaEngine } from './testing';
+import { packGame, startInThreadDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
 // opens the files one after the other in the same handlers, because a refused file mustn't break the next file
 async function openFiles(...opened: File[]): Promise<Reply<void>[]> {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startInThreadDecompiler);
     const replies: Reply<void>[] = [];
     for (const [index, file] of opened.entries()) {
         replies.push(await handlers.open(index + 1, file.name, file, new AbortController().signal));
@@ -90,13 +90,12 @@ test('lua engine refuses an archive over 512 MB before it reads the archive', as
     expect(await openFiles(huge)).toEqual([failed("huge.love has more than 512 MB, which the engine can't open.")]);
 });
 
-test("lua engine refuses a file when the decompiler doesn't load and loads the decompiler once for the next files", async () => {
+test("lua engine refuses a file when the decompiler doesn't load and loads the decompiler again for the next file", async () => {
     const init = spyOn(unluac, 'init').mockRejectedValueOnce(new Error('503 Service Unavailable'));
 
     try {
-        expect(await openFiles(fixture.file, fixture.file, fixture.file)).toEqual([
+        expect(await openFiles(fixture.file, fixture.file)).toEqual([
             failed("The Lua engine couldn't load its decompiler: 503 Service Unavailable"),
-            ok(undefined),
             ok(undefined),
         ]);
         // leaves out the calls without a URL because unluac-js calls `init` without a URL in each decompile

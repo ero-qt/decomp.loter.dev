@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { findDocumentRow, readRows, type Row, writeRows } from './rows';
+import { findDocumentRow, findRowIndex, readRows, type Row, writeRows } from './rows';
 import { flagsOf } from './symbols';
 
 const rows: Row[] = [
@@ -75,4 +75,10 @@ test('findDocumentRow finds the nearest row at or above a row with the `document
 
     expect([0, 1, 2, 3].map(index => findDocumentRow(typeRows, index))).toEqual([undefined, 1, 1, 1]);
     expect(findDocumentRow(rows, 2)).toBeUndefined();
+});
+
+test("findRowIndex finds the index of the row with each key and -1 for a key that isn't a row's key", () => {
+    const keyed = [5, 0, 2, 9].map(key => ({ ...rows[0], key }));
+
+    expect([5, 0, 2, 9, 1, 4, -1].map(key => findRowIndex(keyed, key))).toEqual([0, 1, 2, 3, -1, -1, -1]);
 });

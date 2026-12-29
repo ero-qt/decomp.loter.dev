@@ -18,6 +18,8 @@ const kept: [method: keyof Engine, value: unknown][] = [
     ['findReferences', [{ user: '1:2', ranges: null }, { user: '2:3', ranges: new Int32Array([1, 8, 4]) }]],
     ['listStrings', [{ text: 'a', user: '1:2' }, { text: 'b', user: null }]],
     ['list', { ...listing, missingFiles: [{ ...missingFile, otherNames: ['app_v2.pdb'] }] }],
+    ['list', { ...listing, isPartial: true }],
+    ['read', { ...document, hasNewRows: true }],
     ['open', undefined],
     ['close', 'anything'],
     ['provide', 3],
@@ -36,6 +38,7 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
     ['listing names in a text', 'list', { ...listing, names: 'A' }, "the reply of list has names that aren't a list"],
     ['listing details in a text', 'list', { ...listing, details: 'A' }, "the reply of list has details that aren't a list"],
     ["a listing note that isn't a string", 'list', { ...listing, note: null }, "the reply of list has a note that isn't a string"],
+    ["a listing isPartial that isn't a boolean", 'list', { ...listing, isPartial: 1 }, "the reply of list has an isPartial that isn't a boolean"],
     [
         'a missing file without isCompanion',
         'list',
@@ -52,6 +55,12 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
     ['document tokens in a plain list', 'read', { ...document, tokens: [] }, "the reply of read has tokens that aren't an Int32Array"],
     ["a document target that isn't a string", 'read', { ...document, targets: [1] }, "the reply of read has targets that aren't a list of strings"],
     ["a document local that isn't a string", 'read', { ...document, locals: [null] }, "the reply of read has locals that aren't a list of strings"],
+    [
+        "a document hasNewRows that isn't a boolean",
+        'read',
+        { ...document, hasNewRows: 1 },
+        "the reply of read has a hasNewRows that isn't a boolean",
+    ],
     ["a description text that isn't a string", 'describe', { ...description, text: 3 }, "the reply of describe has a text that isn't a string"],
     [
         "a description container that isn't a string",

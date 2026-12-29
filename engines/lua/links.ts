@@ -73,7 +73,7 @@ function removeUnusedPaths(paths: Names['paths']) {
 }
 
 /**
- * Reads the names that a file's scripts share. Returns none for a file with 1 script. Gives the worker's message loop a
+ * Reads the names that a file's scripts share. Returns none for a single script. Gives the worker's message loop a
  * turn between scripts and throws once the signal aborts.
  */
 export async function readSharedNames(listed: ListedScript[], signal: AbortSignal): Promise<SharedNames> {

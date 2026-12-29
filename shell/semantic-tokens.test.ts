@@ -52,6 +52,7 @@ test("a token request whose read a search drops before the document's tab shows 
     const openFiles = {
         files: [file],
         onDidChange: () => ({ dispose: () => undefined }),
+        onDidListAgain: () => ({ dispose: () => undefined }),
         read(_file: OpenFile, _key: number, _viewId: string, signal?: AbortSignal) {
             const { promise, resolve, reject } = Promise.withResolvers<ReadDocument>();
             signal?.addEventListener('abort', () => reject(new CanceledError('The read was canceled.')));
@@ -90,6 +91,7 @@ test("a token request for the text of a partial read gets canceled once the next
     const openFiles = {
         files: [file],
         onDidChange: () => ({ dispose: () => undefined }),
+        onDidListAgain: () => ({ dispose: () => undefined }),
         read() {
             const { promise, resolve } = Promise.withResolvers<ReadDocument>();
             reads.push(resolve);
@@ -125,7 +127,12 @@ test("a document's semantic tokens leave out an empty token, which the workbench
         { start: 6, length: 6, kind: 'class', flags: 0, target: null },
     ];
     const read: ReadDocument = { text: 'class Listed', tokens, locals: [] };
-    const openFiles = { files: [file], onDidChange: () => ({ dispose: () => undefined }), read: async () => read } as unknown as OpenFiles;
+    const openFiles = {
+        files: [file],
+        onDidChange: () => ({ dispose: () => undefined }),
+        onDidListAgain: () => ({ dispose: () => undefined }),
+        read: async () => read,
+    } as unknown as OpenFiles;
     const path = formatDocumentPath({ engineId: 'test', viewId: 'code', fileId: 1, key: 16 }, 'Listed', '.code');
     const textDocument = {
         uri: { path, toString: () => `decomp:${path}` } as Uri,

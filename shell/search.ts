@@ -1,7 +1,7 @@
 import { formatTarget, parseTarget, type Target } from '#contract/document';
 import type { StringUse } from '#contract/engine';
 import { EngineError } from '#contract/reply';
-import { findDocumentRow, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
 import type { CancellationToken, WorkspaceSymbolProvider } from 'vscode';
 import { vscode } from './api';
 import { listNames } from './candidates';
@@ -9,7 +9,7 @@ import { documentScheme } from './config';
 import type { RowDocuments } from './documents';
 import type { OpenFile, OpenFiles } from './files';
 import { scoreMatches, sortMatches } from './matches';
-import { findRowIndex, symbolKinds } from './rows';
+import { symbolKinds } from './rows';
 
 const maxResults = 500;
 

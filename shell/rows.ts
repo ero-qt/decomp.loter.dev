@@ -87,25 +87,3 @@ export function writeTooltip({ flags, name, detail }: Row): string {
 
     return [accessibilityOf(flags), isStatic ? 'static' : '', name, detail].filter(Boolean).join(' ');
 }
-
-// listing's rows -> each key's first row index
-const rowIndexes = new WeakMap<Row[], Map<number, number>>();
-
-/**
- * Finds the index of the first row with the key, or -1 when no row has the key. Keeps a map of the rows' keys for each
- * listing because a reference search finds a row for each of hundreds of users.
- */
-export function findRowIndex(rows: Row[], key: number): number {
-    let indexes = rowIndexes.get(rows);
-    if (!indexes) {
-        indexes = new Map();
-        for (const [index, row] of rows.entries()) {
-            if (!indexes.has(row.key)) {
-                indexes.set(row.key, index);
-            }
-        }
-        rowIndexes.set(rows, indexes);
-    }
-
-    return indexes.get(key) ?? -1;
-}

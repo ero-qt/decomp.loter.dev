@@ -1,7 +1,7 @@
 import type { Description } from '#contract/engine';
 import type { FoundRow } from '../shared/engine';
 import type { ScriptFunction } from './document';
-import type { OpenFile } from './handlers';
+import type { OpenFile } from './open-file';
 import { findRowScript, type ListedScript } from './rows';
 
 function writeFormat(dialect: ListedScript['dialect']): string {
@@ -12,7 +12,11 @@ function writeFormat(dialect: ListedScript['dialect']): string {
     return dialect === 'luajit' ? 'LuaJIT' : dialect.replace('lua', 'Lua ');
 }
 
-function listScriptFacts({ dialect, sourcePath }: ListedScript): Description['facts'] {
+function listScriptFacts({ dialect, sourcePath, missingReason }: ListedScript): Description['facts'] {
+    if (missingReason !== null) {
+        return [];
+    }
+
     const facts: Description['facts'] = [['format', writeFormat(dialect)]];
     if (sourcePath !== '') {
         facts.push(['source', sourcePath]);
@@ -40,19 +44,20 @@ function listLines({ sourceStart, sourceEnd }: ScriptFunction, dialect: ListedSc
  * Describes a function with its declaration in the script's text, a script with its name and format, a resource with
  * its path and size, a folder with its path or the section of the resources with its name.
  */
-export function describeRow({ file, row: { key: index, name, detail, parent } }: FoundRow<OpenFile>): Description {
-    const script = findRowScript(file, index);
+export function describeRow({ file: { listing }, row: { key, name, detail, parent } }: FoundRow<OpenFile>): Description {
+    const script = findRowScript(listing, key);
     if (!script) {
         return { text: name, container: null, facts: detail === '' ? [] : [['size', detail]], missingFile: null };
     }
 
-    const container = file.rows[parent]?.name ?? null;
-    if (index === script.firstRow) {
+    const container = listing.rows[parent]?.name ?? null;
+    const scriptKey = listing.rows[script.firstRow].key;
+    if (key === scriptKey) {
         return { text: name, container, facts: listScriptFacts(script), missingFile: null };
     }
 
-    const { text, dialect, firstRow, functions } = script;
-    const described = functions[index - firstRow - 1];
+    const { text, dialect, functions } = script;
+    const described = functions[key - scriptKey - 1];
     const declaration = text.slice(described.start, described.parametersEnd);
 
     return { text: declaration, container, facts: listLines(described, dialect), missingFile: null };

@@ -24,6 +24,11 @@ export interface Document {
     locals: string[];
     /** Whether the engine still writes parts of the document, so the page reads the document again. */
     isPartial?: boolean;
+    /**
+     * Whether the file got other rows after its last complete listing, like the functions of a script that the engine
+     * only decompiled for the document, so the page lists the file again.
+     */
+    hasNewRows?: boolean;
 }
 
 /**

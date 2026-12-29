@@ -1,7 +1,7 @@
 import { expect, mock, spyOn, test } from 'bun:test';
 import * as luaparse from 'luaparse';
 import { createLuaHandlers } from './handlers';
-import { compileSource, packGame, readLinks, useLuaEngine } from './testing';
+import { compileSource, packGame, readLinks, startDecompiler, useLuaEngine } from './testing';
 
 const connect = useLuaEngine();
 
@@ -238,26 +238,26 @@ test("lua engine only searches a game's scripts for global functions with the fi
     const parse = spyOn(luaparse, 'parse');
 
     try {
-        const handlers = createLuaHandlers();
+        const handlers = createLuaHandlers(startDecompiler);
         const { signal } = new AbortController();
         const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f()' });
         await handlers.open(1, game.name, game, signal);
 
         const readCount = async (key: number) => {
             parse.mockClear();
-            expect((await handlers.read(1, key, 'lua', signal)).value!.targets).toContain('1:2');
+            expect((await handlers.read(1, key, 'lua', signal)).value!.targets).toContain('1:5');
 
             return parse.mock.calls.length;
         };
 
-        expect([await readCount(0), await readCount(3), await readCount(0)]).toEqual([4, 1, 1]);
+        expect([await readCount(0), await readCount(21), await readCount(0)]).toEqual([4, 1, 1]);
     } finally {
         mock.restore();
     }
 });
 
 test('lua engine starts the search for global functions again after a cancel', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f = nil' });
     await handlers.open(1, game.name, game, signal);
@@ -273,7 +273,7 @@ test('lua engine starts the search for global functions again after a cancel', a
 
     try {
         await expect(handlers.read(1, 0, 'lua', canceled.signal)).rejects.toThrow('aborted');
-        await expect(handlers.findReferences('1:2', 'lua', AbortSignal.abort())).rejects.toThrow('aborted');
+        await expect(handlers.findReferences('1:5', 'lua', AbortSignal.abort())).rejects.toThrow('aborted');
     } finally {
         mock.restore();
     }
@@ -282,16 +282,16 @@ test('lua engine starts the search for global functions again after a cancel', a
 });
 
 test('lua engine reads a document while another first read of the game is canceled', async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const { signal } = new AbortController();
     const game = packGame({ 'a.lua': 'f()', 'b.lua': 'function f() end', 'c.lua': 'f()' });
     await handlers.open(1, game.name, game, signal);
 
     const canceled = new AbortController();
     const canceledRead = handlers.read(1, 0, 'lua', canceled.signal);
-    const reads = [handlers.read(1, 0, 'lua', signal), handlers.read(1, 3, 'lua', signal)];
+    const reads = [handlers.read(1, 0, 'lua', signal), handlers.read(1, 21, 'lua', signal)];
     canceled.abort();
 
     await expect(canceledRead).rejects.toThrow('aborted');
-    expect((await Promise.all(reads)).map(({ value }) => value!.targets)).toEqual([['1:0', '1:2'], ['1:3', '1:2']]);
+    expect((await Promise.all(reads)).map(({ value }) => value!.targets)).toEqual([['1:0', '1:5'], ['1:15', '1:5']]);
 });

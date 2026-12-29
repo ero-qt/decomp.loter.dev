@@ -1,7 +1,7 @@
 import { formatTarget, parseTarget } from '#contract/document';
 import type { View } from '#contract/manifest';
 import { CanceledError } from '#contract/reply';
-import { findDocumentRow, type Row } from '#contract/rows';
+import { findDocumentRow, findRowIndex, type Row } from '#contract/rows';
 import { kinds } from '#contract/symbols';
 import type {
     CancellationToken,
@@ -19,7 +19,6 @@ import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-r
 import type { SiteEngine } from './engines';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from './files';
 import { createPositionFinder } from './lines';
-import { findRowIndex } from './rows';
 import { listTabs, readTabUri } from './tabs';
 import { findDeclarations, readTokenModifiers } from './tokens';
 
@@ -52,6 +51,11 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
 
     constructor(private readonly openFiles: OpenFiles) {
         openFiles.onDidChange(file => this.dropDocuments(file));
+        openFiles.onDidListAgain(({ file, result }) => {
+            if (result.status === 'fulfilled' && !result.value.isPartial) {
+                this.readFileAgain(file);
+            }
+        });
         vscode.workspace.onDidCloseTextDocument(document => this.reads.forget(document.uri.toString(), true));
         vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
             const shownUris = new Set(listTabs().map(tab => readTabUri(tab)?.toString()));
@@ -132,12 +136,28 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             if (!found) {
                 this.reads.forget(key);
             } else if (found.file === changed || (siteEngine?.manifest.hasLinkedFiles && found.file.siteEngine === siteEngine)) {
-                this.reads.forget(key);
-                this.changedDocument.fire(uri);
+                this.readAgain(uri);
             }
         }
 
         this.changedTokens.fire();
+    }
+
+    // reads the open documents of a file again after a complete listing with new rows, because the documents don't have
+    // links to these rows yet
+    private readFileAgain(file: OpenFile) {
+        for (const uri of this.reads.uris.map(key => vscode.Uri.parse(key))) {
+            if (this.findDocument(uri)?.file === file) {
+                this.readAgain(uri);
+            }
+        }
+
+        this.changedTokens.fire();
+    }
+
+    private readAgain(uri: Uri) {
+        this.reads.forget(uri.toString());
+        this.changedDocument.fire(uri);
     }
 
     // returns an empty text for a document in `emptyOpens` while its read runs, so its tab opens at once, and fires a

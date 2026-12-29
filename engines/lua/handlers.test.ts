@@ -3,12 +3,12 @@ import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
 import { files, fixture } from './fixture';
 import { createLuaHandlers } from './handlers';
-import { packGame } from './testing';
+import { packGame, startDecompiler } from './testing';
 
 const signal = new AbortController().signal;
 
 test("lua engine keeps each open file's rows apart and refuses a closed file", async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const readScript = async (fileId: number) => readRows((await handlers.list(fileId, signal)).value!)[0].name;
 
     await Promise.all([
@@ -30,7 +30,7 @@ test("lua engine keeps each open file's rows apart and refuses a closed file", a
 });
 
 test("lua engine refuses other files, a function's own document, an unknown key and an unknown view", async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     await handlers.open(1, fixture.file.name, fixture.file, signal);
 
     expect(await handlers.provide(1, 'other.lua', fixture.foreign, signal)).toEqual(failed("The Lua engine doesn't take other files."));
@@ -40,7 +40,7 @@ test("lua engine refuses other files, a function's own document, an unknown key 
 });
 
 test("lua engine refuses a document for an archive's section, a file in the section and a folder", async () => {
-    const handlers = createLuaHandlers();
+    const handlers = createLuaHandlers(startDecompiler);
     const game = packGame({ 'libs/class.lua': 'return 1', 'images/player.png': 'an image' });
     await handlers.open(1, game.name, game, signal);
 

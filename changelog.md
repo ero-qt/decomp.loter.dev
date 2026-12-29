@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A LÖVE game opens at once and lists its scripts. Each compiled script is decompiled by itself, the one you open first. A script that crashes the decompiler or takes longer than 2 minutes keeps its row, with the reason in its document. Before, the game only opened after every script, or not at all with such a script.
+
 ## [1.8.1] - 2026-12-28
 
 ### Fixed

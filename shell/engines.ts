@@ -10,8 +10,9 @@ export interface SiteEngine {
 
 type WorkerPolicy = Pick<TrustedTypePolicy, 'createScriptURL'>;
 
-// stops a call after 2 minutes because an engine can take many seconds to open a large file
-const timeLimitMs = 120000;
+// stops a call after 2 minutes, unless the engine's manifest allows longer, because an engine can take many seconds to
+// open a large file
+const defaultTimeLimitMs = 120000;
 // restarts an engine whose canceled call blocks another call for 1 second, unless its manifest allows longer, because
 // the user waits for the other call
 const defaultCancelLimitMs = 1000;
@@ -52,7 +53,8 @@ async function loadEngine(id: string, engineIds: string[], siteUrl: string, poli
         throw new Error(`the manifest has the id '${manifest.id}'`);
     }
 
-    const { memoryLimitBytes, hasLinkedFiles, repliesDuringReads, cancelLimitMs = defaultCancelLimitMs } = manifest;
+    const { memoryLimitBytes, hasLinkedFiles, repliesDuringReads } = manifest;
+    const { timeLimitMs = defaultTimeLimitMs, cancelLimitMs = defaultCancelLimitMs } = manifest;
     const options = { timeLimitMs, cancelLimitMs, memoryLimitBytes, hasLinkedFiles, repliesDuringReads };
 
     return { manifest, engine: connectEngine(workerUrl, options) };

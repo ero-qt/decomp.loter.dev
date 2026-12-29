@@ -79,6 +79,17 @@ test('createEngine keeps the file that a part opens and lists its rows with its 
     expect(await handlers.listStrings(2, signal)).toEqual(ok([{ text: 'b.txt', user: '2:0' }]));
 });
 
+test('createEngine lists a file as partial until the part that opened the file read all of it', async () => {
+    const file: EngineFile = { name: 'first.list', note: '', rows: listRows(['a.txt']), isPartial: true };
+    const handlers = await openFiles([], { open: async () => ok(file) });
+
+    expect(await handlers.list(1, signal)).toMatchObject({ value: { isPartial: true } });
+
+    file.isPartial = false;
+
+    expect(await handlers.list(1, signal)).toMatchObject({ value: { isPartial: false } });
+});
+
 test("createEngine doesn't keep a file that a part refuses or can't load its reader for", async () => {
     const handlers = createTextHandlers();
 
@@ -119,6 +130,27 @@ test('createEngine passes the file id, the file, the row and the view to the par
     });
 
     expect(await handlers.read(1, 2, 'tree', signal)).toEqual(ok(writeTokens('1 first.list broken.txt tree', [], [])));
+});
+
+test("createEngine marks each document of a file whose rows changed after the file's complete listing, until the next listing", async () => {
+    const file: EngineFile = { name: 'first.list', note: '', rows: listRows(['a.txt']), isPartial: true };
+    const handlers = await openFiles([], { open: async () => ok(file) });
+    const readMark = async () => (await handlers.read(1, 0, 'text', signal)).value!.hasNewRows ?? false;
+
+    expect(await readMark()).toBe(false);
+    await handlers.list(1, signal);
+    file.rows = listRows(['a.txt', 'b.txt']);
+    file.isPartial = false;
+    // the page lists the file again after a partial listing anyway
+    expect(await readMark()).toBe(false);
+
+    await handlers.list(1, signal);
+    expect(await readMark()).toBe(false);
+    file.rows = listRows(['a.txt', 'b.txt', 'c.txt']);
+    expect([await readMark(), await readMark()]).toEqual([true, true]);
+
+    await handlers.list(1, signal);
+    expect(await readMark()).toBe(false);
 });
 
 test('createEngine refuses to read a file that it started to close', async () => {
@@ -187,6 +219,24 @@ test("createEngine finds a target's row and passes the text of a symbol outside 
         expect(await handlers.findReferences(target, 'text', signal)).toEqual(ok([]));
         expect(await handlers.resolve(target, signal)).toEqual(ok(null));
     }
+});
+
+test("createEngine finds a row by its key in a file whose keys aren't the rows' indexes", async () => {
+    const rows = listRows(['a.txt', 'b.txt', 'c.txt']).map((row, index) => ({ ...row, key: [2, 5, 9][index] }));
+    const handlers = await openFiles([], { open: async (_, name) => ok({ name, note: '', rows }) });
+
+    for (const { key, name } of rows) {
+        expect(await handlers.read(1, key, 'text', signal)).toEqual(ok(writeTokens(`${name}\n`, [], [])));
+        expect(await handlers.describe(`1:${key}`, 'text', signal)).toMatchObject({ value: { text: name } });
+        expect(await handlers.findReferences(`1:${key}`, 'text', signal)).toEqual(ok([{ user: `first.list ${name}`, ranges: null }]));
+        expect(await handlers.resolve(`1:${key}`, signal)).toEqual(ok(`1:${key}`));
+    }
+
+    // the index of a row that has another key
+    expect(await handlers.read(1, 1, 'text', signal)).toEqual(failed("first.list doesn't have a symbol with the key 1."));
+    expect(await handlers.describe('1:1', 'text', signal)).toEqual(ok(null));
+    expect(await handlers.findReferences('1:1', 'text', signal)).toEqual(ok([]));
+    expect(await handlers.resolve('1:1', signal)).toEqual(ok(null));
 });
 
 test("createEngine doesn't find a symbol outside the open files for an engine without parts for one", async () => {

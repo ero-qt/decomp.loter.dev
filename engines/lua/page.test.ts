@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { Page } from 'playwright';
 import {
     findWord,
     readCursor,
@@ -11,13 +12,34 @@ import {
     waitForTabs,
 } from '../../shell/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
-import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
+import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts, readSelectedRows } from '../../shell/tree-testing';
 import { fixture } from './fixture';
 import { packGame } from './testing';
 
 const openWorkbench = startWorkbench();
 // the start of the method codicon's path, which the icon of a function's row draws
 const functionIconPath = 'M4.69684 5.04043';
+
+// delays each result of the decompiler's worker until `wait` is done, which gets the count of the results so far
+async function delayResults(page: Page, wait: (resultCount: number) => Promise<void> | undefined) {
+    let resultCount = 0;
+    await page.route('**/engines/lua/worker.js', async route => {
+        const response = await route.fetch();
+        const delay = `self.Worker = class extends Worker {
+            addEventListener(type, listener) {
+                super.addEventListener(type, async event => {
+                    if (type === 'message' && 'result' in event.data) await fetch('/delayed');
+                    listener(event);
+                });
+            }
+        };`;
+        await route.fulfill({ response, body: `${delay}\n${await response.text()}` });
+    });
+    await page.route('**/delayed', async route => {
+        await wait(++resultCount);
+        await route.fulfill({ status: 204 });
+    });
+}
 
 test("dropped Lua bytecode lists its script and the script's functions without a policy violation", async () => {
     const { page, violations } = await openWorkbench();
@@ -143,6 +165,140 @@ test('dropped LÖVE game lists its folder, resources and scripts and only opens 
     await findRow(page, 'shapes.lua').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test("dropped LÖVE game opens while its scripts wait, shows a clicked script's code first and lists the functions at the end", async () => {
+    const { page, violations } = await openWorkbench();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    // only lets the clicked script's result through, which comes after the result of the script that the click stops
+    await delayResults(page, count => (count === 2 ? undefined : released));
+    const names = Array.from({ length: 12 }, (_, index) => `shapes${index + 10}.lua`);
+    const compiled = await fixture.file.bytes();
+    const game = packGame({ ...Object.fromEntries(names.map(name => [name, compiled])), 'main.lua': 'function love.draw() end' });
+
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love', 'main.lua');
+    const waiting = ['game.love decompiling 12 scripts…', 'main.lua', 'love.draw', ...names];
+    expect(await readUntil(() => readRowTexts(page), waiting)).toEqual(waiting);
+
+    await findRow(page, 'shapes15.lua').click();
+    await waitForTabs(page, 'About', 'shapes15.lua');
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    // waits for the next listing because the script's row only has the functions after it
+    await findRow(page, 'game.love').filter({ hasText: 'decompiling 11 scripts…' }).waitFor();
+    await expandRows(page, 'shapes15.lua');
+    const functions = ['describe', 'makeCounter', 'multiply', 'Shape.area', 'Shape.new', 'Shape.scale', 'sum'];
+    const listed = ['game.love decompiling 11 scripts…', ...waiting.slice(1, 9), ...functions, ...names.slice(6)];
+    expect(await readUntil(() => readRowTexts(page), listed)).toEqual(listed);
+
+    await findRow(page, 'shapes16.lua').click();
+    await waitForTabs(page, 'About', 'shapes16.lua');
+    const comment = ['-- shapes16.lua is still being decompiled…', ''];
+    expect(await readUntil(() => readLines(page), comment)).toEqual(comment);
+
+    release();
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    const complete = ['game.love', ...listed.slice(1)];
+    expect(await readUntil(() => readRowTexts(page), complete)).toEqual(complete);
+    expect(await readSelectedRows(page)).toEqual(['shapes16.lua']);
+    await expandRows(page, 'shapes16.lua');
+    await findRow(page, 'Shape.scale').waitFor();
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test('LÖVE game shows the last of the waiting scripts that are clicked without a pause, closes while they wait and opens again', async () => {
+    const { page, violations } = await openWorkbench();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    await delayResults(page, () => released);
+    const names = Array.from({ length: 8 }, (_, index) => `shapes${index}.lua`);
+    const compiled = await fixture.file.bytes();
+    const bytes = await packGame(Object.fromEntries(names.map(name => [name, compiled]))).bytes();
+    await dropFiles(page, { 'game.love': bytes });
+    await expandRows(page, 'game.love');
+
+    // clicks at the rows' places because the tree can draw another row in a row's element before the click gets there
+    const places = await Promise.all(names.map(async name => (await findRow(page, name).boundingBox())!));
+    for (const { x, y, width, height } of places) {
+        await page.mouse.click(x + width / 2, y + height / 2);
+    }
+
+    await waitForTabs(page, 'About', 'shapes7.lua');
+    const comment = ['-- shapes7.lua is still being decompiled…', ''];
+    expect(await readUntil(() => readLines(page), comment)).toEqual(comment);
+
+    await findRow(page, 'game.love').click();
+    await page.keyboard.press('Delete');
+    await waitForTabs(page, 'About');
+    expect(await readUntil(() => readRowTexts(page), [])).toEqual([]);
+
+    await dropFiles(page, { 'game.love': bytes });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'shapes3.lua').click();
+    await waitForTabs(page, 'About', 'shapes3.lua');
+    release();
+
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    expect(await readUntil(() => readRowTexts(page), ['game.love', ...names])).toEqual(['game.love', ...names]);
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test("LÖVE game lists a script's functions once the script's document shows the code that the decompiler didn't load for", async () => {
+    const { page, violations } = await openWorkbench();
+    // crashes the decompiler's first worker on its first script and starts the second worker from a missing file
+    await page.route('**/engines/lua/worker.js', async route => {
+        const response = await route.fetch();
+        const breakWorkers = `let workerCount = 0;
+        self.Worker = class extends Worker {
+            constructor(url, options) {
+                super(++workerCount === 2 ? '/missing.js' : url, options);
+                this.number = workerCount;
+            }
+            postMessage(message) {
+                if (this.number === 1) this.dispatchEvent(new ErrorEvent('error', { message: 'crash', cancelable: true }));
+                else super.postMessage(message);
+            }
+        };`;
+        await route.fulfill({ response, body: `${breakWorkers}\n${await response.text()}` });
+    });
+    const compiled = await fixture.file.bytes();
+    const game = packGame({ 'a.lua': compiled, 'b.lua': compiled, 'c.lua': compiled });
+
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    const missing = ["game.love 3 scripts aren't decompiled", 'a.lua not decompiled', 'b.lua not decompiled', 'c.lua not decompiled'];
+    expect(await readUntil(() => readRowTexts(page), missing)).toEqual(missing);
+
+    await findRow(page, 'b.lua').click();
+    await waitForTabs(page, 'About', 'b.lua');
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+    await findRow(page, 'game.love').filter({ hasText: "2 scripts aren't decompiled" }).waitFor();
+    await expandRows(page, 'b.lua');
+    const functions = ['describe', 'makeCounter', 'multiply', 'Shape.area', 'Shape.new', 'Shape.scale', 'sum'];
+    const listed = ["game.love 2 scripts aren't decompiled", missing[1], 'b.lua', ...functions, missing[3]];
+    expect(await readUntil(() => readRowTexts(page), listed)).toEqual(listed);
+    expect(await readSelectedRows(page)).toEqual(['b.lua']);
+    expect(violations).toEqual([]);
+}, testTimeoutMs);
+
+test('dropped LÖVE game keeps a script that the decompiler refuses and opens its document with the reason', async () => {
+    const { page, violations } = await openWorkbench();
+    const game = packGame({ 'main.lua': await fixture.file.bytes(), 'player.lua': await fixture.broken.bytes() });
+
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+
+    const expected = ["game.love 1 script isn't decompiled", 'main.lua', 'player.lua not decompiled'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+
+    await findRow(page, 'main.lua').dblclick();
+    await waitForTabs(page, 'About', 'main.lua');
+    expect(await readUntil(async () => (await readLines(page))[0], 'local Shape = {}')).toBe('local Shape = {}');
+
+    const reason = "-- The decompiler can't read player.lua: unexpected end of input at offset ";
+    await findRow(page, 'player.lua').click();
+    await waitForTabs(page, 'About', 'main.lua', 'player.lua');
+    expect(await readUntil(async () => (await readLines(page))[0]?.startsWith(reason), true)).toBe(true);
     expect(violations).toEqual([]);
 }, testTimeoutMs);
 

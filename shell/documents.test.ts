@@ -15,6 +15,7 @@ import {
     waitForTabs,
 } from './editor-testing';
 import {
+    countEngineCalls,
     countEngineCancels,
     findOpenFilesButton,
     listOtherHostRequests,
@@ -90,6 +91,81 @@ test('a document that the engine wrote in part shows its rest once the engine wr
     await openCircle(page, drawing.replace('\nneeds', '\npartial 2\nneeds'), 'Draw');
 
     expect(await readUntil(async () => (await readLines(page)).includes('more to come'), false)).toBe(false);
+}, testTimeoutMs);
+
+test("open document is read again once after its file's first complete listing and keeps the cursor and the scroll position", async () => {
+    const { page } = await openWorkbench();
+    const strings = Array.from({ length: 60 }, (_, index) => ` string ${index}\n`).join('');
+    const growing = `fake\nclass First\n${strings} uses growing.fake|Second\nlater 7 class Second\n`;
+    await dropAndWait(page, { 'growing.fake': growing, 'other.fake': 'fake\nclass Other\n' });
+    await expandRows(page, 'growing.fake', 'other.fake');
+    await findRow(page, 'Other').dblclick();
+    await waitForTabs(page, 'About', 'Other.code');
+    await findRow(page, 'First').dblclick();
+    await waitForTabs(page, 'About', 'Other.code', 'First.code');
+    await page.locator('.editor-group-container.active .view-line').first().click();
+    await page.keyboard.press('Control+End');
+    const readView = async () => ({ lines: await readLines(page), cursor: await readCursor(page), tabs: await readTabs(page) });
+    // the last line is empty, after the lines of the class, its strings and the used symbol
+    await readUntil(() => readCursor(page), 'Ln 63, Col 1');
+    // the color of a method, which the fake engine writes for a symbol that isn't listed
+    expect(await readUntil(() => readWordColor(page, 'uses Second', 'Second'), '#dcd2a5')).toBe('#dcd2a5');
+    const before = await readView();
+
+    expect(await readUntil(() => readWordColor(page, 'uses Second', 'Second'), '#56c9a2')).toBe('#56c9a2');
+    // waits because the page lists a file that is still partial again after a second
+    await Bun.sleep(1500);
+
+    expect(before.cursor).toBe('Ln 63, Col 1');
+    expect(await readView()).toEqual(before);
+    // reads both documents once, then `First.code` again
+    expect(await countEngineCalls(page, 'read')).toBe(3);
+}, testTimeoutMs);
+
+test("document that closes before its file's first complete listing isn't read again, and shows the later symbols when it opens after", async () => {
+    const { page } = await openWorkbench();
+    const users = 'class First\n uses growing.fake|Third\nclass Second\n uses growing.fake|Third\n';
+    await dropAndWait(page, { 'growing.fake': `fake\n${users}later 5 class Third\n` });
+    await expandRows(page, 'growing.fake');
+    await findRow(page, 'First').dblclick();
+    await waitForTabs(page, 'About', 'First.code');
+    await findRow(page, 'Second').dblclick();
+    await waitForTabs(page, 'About', 'First.code', 'Second.code');
+    await closeTab(page, 'First.code');
+    await waitForTabs(page, 'About', 'Second.code');
+
+    // the color of a class, which the used symbol has once the file's listing has it
+    expect(await readUntil(() => readWordColor(page, 'uses Third', 'Third'), '#56c9a2')).toBe('#56c9a2');
+    expect(await countEngineCalls(page, 'read')).toBe(3);
+
+    await findRow(page, 'First').dblclick();
+    await waitForTabs(page, 'About', 'Second.code', 'First.code');
+    expect(await readUntil(() => readWordColor(page, 'uses Third', 'Third'), '#56c9a2')).toBe('#56c9a2');
+    expect(await countEngineCalls(page, 'read')).toBe(4);
+}, testTimeoutMs);
+
+test('documents that open without a pause during the first complete listing show their own text and the later symbols', async () => {
+    const { page, violations } = await openWorkbench();
+    const names = Array.from({ length: 6 }, (_, index) => `Class${index}`);
+    const users = names.map(name => `class ${name}\n uses growing.fake|Later\n`).join('');
+    await dropAndWait(page, { 'growing.fake': `fake\n${users}later 3 class Later\n` });
+    await expandRows(page, 'growing.fake');
+
+    // clicks at the rows' places because the tree can draw another row in a row's element before the click gets there
+    const places = await Promise.all(names.map(async name => (await findRow(page, name).boundingBox())!));
+
+    let clicked = '';
+    for (let index = 0; !(await findRow(page, 'Later').isVisible()); index++) {
+        const { x, y, width, height } = places[index % names.length];
+        clicked = names[index % names.length];
+        await page.mouse.click(x + width / 2, y + height / 2);
+    }
+
+    await waitForTabs(page, 'About', `${clicked}.code`);
+    const lines = [`class ${clicked}`, '    uses Later', ''];
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    expect(await readUntil(() => readWordColor(page, 'uses Later', 'Later'), '#56c9a2')).toBe('#56c9a2');
+    expect(violations).toEqual([]);
 }, testTimeoutMs);
 
 test("Symbols view's progress strip runs without a break while the engine writes a document in parts", async () => {

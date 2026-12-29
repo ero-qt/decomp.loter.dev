@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readTokens, type Token } from './document';
+import { formatTarget, readTokens, type Token } from './document';
 import type { Engine } from './engine';
 import { fakeManifest, sampleFiles } from './fake';
 import { areaOutside, useFakeEngine } from './fake-testing';
@@ -108,6 +108,60 @@ test("fake engine lists a file's note and rows, each row with a key of its own",
         { kind: 'enum', flags: flagsOf('private'), parent: 1, key: 6, name: 'Color', detail: '', hiddenViews: 0 },
         { kind: 'enum_member', flags: flagsOf('public', 'const'), parent: 5, key: 7, name: 'Red', detail: '= 1', hiddenViews: 0 },
     ]);
+});
+
+test('fake file lists the symbol of a `later` line and the symbols below it between the others after the count of listings', async () => {
+    const [engine, fileId] = await openText(`fake
+note all read
+class First
+later 1 class Second
+ method Draw
+  string brush
+ later 2 method Erase
+class Third
+ method Area
+  string size
+`);
+    const list = async () => {
+        const listing = await engine.list(fileId);
+        const strings = await engine.listStrings(fileId);
+
+        return {
+            note: listing.note,
+            isPartial: listing.isPartial,
+            rows: readRows(listing).map(({ name, key, parent }) => [name, key, parent]),
+            strings: strings.map(({ text }) => text),
+        };
+    };
+
+    expect(await list()).toEqual({
+        note: 'still reading',
+        isPartial: true,
+        rows: [['First', 1, -1], ['Third', 5, -1], ['Area', 6, 1]],
+        strings: ['size'],
+    });
+    expect(await list()).toEqual({
+        note: 'still reading',
+        isPartial: true,
+        rows: [['First', 1, -1], ['Second', 2, -1], ['Draw', 3, 1], ['Third', 5, -1], ['Area', 6, 3]],
+        strings: ['brush', 'size'],
+    });
+    expect(await list()).toEqual({
+        note: 'all read',
+        isPartial: false,
+        rows: [['First', 1, -1], ['Second', 2, -1], ['Draw', 3, 1], ['Erase', 4, 1], ['Third', 5, -1], ['Area', 6, 4]],
+        strings: ['brush', 'size'],
+    });
+});
+
+test('fake document points at the row of a symbol of a `later` line once the listing has the symbol', async () => {
+    const [engine, fileId] = await openText('fake\nclass First\n uses written.fake|Second\nlater 1 class Second\n');
+    const readTarget = async () => (await engine.read(fileId, 1, 'code')).targets.at(-1);
+    await engine.list(fileId);
+
+    expect(await readTarget()).toBe('|written.fake|Second');
+    await engine.list(fileId);
+    expect(await readTarget()).toBe(formatTarget({ fileId, key: 2 }));
 });
 
 test('fake engine writes the document of the second class of a file', async () => {

@@ -1,18 +1,31 @@
 import { formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
+import { RealWorker } from '#contract/in-thread-worker';
 import { findDocumentRow, readRows } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
+import { startInThreadPartWorker } from '../shared/part-testing';
 import { useEngine } from '../shared/testing';
 import { zipFile } from '../shared/zip-testing';
+import { loadDecompiler } from './decompiler';
 import { findCompileCommand } from './fixture/build';
 import { createLuaHandlers } from './handlers';
 
+/** Starts the decompiler's worker from its source. */
+export function startDecompiler(): Worker {
+    return new RealWorker(new URL('part-worker.ts', import.meta.url), { type: 'module' });
+}
+
+/** Starts the decompiler in the test's thread, where a test can replace a function of unluac-js. */
+export function startInThreadDecompiler(): Worker {
+    return startInThreadPartWorker(loadDecompiler);
+}
+
 /**
  * Serves the Lua engine in an in-thread worker during each test of a file and returns the function that connects a
- * test.
+ * test. A game only opens once all its scripts are decompiled.
  */
 export function useLuaEngine(): () => Engine {
-    return useEngine(() => createLuaHandlers(), { timeLimitMs: 60000, cancelLimitMs: 10000 });
+    return useEngine(() => createLuaHandlers(startDecompiler, undefined, 60000), { timeLimitMs: 60000, cancelLimitMs: 10000 });
 }
 
 /** Compiles a Lua source to `compiled.luac` with the compiler of the fixture's file of that name. */

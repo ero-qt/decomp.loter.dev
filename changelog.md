@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The Explorer can be dragged back to the left after you moved it to the right or the bottom.
+
 ## [1.8.2] - 2026-12-29
 
 ### Fixed

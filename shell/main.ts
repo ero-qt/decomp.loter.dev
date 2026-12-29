@@ -17,6 +17,7 @@ import { deferHoverDelegates } from './hovers';
 import './registration';
 import './privacy-tab';
 import './support-tab';
+import { openSideBarOnDrag } from './side-bar-drag';
 import './site-engines';
 import { type IMonacoEnvironment, ISplashStorageService } from './workbench';
 // registers Go to File and Go to Symbol in Workspace without the search service because its override makes the start
@@ -74,5 +75,6 @@ await initialize(
     },
 );
 
+openSideBarOnDrag();
 await startAbout();
 await import('./extension');

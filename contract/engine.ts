@@ -83,6 +83,11 @@ export interface Engine {
      * can change after the call.
      */
     provide(fileId: number, name: string, file: Blob): Promise<void>;
+    /**
+     * Gives the engine the values of its settings by their names in the manifest's `settings.properties`. The listings,
+     * documents and strings of the open files can change after the call.
+     */
+    configure(values: Record<string, unknown>): Promise<void>;
     list(fileId: number): Promise<Listing>;
     /**
      * Writes the document of a row with the `document` modifier in a view of the manifest, like the document of a type.

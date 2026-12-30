@@ -7,5 +7,12 @@
     { "id": "ops", "title": "Ops", "extension": ".ops", "language": "plaintext" }
   ],
   "hasLinkedFiles": true,
-  "formats": "Fake test files"
+  "formats": "Fake test files",
+  "settings": {
+    "id": "fake",
+    "title": "Fake",
+    "properties": {
+      "shout": { "type": "boolean", "default": false, "description": "Write names in capitals." }
+    }
+  }
 }

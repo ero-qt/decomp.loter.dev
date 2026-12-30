@@ -111,7 +111,7 @@ const brokenStrings = "isn't a list of texts, each with a row target or null as 
 /**
  * Returns the value of an engine's reply to a call and throws an `Error`, not an `EngineError`, for a value that breaks
  * the contract, like a description whose container isn't a string or `null`. Doesn't check the values of `open`,
- * `close` and `provide`.
+ * `close`, `provide` and `configure`.
  */
 export function readReplyValue<Method extends keyof Engine>(method: Method, value: unknown): Value<Method> {
     switch (method) {

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The order of fields, methods and other members in the Symbols view and in the C# of .NET and Unity files can be changed in the settings, which the new gear button of the Symbols view opens. You can drag the 6 groups, like fields and methods, into another order. The members of each group are sorted from A to Z or as in the file. This also applies to functions outside a class, like in Lua or C files.
+
 ## [1.8.3] - 2026-12-30
 
 ### Changed

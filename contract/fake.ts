@@ -16,6 +16,11 @@ export const fakeManifest: Manifest = readManifest({
     ],
     hasLinkedFiles: true,
     formats: 'Fake test files',
+    settings: {
+        id: 'fake',
+        title: 'Fake',
+        properties: { shout: { type: 'boolean', default: false, description: 'Write names in capitals.' } },
+    },
 });
 
 const firstLine = 'fake';
@@ -209,10 +214,12 @@ function writeDeclaration({ kind, flags, name, detail }: Row, view: string): [be
  * below it and their strings. A listing without all symbols is partial and has the note `still reading`. A symbol's
  * `var <name>` line is a local, its `string <text>` line is a string and its `uses <file>|<path>` line is a used symbol
  * like `shapes.fake|Shapes.Shape.Area`. A used symbol has the target `|<file>|<path>` and lists the file as a missing
- * file while the file isn't open. It also has that target while the file's listing leaves it out.
+ * file while the file isn't open. It also has that target while the file's listing leaves it out. The names of symbols
+ * and locals in the documents are in capitals with the setting `shout`.
  */
 export function createFakeHandlers(): EngineHandlers {
     const files = new Map<number, FakeFile>();
+    let isShouting = false;
 
     function handleFile<Value>(fileId: number, handle: (file: FakeFile) => Reply<Value>): Reply<Value> {
         const file = files.get(fileId);
@@ -282,7 +289,8 @@ export function createFakeHandlers(): EngineHandlers {
                 tokens.push({ start: text.length, length: part.length, kind, flags, target });
             }
 
-            text += part;
+            // only changes the letters a to z because other letters can get longer in capitals, like `ß`
+            text += isShouting && target ? part.replace(/[a-z]/g, letter => letter.toUpperCase()) : part;
         }
 
         for (const line of lines) {
@@ -347,6 +355,11 @@ export function createFakeHandlers(): EngineHandlers {
 
                 return ok(undefined);
             });
+        },
+        configure({ shout }) {
+            isShouting = shout === true;
+
+            return ok(undefined);
         },
         list(fileId) {
             return handleFile(fileId, file => {

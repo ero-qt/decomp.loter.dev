@@ -124,3 +124,9 @@ test('serveEngine sends fatal for a method without a handler', async () => {
 
     expect(await request({ method: 'list', args: [1] })).toEqual({ fatal: expect.stringContaining('not a function') });
 });
+
+test('serveEngine replies ok to a configure without a handler', async () => {
+    const { request } = serve({});
+
+    expect(await request({ method: 'configure', args: [{ shout: true }] })).toEqual({ reply: { value: undefined } });
+});

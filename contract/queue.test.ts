@@ -5,6 +5,8 @@ import { BrokenWorker, connect, crashOn, file, handleCalls, hangOn, hung, refuse
 import { EngineError, failed, ok } from './reply';
 
 const notLoadedText = "The engine didn't load. The connection may be lost.";
+const quiet = { shout: false };
+const shouting = { shout: true };
 
 useQueueWorkers();
 
@@ -544,6 +546,7 @@ test.each<[string, (engine: Engine) => Promise<unknown>]>([
     ['open', engine => engine.open('c.dll', file)],
     ['provide', engine => engine.provide(1, 'a.xml', file)],
     ['close', engine => engine.close(2)],
+    ['configure', engine => engine.configure(shouting)],
 ])("engine tries a call again after the page's %s and not after a new worker's setup", async (_, changeFiles) => {
     crashOn('read');
     const engine = connect();
@@ -562,19 +565,23 @@ test.each<[string, (engine: Engine) => Promise<unknown>]>([
     expect(countSent('read')).toBe(3);
 });
 
-test("engine doesn't try a call again that stopped the worker twice after a refused provide", async () => {
+test.each<[refused: keyof Engine, call: (engine: Engine) => Promise<unknown>]>([
+    ['provide', engine => engine.provide(1, 'a.pdb', file)],
+    ['configure', engine => engine.configure(shouting)],
+])("engine doesn't try a call again that stopped the worker twice after a refused %s", async (refused, call) => {
     handleCalls(method => {
         if (method === 'read') {
             throw new Error('Maximum call stack size exceeded.');
         }
 
-        return method === 'provide' ? failed("The file isn't readable.") : undefined;
+        return method === refused ? failed("The engine can't use it.") : undefined;
     });
     const engine = connect();
 
     await engine.open('a.dll', file);
     await stopTwice(() => engine.read(1, 1, 'csharp'));
-    await engine.provide(1, 'a.pdb', file).catch(() => {});
+    await engine.list(1);
+    await call(engine).catch(() => {});
     await engine.read(1, 1, 'csharp').catch(() => {});
 
     expect(countSent('read')).toBe(2);
@@ -655,4 +662,203 @@ test('engine rejects a call that stopped the worker twice with the error of its 
 
     await expect(engine.read(1, 1, 'csharp')).rejects.toThrow("The engine couldn't open a.dll again after a restart.");
     expect(await engine.close(1)).toBeUndefined();
+});
+
+test('a new worker gets the last settings before it opens a file again', async () => {
+    crashOn('read');
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await engine.configure(quiet);
+    await engine.configure(shouting);
+    await engine.read(1, 1, 'csharp').catch(() => {});
+    await engine.list(1);
+    await engine.list(1);
+
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', shouting], ['open', 1], ['list', 1], ['list', 1]]);
+});
+
+test("configure without a worker doesn't start one", async () => {
+    const engine = connect();
+
+    await engine.configure(shouting);
+
+    expect(InThreadWorker.created).toHaveLength(0);
+});
+
+test('a new worker gets the settings before it checks a file', async () => {
+    const engine = connect();
+
+    await engine.configure(shouting);
+    await engine.claims('a.dll', file);
+    await engine.claims('b.dll', file);
+
+    expect(InThreadWorker.created.map(worker => worker.calls)).toEqual([
+        [['configure', shouting], ['claims', 'a.dll']],
+        [['configure', shouting], ['claims', 'b.dll']],
+    ]);
+});
+
+test('a configure between queued calls only changes the settings of the calls after it in a new worker', async () => {
+    crashOn('read');
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await engine.configure(quiet);
+    const crashed = engine.read(1, 1, 'csharp').catch(() => {});
+    await Promise.all([crashed, engine.list(1), engine.configure(shouting), engine.listStrings(1)]);
+
+    expect(InThreadWorker.created[1].calls).toEqual([
+        ['configure', quiet],
+        ['open', 1],
+        ['list', 1],
+        ['configure', shouting],
+        ['listStrings', 1],
+    ]);
+});
+
+test('a describe behind a configure waits for the configure when the engine replies during reads', async () => {
+    const emptyDocument = { text: '', tokens: new Int32Array(), targets: [], locals: [] };
+    handleCalls(method => (method === 'read' ? Bun.sleep(20).then(() => ok(emptyDocument)) : undefined));
+    const engine = connect({ repliesDuringReads: true });
+
+    await engine.open('a.wasm', file);
+    await Promise.all([
+        engine.read(1, 1, 'wat'),
+        engine.describe('1:1', 'wat'),
+        engine.configure(shouting),
+        engine.describe('1:2', 'wat'),
+    ]);
+
+    expect(InThreadWorker.created[0].calls).toEqual([
+        ['open', 1],
+        ['read', 1],
+        ['describe', '1:1'],
+        ['configure', shouting],
+        ['describe', '1:2'],
+    ]);
+});
+
+test.each<[string, () => Promise<never>]>([
+    ['crash', () => Promise.reject(new Error('Maximum call stack size exceeded.'))],
+    ['hang', () => hung],
+])('engine drops settings that %s a new worker and runs the waiting call without them', async (_, breakWorker) => {
+    handleCalls((method, [first]) => (method === 'configure' && Bun.deepEquals(first, shouting) ? breakWorker() : undefined));
+    const engine = connect({ timeLimitMs: 20 });
+
+    await engine.configure(quiet);
+    await engine.configure(shouting);
+    const fileId = await engine.open('a.dll', file);
+    await engine.list(fileId);
+
+    expect(InThreadWorker.created.map(worker => worker.calls)).toEqual([[['configure', shouting]], [['open', 1], ['list', 1]]]);
+
+    await engine.configure(quiet);
+
+    expect(InThreadWorker.created[1].calls.at(-1)).toEqual(['configure', quiet]);
+});
+
+test('engine drops settings that a new worker refuses and runs the waiting call without them', async () => {
+    handleCalls(method => (method === 'configure' ? failed("The engine doesn't have the setting shout.") : undefined));
+    const engine = connect();
+
+    await engine.configure(shouting);
+    await engine.open('a.dll', file);
+
+    expect(InThreadWorker.created.map(worker => worker.calls)).toEqual([[['configure', shouting], ['open', 1]]]);
+});
+
+test('engine rejects a refused configure and gives a new worker the settings before it', async () => {
+    handleCalls((method, [first]) => {
+        if (method === 'read') {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return Bun.deepEquals(first, shouting) ? failed("The engine doesn't shout.") : undefined;
+    });
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await engine.configure(quiet);
+    const error = await engine.configure(shouting).catch(error => error);
+    await engine.read(1, 1, 'csharp').catch(() => {});
+    await engine.list(1);
+
+    expect(error).toEqual(new EngineError("The engine doesn't shout."));
+    expect(error).toBeInstanceOf(EngineError);
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', quiet], ['open', 1], ['list', 1]]);
+});
+
+test('engine rejects a configure that crashes the worker and gives a new worker the settings before it', async () => {
+    handleCalls((method, [first]) => {
+        if (method === 'configure' && Bun.deepEquals(first, shouting)) {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return undefined;
+    });
+    const engine = connect();
+
+    await engine.open('a.dll', file);
+    await engine.configure(quiet);
+    await expect(engine.configure(shouting)).rejects.toThrow('Maximum call stack size exceeded.');
+    await engine.list(1);
+
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', quiet], ['open', 1], ['list', 1]]);
+});
+
+test("engine keeps the settings of a queued configure when the worker doesn't load", async () => {
+    const engine = connect();
+
+    const claimed = engine.claims('a.dll', file).catch(error => error.message);
+    const configured = engine.configure(shouting);
+    InThreadWorker.created[0].dispatchEvent(new Event('error'));
+
+    expect(await claimed).toBe(notLoadedText);
+    expect(await configured).toBeUndefined();
+    await engine.claims('a.dll', file);
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', shouting], ['claims', 'a.dll']]);
+});
+
+test('engine keeps the open files when it drops settings that crash a new worker', async () => {
+    handleCalls((method, _, worker) => {
+        if (method === 'read' || (method === 'configure' && worker > 0)) {
+            throw new Error('Maximum call stack size exceeded.');
+        }
+
+        return undefined;
+    });
+    const engine = connect({ hasLinkedFiles: true });
+
+    await engine.open('a.dll', file);
+    await engine.open('b.dll', file);
+    await engine.configure(shouting);
+    await engine.read(1, 1, 'csharp').catch(() => {});
+    await engine.list(2);
+
+    expect(InThreadWorker.created.slice(1).map(worker => worker.calls)).toEqual([
+        [['configure', shouting]],
+        [['open', 1], ['open', 2], ['list', 2]],
+    ]);
+});
+
+test('a new worker gets the settings as they were when the page called configure', async () => {
+    const engine = connect();
+    const values = { order: ['fields', 'methods'] };
+
+    await engine.configure(values);
+    values.order.reverse();
+    await engine.open('a.dll', file);
+
+    expect(InThreadWorker.created[0].calls).toEqual([['configure', { order: ['fields', 'methods'] }], ['open', 1]]);
+});
+
+test("engine rejects settings that the page can't send to a worker and keeps the settings before them", async () => {
+    const engine = connect();
+
+    await engine.configure(quiet);
+    await expect(engine.configure({ shout: () => true })).rejects.toThrow();
+    await engine.open('a.dll', file);
+
+    expect(InThreadWorker.created[0].calls).toEqual([['configure', quiet], ['open', 1]]);
 });

@@ -1,5 +1,5 @@
 import type { Document } from './document';
-import type { Rows } from './rows';
+import type { MemberOrder, Rows } from './rows';
 
 /** A file that an engine needs to show more of an open file, like a referenced assembly or a `.pdb` file. */
 export interface MissingFile {
@@ -66,6 +66,13 @@ export interface Reference {
     ranges: Int32Array | null;
 }
 
+/** The values of an engine's settings by their names in the manifest's `settings.properties`. */
+export interface SettingValues {
+    /** The order of a type's members in the engine's documents. Only an engine with `sortsMembers` gets the order. */
+    memberOrder?: MemberOrder;
+    [name: string]: unknown;
+}
+
 /**
  * The calls of an engine, as the page makes them. A call throws an `EngineError` with a text for the user when the
  * engine refuses it, like `open` for a file that the engine can't read, and a `CanceledError` after its signal aborts.
@@ -83,6 +90,12 @@ export interface Engine {
      * can change after the call.
      */
     provide(fileId: number, name: string, file: Blob): Promise<void>;
+    /**
+     * Gives the engine the values of its settings. A new value of a setting can change the listings, documents and
+     * strings of the open files. A new `memberOrder` can only change the documents because the page keeps the listings
+     * and strings.
+     */
+    configure(values: SettingValues): Promise<void>;
     list(fileId: number): Promise<Listing>;
     /**
      * Writes the document of a row with the `document` modifier in a view of the manifest, like the document of a type.

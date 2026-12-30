@@ -14,7 +14,8 @@ const pageLines = [
     'decomp.loter.dev',
     'How to use',
     'Drop files or folders anywhere on the page, or use Open Files, Open Folder and Open NuGet Package in the Symbols view. '
-        + 'Click a symbol to open it and right-click its tab to open its other views to the side.',
+        + 'Click a symbol to open it and right-click its tab to open its other views to the side. '
+        + "The gear button of the Symbols view opens the decompiler's settings.",
     'Supported files',
     'Missing files',
     'Files that your open files need are listed at the top of the Symbols view. Click one to load it. A PDB file adds names and '

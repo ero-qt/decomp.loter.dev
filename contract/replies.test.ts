@@ -23,9 +23,10 @@ const kept: [method: keyof Engine, value: unknown][] = [
     ['open', undefined],
     ['close', 'anything'],
     ['provide', 3],
+    ['configure', 'anything'],
 ];
 
-test('readReplyValue returns each value that keeps the contract and every value of open, close and provide', () => {
+test('readReplyValue returns each value that keeps the contract and every value of open, close, provide and configure', () => {
     for (const [method, value] of kept) {
         expect(readReplyValue(method, value) as unknown).toBe(value);
     }

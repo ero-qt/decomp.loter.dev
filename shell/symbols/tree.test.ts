@@ -1,4 +1,5 @@
 import { sampleFiles } from '#contract/fake';
+import type { WorkerRequest } from '#contract/serve';
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import { aboutTab, findTab, findWord, openCircle, readActiveTab, readTabs, readUntil, readWarnings, waitForTabs } from '../testing/editor-testing';
@@ -114,6 +115,29 @@ async function watchRowTexts(page: Page): Promise<() => Promise<string[]>> {
     });
 
     return () => shown.evaluate(texts => [...texts]);
+}
+
+/**
+ * Serves an engine that lists the class `Inner` in the namespace `Outer` and the class `Hidden` in the namespace
+ * `Outer/1/class Inner` for every file.
+ */
+function serveOuterEngine() {
+    onmessage = function ({ data }: MessageEvent<WorkerRequest>) {
+        const listing = {
+            values: new Int32Array([0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, -1, 2, 0, 1, 0, 2, 3, 0]),
+            names: ['Outer', 'Inner', 'Outer/1/class Inner', 'Hidden'],
+            details: ['', '', '', ''],
+            note: '',
+            missingFiles: [],
+        };
+        // method -> the method's value
+        const values: Record<string, unknown> = { claims: true, list: listing, listStrings: [] };
+        if ('method' in data) {
+            postMessage({ reply: { value: values[data.method] } });
+        }
+    };
+
+    postMessage({ ready: true });
 }
 
 test("Symbols view lists a dropped fake file's namespace, class and members", async () => {
@@ -267,6 +291,31 @@ test("a switch to another document's tab selects that document's row in the Symb
     await findTab(page, 'Circle.code').click();
 
     expect(await readUntil(() => readSelectedRows(page), ['Circle'])).toEqual(['Circle']);
+}, testTimeoutMs);
+
+test('a switch to the tab of the second of 2 classes with the same name selects the second class', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'boxes.fake': 'fake\nnamespace Boxes\n class Apple\n class Box first\n class Box second\n' });
+    await expandRows(page, 'boxes.fake', 'Boxes');
+    await findRows(page).filter({ hasText: 'second' }).dblclick();
+    await waitForTabs(page, 'About', 'Box.code');
+    await findRow(page, 'Apple').click();
+    await waitForTabs(page, 'About', 'Box.code', 'Apple.code');
+
+    await findTab(page, 'Box.code').click();
+
+    const selected = findRows(page).and(page.locator('[aria-selected="true"]')).locator('.label-description');
+    expect(await readUntil(() => selected.allTextContents(), ['second'])).toEqual(['second']);
+}, testTimeoutMs);
+
+test("a namespace whose name looks like another row's path keeps its rows", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { test: { extensions: ['.test'], serve: serveOuterEngine } });
+    await dropFiles(page, { 'names.test': '' });
+
+    await expandRows(page, 'names.test', 'Outer', 'Outer/1/class Inner');
+
+    expect(await readRowTexts(page)).toEqual(['names.test', 'Outer', 'Inner', 'Outer/1/class Inner', 'Hidden']);
 }, testTimeoutMs);
 
 test("a switch back to a clicked member's document selects its class while the tree lists its rows again", async () => {
@@ -548,9 +597,9 @@ test('file opened again from the same path replaces the open file', async () => 
     await expandRows(page, 'drawing.fake');
 
     await chooseFiles(page, 'Open Files', { 'drawing.fake': shapes });
-    await findRow(page, 'Shapes').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Shapes']);
+    const rowTexts = ['drawing.fake', 'Shapes'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
     await closeLastFile(page, 'drawing.fake');
 }, testTimeoutMs);
 
@@ -602,6 +651,9 @@ test('file dropped twice back to back has 1 row and 1 open file in the engine', 
 test("Close on a file's row removes the file and keeps the engine's worker for the other file", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'drawing.fake': drawing, 'shapes.fake': shapes });
+    // waits for the row that shows up last because the tree can otherwise reuse the element of drawing.fake's row for
+    // the other file right before the click
+    await findRow(page, '1 file not loaded').waitFor();
     await expandRows(page, 'drawing.fake');
 
     await closeWithMenu(page, 'drawing.fake');

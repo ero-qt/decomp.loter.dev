@@ -1,9 +1,10 @@
 import type { Document } from '#contract/document';
 import type { Description, Listing, StringUse } from '#contract/engine';
 import { ok, unwrap } from '#contract/reply';
+import { defaultMemberOrder } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply, readVoidReply } from '../shared/dotnet/replies';
-import { loadExportsOnce } from '../shared/dotnet/runtime';
+import { loadExportsOnce, setMemberOrder } from '../shared/dotnet/runtime';
 import { hasCliHeader } from '../shared/pe';
 import { createRefusals, refuseEngineErrors } from '../shared/refusals';
 import manifest from './manifest.json' with { type: 'json' };
@@ -24,10 +25,12 @@ type DocumentReply = Omit<Document, 'tokens'> & { tokens: string };
 
 /**
  * Returns the .NET engine's handlers, which load the runtime with the first call that needs it, because `claims` then
- * only reads the file's headers. The handlers start with an empty runtime because `dotnet.js` loads once in a process.
+ * only reads the file's headers. The handlers start with an empty runtime and the default member order because
+ * `dotnet.js` loads once in a process.
  */
 export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>): EngineHandlers {
     const useExports = loadExportsOnce(loadRuntime, '.NET');
+    setMemberOrder(defaultMemberOrder);
 
     // cancels the export's call once the signal aborts, which the call sees at its next check, and throws the abort's
     // error for a call that stopped after the abort
@@ -63,6 +66,13 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
         },
         provide() {
             return refusals.otherFile();
+        },
+        configure({ memberOrder }) {
+            if (memberOrder) {
+                setMemberOrder(memberOrder);
+            }
+
+            return ok(undefined);
         },
         async list(fileId, signal) {
             const listing = unwrap(readReply<ListingReply>(await callExport(signal, exports => exports.List(fileId))));

@@ -1,5 +1,6 @@
 import { findRow } from '#contract/checking';
 import { type Document, formatTarget, readTokens } from '#contract/document';
+import { defaultMemberOrder, memberGroups } from '#contract/rows';
 import { afterAll, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,6 +55,22 @@ test("Circle's members come in the order of the Symbols view, each with its own 
     expect(cutMember(circle.text, 'public Circle(int radius)')).toContain('base("shapes fixture");');
     expect(cutMember(circle.text, 'public override string Describe()')).toContain('base.Describe()');
     expect(cutMember(circle.text, 'public static int Larger(')).toContain('return second;');
+}, 120000);
+
+test("Circle's methods keep their own bodies when a changed order puts them first", async () => {
+    const signal = new AbortController().signal;
+    const headers = ['public Circle(int radius)', 'public override string Describe()', 'public static int Larger('];
+    const before = await game.readType('Shapes.Circle');
+
+    await game.handlers.configure!({ memberOrder: { groups: ['methods', ...memberGroups.slice(0, -1)], sort: 'name' } }, signal);
+
+    try {
+        const { text } = await game.readType('Shapes.Circle');
+        expect(text.indexOf(' Wipe()')).toBeLessThan(text.indexOf(' sizes;'));
+        expect(headers.map(header => cutMember(text, header))).toEqual(headers.map(header => cutMember(before.text, header)));
+    } finally {
+        await game.handlers.configure!({ memberOrder: defaultMemberOrder }, signal);
+    }
 }, 120000);
 
 test('a body writes calls, properties, operators, constructors and throws the way C# does', async () => {

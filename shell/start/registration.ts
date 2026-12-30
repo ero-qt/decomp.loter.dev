@@ -6,6 +6,7 @@ import { grammars } from '../grammars';
 import darkThemeUrl from '../themes/dark.json?url';
 import lightThemeUrl from '../themes/light.json?url';
 import { darkThemeName, lightThemeName, symbolsViewId } from './config';
+import { settingsTitle, writeSettingsSections } from './settings';
 import { writeViewContributions } from './view-menus';
 import { type IViewsRegistry, Registry, ViewExtensions } from './workbench';
 
@@ -22,6 +23,7 @@ const manifest: IExtensionManifest = {
             { command: 'decomp.openNuGetPackage', title: 'Open NuGet Package...', category: 'File', icon: '$(package)' },
             { command: 'decomp.close', title: 'Close' },
             { command: 'decomp.findSymbol', title: 'Search Symbols and Strings...', category: 'Go', icon: '$(search)' },
+            { command: 'decomp.openSettings', title: 'Open Decompiler Settings', category: 'Preferences', icon: '$(gear)' },
         ],
         views: {
             explorer: [{ id: symbolsViewId, name: 'Symbols' }],
@@ -32,6 +34,7 @@ const manifest: IExtensionManifest = {
                 { command: 'decomp.openFolder', when: `view == ${symbolsViewId}`, group: 'navigation@2' },
                 { command: 'decomp.openNuGetPackage', when: `view == ${symbolsViewId}`, group: 'navigation@3' },
                 { command: 'decomp.findSymbol', when: `view == ${symbolsViewId}`, group: 'navigation@4' },
+                { command: 'decomp.openSettings', when: `view == ${symbolsViewId}`, group: 'navigation@5' },
             ],
             'view/item/context': [{ command: 'decomp.close', when: `view == ${symbolsViewId} && viewItem == file` }],
             commandPalette: [{ command: 'decomp.close', when: 'false' }],
@@ -80,9 +83,9 @@ export function addSymbolsWelcome(errorTexts: string[]) {
 }
 
 /**
- * Registers the commands and menus of `writeViewContributions` and each view's language with the view's extension, so a
- * document's language is the language of the document's view. Gives a language of `grammars` its grammar and its
- * configuration, which color the language's keywords, strings and numbers.
+ * Registers the commands and menus of `writeViewContributions`, the sections of `writeSettingsSections` and each view's
+ * language with the view's extension, so a document's language is the language of the document's view. Gives a language
+ * of `grammars` its grammar and its configuration, which color the language's keywords, strings and numbers.
  */
 export function registerViews(manifests: Manifest[]) {
     const views = manifests.flatMap(engine => engine.views);
@@ -97,8 +100,15 @@ export function registerViews(manifests: Manifest[]) {
         return { language, scopeName, path: `./grammars/${language}.tmLanguage.json`, unbalancedBracketScopes };
     });
 
-    const contributes = { languages, grammars: grammarContributions, ...writeViewContributions(manifests) };
-    const registered = registerExtension({ ...manifest, name: 'decomp-loter-dev-views', contributes }, ExtensionHostKind.LocalProcess);
+    const contributes = {
+        languages,
+        grammars: grammarContributions,
+        configuration: writeSettingsSections(manifests),
+        ...writeViewContributions(manifests),
+    };
+    // sets a `displayName` because the Settings editor shows it above the sections
+    const viewsManifest = { ...manifest, name: 'decomp-loter-dev-views', displayName: settingsTitle, contributes };
+    const registered = registerExtension(viewsManifest, ExtensionHostKind.LocalProcess);
 
     for (const language of known) {
         registered.registerFileUrl(`/grammars/${language}.tmLanguage.json`, grammars[language].grammarUrl);

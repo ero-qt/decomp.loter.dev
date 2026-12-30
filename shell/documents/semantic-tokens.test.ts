@@ -24,6 +24,7 @@ mock.module('../start/api', () => ({
     vscode: {
         EventEmitter: FakeEmitter,
         CancellationError: class extends Error {},
+        Uri: { parse: (text: string) => ({ path: text.slice(text.indexOf(':') + 1), toString: () => text }) },
         TabInputText: class {},
         SemanticTokensBuilder: class {
             private readonly data: number[][] = [];
@@ -118,6 +119,31 @@ test("a token request for the text of a partial read gets canceled once the next
 
     expect(reads).toHaveLength(2);
     await expect(tokens).rejects.toThrow();
+}, 5000);
+
+test('files read again change each of their open documents and change the tokens once', async () => {
+    const siteEngine = { manifest: { id: 'test' } };
+    const files = [1, 2, 3].map(fileId => ({ siteEngine, fileId }) as OpenFile);
+    const openFiles = {
+        files,
+        onDidChange: () => ({ dispose: () => undefined }),
+        onDidListAgain: () => ({ dispose: () => undefined }),
+        read: async (): Promise<ReadDocument> => ({ text: 'class Listed', tokens: [], locals: [] }),
+    } as unknown as OpenFiles;
+    const documents = new RowDocuments(openFiles);
+    const uris = files.map(({ fileId }) => {
+        const path = formatDocumentPath({ engineId: 'test', viewId: 'code', fileId: fileId!, key: 16 }, 'Listed', '.code');
+
+        return { path, toString: () => `decomp:${path}` } as Uri;
+    });
+    await Promise.all(uris.map(uri => documents.provideTextDocumentContent(uri)));
+    const changes: string[] = [];
+    documents.onDidChange(uri => changes.push(uri.toString()));
+    documents.onDidChangeSemanticTokens(() => changes.push('tokens'));
+
+    documents.readFilesAgain(files.slice(0, 2));
+
+    expect(changes).toEqual([uris[0].toString(), uris[1].toString(), 'tokens']);
 }, 5000);
 
 test("a document's semantic tokens leave out an empty token, which the workbench logs a warning for", async () => {

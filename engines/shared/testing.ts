@@ -2,13 +2,12 @@ import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { restoreWorker, useInThreadWorker } from '#contract/in-thread-worker';
 import { connectEngine, type ConnectOptions } from '#contract/queue';
-import type { Row } from '#contract/rows';
+import { compareRows, defaultMemberOrder, type Row } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { modifiersOf } from '#contract/symbols';
 import { afterEach, beforeEach } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareRows } from '../../shell/symbols/rows';
 
 export { buildStamped, type StampedBuild } from './stamp';
 
@@ -41,8 +40,8 @@ export function requireTool(names: string[], what: string, why: string, envName?
     return found;
 }
 
-/** The order of a type's members in a document and in the Symbols view. */
-export interface MemberOrder {
+/** The members of a type in the order of a document and in the order of the Symbols view. */
+export interface TypeMembers {
     type: string;
     /** The names in the order of their declarations in the document. */
     declared: string[];
@@ -50,14 +49,15 @@ export interface MemberOrder {
     shown: string[];
 }
 
-/** Lists the member order of each type that the documents of `documentRows` declare. */
+/** Lists the members of each type that the documents of `documentRows` declare, with `order` for the Symbols view. */
 export async function listMemberOrders(
     rows: Row[],
     fileId: number,
     documentRows: Row[],
     read: (key: number) => Promise<Document>,
-): Promise<MemberOrder[]> {
-    const orders: MemberOrder[] = [];
+    order = defaultMemberOrder,
+): Promise<TypeMembers[]> {
+    const orders: TypeMembers[] = [];
     for (const documentRow of documentRows) {
         const declarations = new Map<string, number>();
         for (const { target, flags, start } of readTokens(await read(documentRow.key))) {
@@ -80,10 +80,11 @@ export async function listMemberOrders(
         }
 
         for (const [parent, members] of Map.groupBy(starts.keys(), member => member.parent)) {
+            const { name, kind } = rows[parent];
             orders.push({
-                type: rows[parent].name,
+                type: name,
                 declared: members.toSorted((first, second) => starts.get(first)! - starts.get(second)!).map(member => member.name),
-                shown: members.toSorted(compareRows).map(member => member.name),
+                shown: members.toSorted((first, second) => compareRows(first, second, order, kind)).map(member => member.name),
             });
         }
     }

@@ -57,8 +57,9 @@ internal sealed class CSharpOutput : ITextOutput, IDisposable
 
     /// <summary>
     ///     Writes the C# of a syntax tree with the tokens of its names and their targets, after sorting the members of
-    ///     its types like the Symbols view. Each method with an empty body goes into <paramref name="emptyBodies" />
-    ///     with the start of the line of its body's <c>}</c>, for an engine that fills the bodies in later.
+    ///     its types in the order of the Symbols view. Each method with an empty body goes into
+    ///     <paramref name="emptyBodies" /> with the start of the line of its body's <c>}</c>, for an engine that fills
+    ///     the bodies in later.
     /// </summary>
     public static Document Write(
         SyntaxTree syntaxTree,

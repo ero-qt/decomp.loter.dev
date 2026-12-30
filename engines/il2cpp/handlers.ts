@@ -1,10 +1,10 @@
 import { type Document, parseTarget } from '#contract/document';
 import type { Description } from '#contract/engine';
 import { failed, ok, unwrap } from '#contract/reply';
-import { type Row, writeRows } from '#contract/rows';
+import { defaultMemberOrder, type Row, writeRows } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { readInt32s, readReply } from '../shared/dotnet/replies';
-import { loadExportsOnce } from '../shared/dotnet/runtime';
+import { loadExportsOnce, setMemberOrder } from '../shared/dotnet/runtime';
 import { capStrings } from '../shared/limits';
 import { readStartHex } from '../shared/magic';
 import { createRefusals, findDocumentRowReply, refuseEngineErrors, useFile } from '../shared/refusals';
@@ -126,9 +126,9 @@ function useNativeGame(fileId: number, file: OpenFile): NativeGame | undefined {
 
 /**
  * Returns the IL2CPP engine's handlers, which load the runtime with the first call that needs it, because `claims`
- * then only reads the file's magic. The handlers start with an empty runtime because `dotnet.js` loads once in a
- * process. A type's methods get the C of their code from the native engine as their bodies when the caller gives native
- * handlers.
+ * then only reads the file's magic. The handlers start with an empty runtime and the default member order because
+ * `dotnet.js` loads once in a process. A type's methods get the C of their code from the native engine as their bodies
+ * when the caller gives native handlers.
  */
 export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, createNativeHandlers?: CreateNativeHandlers): EngineHandlers {
     const files = new Map<number, OpenFile>();
@@ -151,6 +151,7 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
     }
 
     const loadExports = loadExportsOnce(loadRuntime, 'IL2CPP');
+    setMemberOrder(defaultMemberOrder);
 
     // reads the binary's own C of a function that isn't a method, or the note of a global's data, in the view of the
     // documents of symbols without rows
@@ -219,6 +220,16 @@ export function createIl2CppHandlers(loadRuntime: () => Promise<Il2CppRuntime>, 
             files.set(fileId, provided);
             // starts after the reply, because the binary's open with its names takes a while
             setTimeout(() => startBackground(fileId, provided));
+
+            return ok(undefined);
+        },
+        configure({ memberOrder }) {
+            if (memberOrder) {
+                setMemberOrder(memberOrder);
+                for (const file of files.values()) {
+                    file.stub = undefined;
+                }
+            }
 
             return ok(undefined);
         },

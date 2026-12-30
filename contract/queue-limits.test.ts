@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { InThreadWorker } from './in-thread-worker';
-import { connect, file, handleCalls, hangOn, reportMemory, useQueueWorkers, useWorker } from './queue-testing';
+import { connect, file, handleCalls, hangOn, hung, reportMemory, useQueueWorkers, useWorker } from './queue-testing';
 import { CanceledError, EngineError, ok } from './reply';
+
+const settings = { shout: true };
 
 useQueueWorkers();
 
@@ -248,4 +250,122 @@ test('a canceled describe during a read sends a cancel for the describe alone, a
     expect((await read).text).toBe('');
     const cancels = InThreadWorker.created[0].received.filter(request => 'cancel' in request);
     expect(cancels).toEqual([{ cancel: true, id: expect.any(Number) }]);
+});
+
+test('engine gives the settings to the new worker after a worker above the memory limit', async () => {
+    const engine = connect({ memoryLimitBytes: 100 });
+
+    await engine.open('a.dll', file);
+    reportMemory(10, 200);
+    await engine.list(1);
+    await engine.configure(settings);
+    await engine.list(1);
+
+    expect(InThreadWorker.created.map(worker => worker.calls)).toEqual([
+        [['open', 1], ['list', 1], ['configure', settings]],
+        [['configure', settings], ['open', 1], ['list', 1]],
+    ]);
+});
+
+test('engine gives the settings to the new worker after a canceled call past the cancel limit', async () => {
+    hangOn('read');
+    const engine = connect({ cancelLimitMs: 5 });
+    const controller = new AbortController();
+
+    await engine.open('a.dll', file);
+    await engine.configure(settings);
+    const read = engine.read(1, 1, 'csharp', controller.signal).catch(() => {});
+    controller.abort();
+    await Promise.all([read, engine.list(1)]);
+
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', settings], ['open', 1], ['list', 1]]);
+});
+
+test('engine keeps the worker of a claimed file for a configure before the open of the file', async () => {
+    handleCalls(method => (method === 'claims' ? ok(true) : undefined));
+    const engine = connect();
+
+    await engine.claims('a.dll', file);
+    await engine.configure(settings);
+    await engine.open('a.dll', file);
+
+    expect(InThreadWorker.created.map(worker => worker.calls)).toEqual([[['claims', 'a.dll'], ['configure', settings], ['open', 1]]]);
+});
+
+test('a describe beside a read that crashes runs in the new worker before a queued configure', async () => {
+    handleCalls((method, _, worker) => {
+        if (method === 'read') {
+            return Bun.sleep(5).then(() => Promise.reject(new Error('Maximum call stack size exceeded.')));
+        }
+
+        return method === 'describe' && worker === 0 ? hung : undefined;
+    });
+    const engine = connect({ repliesDuringReads: true });
+
+    await engine.open('a.dll', file);
+    const read = engine.read(1, 1, 'csharp').catch(() => {});
+    await Promise.all([read, engine.describe('1:1', 'csharp'), engine.configure(settings)]);
+
+    expect(InThreadWorker.created[1].calls).toEqual([['open', 1], ['describe', '1:1'], ['configure', settings]]);
+});
+
+test('a configure waits for the reply of a describe that runs longer than the read beside it', async () => {
+    const replied: string[] = [];
+    handleCalls(method => {
+        if (method === 'describe') {
+            return Bun.sleep(20).then(() => {
+                replied.push(method);
+
+                return ok(null);
+            });
+        }
+        replied.push(method);
+
+        return undefined;
+    });
+    const engine = connect({ repliesDuringReads: true });
+
+    await engine.open('a.dll', file);
+    await Promise.all([engine.read(1, 1, 'csharp'), engine.describe('1:1', 'csharp'), engine.configure(settings), engine.list(1)]);
+
+    expect(replied).toEqual(['open', 'read', 'describe', 'configure', 'list']);
+});
+
+test('a describe that hangs before a queued configure rejects after the time limit', async () => {
+    hangOn('describe');
+    const engine = connect({ repliesDuringReads: true, timeLimitMs: 20 });
+
+    await engine.open('a.dll', file);
+    const read = engine.read(1, 1, 'csharp');
+    const described = engine.describe('1:1', 'csharp').catch(error => error.message);
+    const configured = engine.configure(settings);
+    const listed = engine.list(1);
+
+    expect(await described).toBe('The call ran longer than 0.02 seconds, so the page stopped the engine.');
+    await Promise.all([read, configured, listed]);
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', settings], ['open', 1], ['list', 1]]);
+});
+
+test.each([
+    ['before', true],
+    ['after', false],
+])('a describe canceled %s the read beside it replies only delays a queued configure until the cancel limit', async (_, isCanceledFirst) => {
+    hangOn('describe');
+    const engine = connect({ repliesDuringReads: true, cancelLimitMs: 5 });
+    const controller = new AbortController();
+
+    await engine.open('a.dll', file);
+    const read = engine.read(1, 1, 'csharp');
+    const described = engine.describe('1:1', 'csharp', controller.signal).catch(error => error);
+    const configured = engine.configure(settings);
+    const listed = engine.list(1);
+    if (!isCanceledFirst) {
+        await read;
+    }
+    controller.abort();
+
+    expect(await described).toBeInstanceOf(CanceledError);
+    await Promise.all([read, configured, listed]);
+    expect(InThreadWorker.created[0].received.at(-1)).toEqual({ cancel: true, id: expect.any(Number) });
+    expect(InThreadWorker.created[1].calls).toEqual([['configure', settings], ['open', 1], ['list', 1]]);
 });

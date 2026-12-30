@@ -18,15 +18,20 @@ import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { listExtensions } from './engines';
 import { addSymbolsWelcome, registerViews } from './registration';
+import { configureEngines, followMemberOrder, settingsKey } from './settings';
 import { siteEngines } from './site-engines';
 import { formatShowBesideCommand } from './view-menus';
 
 const { engines, errorTexts } = await siteEngines;
 const openFiles = new OpenFiles(engines);
 const documents = new RowDocuments(openFiles);
+// runs before the page can open a file so the first file already gets the settings
+configureEngines(engines, vscode.workspace, openFiles, documents);
+
 const tabs = new DocumentTabs(openFiles, documents);
 const features = new SymbolFeatures(openFiles, documents);
 const tree = new SymbolsTree(openFiles);
+followMemberOrder(vscode.workspace, order => tree.sortMembers(order));
 const view = vscode.window.createTreeView(symbolsViewId, { treeDataProvider: tree, showCollapseAll: true });
 
 // reads the row target from a row, from a document's URI or from the active editor's document because the command gets
@@ -149,6 +154,9 @@ vscode.languages.registerDocumentSymbolProvider({ scheme: documentScheme }, feat
 vscode.languages.registerWorkspaceSymbolProvider(new SymbolSearch(openFiles, documents));
 const symbolPicker = new SymbolPicker(openFiles, documents);
 vscode.commands.registerCommand('decomp.findSymbol', () => symbolPicker.show());
+vscode.commands.registerCommand('decomp.openSettings', () => {
+    return vscode.commands.executeCommand('workbench.action.openSettings', `@id:${settingsKey}.*`);
+});
 registerViews(engines.map(({ manifest }) => manifest));
 listenForDrops(pickedFiles => void open(pickedFiles));
 addSymbolsWelcome(errorTexts);

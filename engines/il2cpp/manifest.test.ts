@@ -9,6 +9,7 @@ test("il2cpp engine's manifest claims metadata by its magic, keeps its worker up
         extensions: ['.dat'],
         magics: ['af1bb1fa'],
         views: [{ id: 'csharp', title: 'C#', extension: '.cs', language: 'csharp' }],
+        sortsMembers: true,
         memoryLimitBytes: 3221225472,
         cancelLimitMs: 10000,
         repliesDuringReads: true,

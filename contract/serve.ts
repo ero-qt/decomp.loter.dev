@@ -1,5 +1,5 @@
 import type { Engine } from './engine';
-import { failed, readErrorText, type Reply } from './reply';
+import { failed, ok, readErrorText, type Reply } from './reply';
 
 /**
  * A call that the page sends to an engine's worker. A call with an id runs beside the call without one, like a
@@ -31,12 +31,14 @@ type HandlerOf<Call> = Call extends (...args: infer Args) => Promise<infer Value
 /**
  * The calls of `Engine` as an engine's worker handles them. A handler returns a failed reply for a call that the engine
  * refuses and only throws for a bug or after its signal aborts. `open` gets the id of the new file before its other
- * arguments. Each handler gets a signal after its arguments, which aborts when the page cancels the call.
+ * arguments. Each handler gets a signal after its arguments, which aborts when the page cancels the call. An engine
+ * without settings and without `sortsMembers` in its manifest doesn't have a handler for `configure`.
  */
 export type EngineHandlers = {
-    [Method in Exclude<keyof Engine, 'open'>]: HandlerOf<Engine[Method]>;
+    [Method in Exclude<keyof Engine, 'open' | 'configure'>]: HandlerOf<Engine[Method]>;
 } & {
     open: Handler<[fileId: number, name: string, file: Blob], void>;
+    configure?: HandlerOf<Engine['configure']>;
 };
 
 /** The part of a worker's global scope that `serveEngine` uses. */
@@ -67,6 +69,11 @@ export function serveEngine(port: WorkerPort, handlers: EngineHandlers, readWasm
             port.postMessage({ reply: value, wasmMemoryBytes: readWasmMemoryBytes?.(), ...(id === undefined ? {} : { id }) });
         };
         try {
+            if (data.method === 'configure' && !handlers.configure) {
+                reply(ok(undefined));
+                return;
+            }
+
             const handler = handlers[data.method] as Handler<unknown[], unknown>;
             reply(await handler(...data.args, controller.signal));
         } catch (error) {

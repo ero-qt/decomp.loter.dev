@@ -2,10 +2,11 @@ import { findRow } from '#contract/checking';
 import { type Document, formatTarget, readTokens, type Token } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
-import { findDocumentRow, readRows, type Row } from '#contract/rows';
+import { defaultMemberOrder, findDocumentRow, type MemberOrder, readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { listMemberOrders, type MemberOrder } from '../shared/testing';
+import { listMemberOrders, type TypeMembers } from '../shared/testing';
+import { createDotnetHandlers } from './handlers';
 import { compileAssembly, findMetadataStream, loadTestRuntime, patchBytes, readFixture, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
@@ -85,14 +86,16 @@ test("C# of every type of both fixture files declares each of its rows that the 
     expect(missing).toEqual([]);
 });
 
-// lists the member order of each type of a file whose C# the engine writes
-async function listOrders(engine: Engine, file: File): Promise<MemberOrder[]> {
+// lists the members of each type of a file whose C# the engine writes, with `order` for the Symbols view
+async function listOrders(engine: Engine, file: File, order = defaultMemberOrder): Promise<TypeMembers[]> {
     const fileId = await engine.open(file.name, file);
     const rows = readRows(await engine.list(fileId));
     const documentRows = rows.filter((row, index) => findDocumentRow(rows, index) === index && !(row.hiddenViews & 1));
 
-    return listMemberOrders(rows, fileId, documentRows, key => engine.read(fileId, key, 'csharp'));
+    return listMemberOrders(rows, fileId, documentRows, key => engine.read(fileId, key, 'csharp'), order);
 }
+
+const methodsFirst: MemberOrder['groups'] = ['methods', 'fields', 'constructors', 'properties', 'events', 'nested types'];
 
 test('C# of every type of both fixture files declares the members in the order of the Symbols view', async () => {
     const engine = connect();
@@ -164,16 +167,120 @@ test('C# of a class with every kind of member sorts them by kind and by name, an
     expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
 });
 
-test('C# of a static class puts its extension blocks first and sorts the members inside a block', async () => {
+test("C# lists a type's methods before its fields after the order changes", async () => {
+    const engine = connect();
+    const file = await compileAssembly('Mixed', mixedMembers);
+    const fileId = await engine.open(file.name, file);
+    const { key } = findRow(readRows(await engine.list(fileId)), 'Mixed', file.name);
+    const [csharp, il] = await Promise.all(['csharp', 'il'].map(view => engine.read(fileId, key, view)));
+    const order: MemberOrder = { groups: methodsFirst, sort: 'name' };
+
+    await engine.configure({ memberOrder: order });
+
+    const { text } = await engine.read(fileId, key, 'csharp');
+    expect(text.indexOf(' Zoom()')).toBeLessThan(text.indexOf(' _name;'));
+    const orders = await listOrders(engine, file, order);
+    expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+    expect(await engine.read(fileId, key, 'il')).toEqual(il);
+
+    await engine.configure({ memberOrder: defaultMemberOrder });
+
+    expect(await engine.read(fileId, key, 'csharp')).toEqual(csharp);
+});
+
+test('C# keeps the changed order after a configure without a member order', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Mixed', mixedMembers);
+    const order: MemberOrder = { groups: methodsFirst, sort: 'name' };
+    // starts the worker first because a new worker only gets the values of the last `configure`
+    await engine.open(file.name, file);
+    await engine.configure({ memberOrder: order });
+
+    await engine.configure({});
+
+    const orders = await listOrders(engine, file, order);
+    expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+});
+
+test("a changed order doesn't load the runtime, applies to the first file and ends with the handlers that got it", async () => {
+    const file = await compileAssembly('Mixed', mixedMembers);
+    const signal = new AbortController().signal;
+    let loadCount = 0;
+    const createHandlers = () => createDotnetHandlers(() => {
+        loadCount++;
+
+        return loadTestRuntime();
+    });
+    const readMixed = async (handlers: ReturnType<typeof createHandlers>) => {
+        await handlers.open(1, file.name, file, signal);
+        const { key } = findRow(readRows((await handlers.list(1, signal)).value!), 'Mixed', file.name);
+
+        return (await handlers.read(1, key, 'csharp', signal)).value!.text;
+    };
+
+    const changed = createHandlers();
+    await changed.configure!({ memberOrder: { groups: methodsFirst, sort: 'name' } }, signal);
+    expect(loadCount).toBe(0);
+    const methodsFirstText = await readMixed(changed);
+    const defaultText = await readMixed(createHandlers());
+
+    expect(methodsFirstText.indexOf(' Zoom()')).toBeLessThan(methodsFirstText.indexOf(' _name;'));
+    expect(defaultText.indexOf(' _name;')).toBeLessThan(defaultText.indexOf(' Zoom()'));
+});
+
+test('C# of every type of both fixture files and of a class with every kind of member keeps the order of the rows in each group', async () => {
+    const engine = connect();
+    const files = [await readFixture('Drawing.dll'), await readFixture('Shapes.dll'), await compileAssembly('Mixed', mixedMembers)];
+
+    for (const groups of [defaultMemberOrder.groups, methodsFirst]) {
+        const order: MemberOrder = { groups, sort: 'file' };
+        await engine.configure({ memberOrder: order });
+
+        for (const file of files) {
+            const orders = await listOrders(engine, file, order);
+
+            expect(orders.length).toBeGreaterThan(0);
+            expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+        }
+    }
+});
+
+test('C# of a record keeps the order of its rows when a property without a field is above one with a field', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Record', `public record Card(int Suit) {
+        public int Area => 1;
+        private int Pin { get; set; }
+        public int Number { get; set; }
+        public int this[int index] => index;
+        public static int Count { get; set; }
+        public int Last => 1;
+    }`);
+    const order: MemberOrder = { groups: defaultMemberOrder.groups, sort: 'file' };
+    await engine.configure({ memberOrder: order });
+
+    const [card] = await listOrders(engine, file, order);
+
+    expect(card.declared).toContain('Area');
+    expect(card.declared).toEqual(card.shown);
+});
+
+test('C# of a static class puts its extension blocks first in every order and sorts the members inside a block', async () => {
     const engine = connect();
     const file = await compileAssembly('Blocks', `public static class Texts {
         public static int Count;
+        public static void Clear() { }
         extension(string text) { public void Trim() { } public void Join() { } public int Words => 1; }
+        extension(int number) { public void Halve() { } }
     }`);
     const fileId = await engine.open(file.name, file);
-    const { text } = await engine.read(fileId, findRow(readRows(await engine.list(fileId)), 'Texts', file.name).key, 'csharp');
+    const { key } = findRow(readRows(await engine.list(fileId)), 'Texts', file.name);
+    const listNames = async () => (await engine.read(fileId, key, 'csharp')).text.match(/extension|Words|Join|Trim|Halve|Count|Clear/g);
 
-    expect(text.match(/extension|Words|Join|Trim|Count/g)).toEqual(['extension', 'Words', 'Join', 'Trim', 'Count']);
+    expect(await listNames()).toEqual(['extension', 'Words', 'Join', 'Trim', 'extension', 'Halve', 'Count', 'Clear']);
+
+    await engine.configure({ memberOrder: { groups: methodsFirst, sort: 'name' } });
+
+    expect(await listNames()).toEqual(['extension', 'Join', 'Trim', 'Words', 'extension', 'Halve', 'Clear', 'Count']);
 });
 
 test('C# sorts names with letters outside ASCII like the Symbols view', async () => {

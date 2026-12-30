@@ -65,7 +65,7 @@ function findFileId(method: keyof Engine, [first]: unknown[]): QueuedCall['fileI
     if (typeof first === 'number') {
         return first;
     }
-    if (method === 'claims') {
+    if (method === 'claims' || method === 'configure') {
         return undefined;
     }
 
@@ -78,12 +78,14 @@ function findFileId(method: keyof Engine, [first]: unknown[]): QueuedCall['fileI
  * Returns an engine whose calls run one at a time in a module worker that starts with the first call. A call that
  * crashes the worker or runs longer than the time limit rejects. The calls after that call run in a new worker, which
  * opens a file again under the same id before the first call for that file, so the page's file ids and targets stay
- * valid. The worker stops after a call that leaves neither an open file nor a claimed file. A claimed file only keeps
- * the worker until the time limit. A call whose signal aborts rejects at once with a `CanceledError`. A canceled call
- * that runs past the cancel limit while another call waits stops the worker like a call past the time limit. A call for
- * a listing, a document, a symbol or strings that stopped the worker twice rejects with the error of its last stop
- * without a worker until the page opens, provides or closes a file. Every queued call except `close` rejects with an
- * `EngineError` when the worker's script doesn't load. The next call loads the script again.
+ * valid. A new worker also gets the values of the last `configure` before its first other call. The queue drops values
+ * that crash or hang a new worker or that a new worker refuses. The worker stops after a call that leaves neither an
+ * open file nor a claimed file. A claimed file only keeps the worker until the time limit. A call whose signal aborts
+ * rejects at once with a `CanceledError`. A canceled call that runs past the cancel limit while another call waits
+ * stops the worker like a call past the time limit. A call for a listing, a document, a symbol or strings that stopped
+ * the worker twice rejects with the error of its last stop without a worker until the page opens, provides or closes a
+ * file or changes the settings. Every queued call except `close` and `configure` rejects with an `EngineError` when the
+ * worker's script doesn't load. The next call loads the script again.
  */
 export function connectEngine(workerUrl: string | URL | TrustedScriptURL, options: ConnectOptions): Engine {
     const queue: QueuedCall[] = [];
@@ -94,10 +96,14 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
     // the method and arguments of a call that stopped the worker -> how often it did and the error of the last stop
     const stopsByCall = new Map<string, { count: number; lastError: Error }>();
     let nextFileId = 1;
+    // the arguments of the last `configure`, which each new worker gets
+    let settings: unknown[] | undefined;
     let worker: Worker | undefined;
     let isReady = false;
+    let hasSettings = false;
     let runningCall: QueuedCall | undefined;
-    // the call that runs beside a waiting `read`, with the id in its request and its reply
+    // the call that went to the worker beside a waiting `read`, with the id in its request and its reply, which is also
+    // the running call while a `configure` waits for the reply
     let sideCall: { call: QueuedCall; id: number } | undefined;
     let nextCallId = 1;
     let timeLimitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -161,6 +167,7 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         worker?.terminate();
         worker = undefined;
         isReady = false;
+        hasSettings = false;
         openedFileIds.clear();
         firstMemoryBytes = undefined;
         hasClaimedFile = false;
@@ -184,6 +191,10 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
             if (sideCall?.id === message.id) {
                 const finished = sideCall.call;
                 sideCall = undefined;
+                if (runningCall === finished) {
+                    finishRunning();
+                }
+
                 finished.resolve(message.reply);
             }
         } else {
@@ -220,15 +231,17 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
                 try {
                     start();
                 } catch (error) {
-                    rejectCalls(queue.splice(0), error);
+                    rejectQueue(error);
                 }
             } else if (!isReady) {
                 return;
+            } else if (next.method === 'configure' && sideCall) {
+                // runs the side call alone before the `configure` because new values could change its result
+                startRunning(sideCall.call);
+                startCancelLimit();
             } else if (!queueSetup(next)) {
                 queue.shift();
-                runningCall = next;
-                // starts the time limit when the call is sent because the wait in the queue doesn't count
-                startTimeLimit(seconds => `The call ran longer than ${seconds}, so the page stopped the engine.`);
+                startRunning(next);
                 worker.postMessage({ method: next.method, args: next.args } satisfies WorkerRequest);
             }
         }
@@ -240,6 +253,12 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         sendSideCall();
     }
 
+    function startRunning(call: QueuedCall) {
+        runningCall = call;
+        // starts the time limit when the call runs because the wait in the queue doesn't count
+        startTimeLimit(seconds => `The call ran longer than ${seconds}, so the page stopped the engine.`);
+    }
+
     // sends a queued `describe` or `resolve` beside a waiting `read` when the worker replies during reads and already
     // opened the call's files
     function sendSideCall() {
@@ -247,8 +266,9 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
             return;
         }
 
-        const index = queue.findIndex(queued => sideMethods.includes(queued.method) && hasOpenedFiles(queued));
-        if (index >= 0) {
+        // stops at a `configure` because the calls after it run with its values
+        const index = queue.findIndex(queued => queued.method === 'configure' || (sideMethods.includes(queued.method) && hasOpenedFiles(queued)));
+        if (index >= 0 && queue[index].method !== 'configure') {
             const [call] = queue.splice(index, 1);
             if (settleWithoutWorker(call)) {
                 sendSideCall();
@@ -270,6 +290,14 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
 
     function settleWithoutWorker(call: QueuedCall): boolean {
         const { method, fileId, resolve, reject } = call;
+        if (method === 'configure') {
+            if (!worker) {
+                resolve({ value: undefined });
+            }
+
+            return !worker;
+        }
+
         const lostError = typeof fileId === 'number' ? lostFiles.get(fileId) : undefined;
         const stops = repeatableMethods.includes(method) ? stopsByCall.get(formatCall(call)) : undefined;
         const error = lostError ?? (stops && stops.count >= maxStopsPerCall ? stops.lastError : undefined);
@@ -290,8 +318,16 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         return method === 'close' || error !== undefined;
     }
 
-    function queueSetup({ fileId, isSetup }: QueuedCall): boolean {
-        if (isSetup || fileId === undefined) {
+    function queueSetup({ method, fileId, isSetup }: QueuedCall): boolean {
+        if (isSetup || method === 'configure') {
+            return false;
+        }
+        if (settings && !hasSettings) {
+            queue.unshift(createSettingsSetup(settings));
+
+            return true;
+        }
+        if (fileId === undefined) {
             return false;
         }
 
@@ -300,6 +336,28 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         queue.unshift(...neededFiles.flatMap(listSetup));
 
         return neededFiles.length > 0;
+    }
+
+    function createSettingsSetup(args: unknown[]): QueuedCall {
+        // doesn't try the values again because they would stop every later worker the same way
+        function drop() {
+            settings = undefined;
+        }
+
+        return {
+            method: 'configure',
+            args,
+            fileId: undefined,
+            isSetup: true,
+            resolve(reply) {
+                if (reply.error === undefined) {
+                    hasSettings = true;
+                } else {
+                    drop();
+                }
+            },
+            reject: drop,
+        };
     }
 
     function listSetup([fileId, { name, setup }]: [number, OpenFile]): QueuedCall[] {
@@ -335,21 +393,29 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         if (method === 'open' || method === 'provide') {
             openFiles.get(fileId)?.setup.push({ method, args });
         }
+        if (method === 'configure') {
+            settings = args;
+            hasSettings = worker !== undefined;
+        }
     }
 
     function finishRunning(): QueuedCall | undefined {
         const finished = runningCall;
         runningCall = undefined;
+        if (sideCall?.call === finished) {
+            sideCall = undefined;
+        }
+
         clearTimeout(timeLimitTimer);
         stopCancelLimit();
 
         return finished;
     }
 
-    function rejectCalls(calls: QueuedCall[], error: unknown) {
-        for (const queued of calls) {
-            if (queued.method === 'close') {
-                // queues a close again because a close without a worker resolves
+    function rejectQueue(error: unknown) {
+        for (const queued of queue.splice(0)) {
+            if (queued.method === 'close' || queued.method === 'configure') {
+                // queues a close or a configure again because both resolve without a worker
                 queue.push(queued);
             } else {
                 queued.reject(error);
@@ -366,7 +432,14 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         }
 
         stop();
-        rejectCalls(failed ? [failed] : queue.splice(0), error);
+        if (!failed) {
+            rejectQueue(error);
+        } else if (failed.method === 'close') {
+            queue.push(failed);
+        } else {
+            failed.reject(error);
+        }
+
         sendNext();
     }
 
@@ -399,11 +472,12 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
             }
 
             sendNext();
+        } else if (sideCall?.call === canceled) {
+            worker?.postMessage({ cancel: true, id: sideCall.id } satisfies WorkerRequest);
+            startCancelLimit();
         } else if (runningCall === canceled) {
             worker?.postMessage({ cancel: true } satisfies WorkerRequest);
             startCancelLimit();
-        } else if (sideCall?.call === canceled) {
-            worker?.postMessage({ cancel: true, id: sideCall.id } satisfies WorkerRequest);
         }
     }
 
@@ -426,9 +500,9 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
                     signal?.removeEventListener('abort', abort);
                     if (reply.error === undefined) {
                         keepSetup(method, args);
-                        // tries every call again after a change to the open files because a call can work with another
-                        // file
-                        if (method === 'open' || method === 'provide' || method === 'close') {
+                        // tries every call again after a change to the open files or the settings because a call can
+                        // work with another file or other settings
+                        if (['open', 'provide', 'close', 'configure'].includes(method)) {
                             stopsByCall.clear();
                         }
                     }
@@ -459,6 +533,10 @@ export function connectEngine(workerUrl: string | URL | TrustedScriptURL, option
         },
         close: fileId => call('close', [fileId]),
         provide: (fileId, name, file) => call('provide', [fileId, name, file]),
+        // copies the values because the page can change its object before a new worker gets the values again
+        async configure(values) {
+            await call('configure', [structuredClone(values)]);
+        },
         list: fileId => call('list', [fileId]),
         read: (fileId, key, view, signal) => call('read', [fileId, key, view], signal),
         describe: (target, view, signal) => call('describe', [target, view], signal),

@@ -8,9 +8,8 @@ using System.Runtime.InteropServices.JavaScript;
 namespace Decomp.Dotnet;
 
 /// <summary>
-///     Sorts the members of the types in a syntax tree like <c>compareRows</c> in <c>shell/symbols/rows.ts</c> sorts
-///     their rows, with the nested types first, then fields, constructors, properties, events and methods, each by row
-///     name.
+///     Sorts the members of the types in a syntax tree like <c>compareRows</c> in <c>contract/rows.ts</c> sorts their
+///     rows, in the member order of the user's settings.
 /// </summary>
 internal static partial class MemberOrder
 {
@@ -34,47 +33,34 @@ internal static partial class MemberOrder
 
     private static IEnumerable<EntityDeclaration> SortMembers(IEnumerable<EntityDeclaration> members, ISymbolTargets targets)
     {
-        List<(EntityDeclaration Member, int Place, string Name)> rows = [];
+        List<(EntityDeclaration Member, SymbolKind Kind, string Name)> rows = [];
 
         foreach (EntityDeclaration member in members)
         {
-            (int place, string name) = member.GetSymbol() switch
+            (SymbolKind kind, string name) = member.GetSymbol() switch
             {
-                ITypeDefinition type => (0, TreeNames.Write(type)),
+                ITypeDefinition type => (SymbolClassifier.GetKind(type), TreeNames.Write(type)),
                 // takes the property for its accessors because the decompiler writes a property as 2 methods when C#
                 // doesn't have syntax for it
-                IMethod { AccessorOwner: { } owner } => (GetPlace(owner), targets.WriteRowName(owner)),
-                IMember symbol => (GetPlace(symbol), targets.WriteRowName(symbol)),
+                IMethod { AccessorOwner: { } owner } => (SymbolClassifier.GetKind(owner), targets.WriteRowName(owner)),
+                IMember symbol => (SymbolClassifier.GetKind(symbol), targets.WriteRowName(symbol)),
                 // puts a declaration without a symbol at the place of the declaration before it, because the decompiler
-                // adds an explicit implementation right after the method that the implementation calls
-                _ => rows.Count > 0 ? (rows[^1].Place, rows[^1].Name) : (0, ""),
+                // adds an explicit implementation right after the method that the implementation calls. Extension
+                // blocks go above all members like a section because the decompiler writes the blocks first
+                _ => rows.Count > 0 ? (rows[^1].Kind, rows[^1].Name) : (SymbolKind.Section, ""),
             };
-            rows.Add((member, place, name));
+            rows.Add((member, kind, name));
         }
 
-        return SortNames([.. rows.Select(row => row.Name)])
-            .Select(index => rows[index])
-            .OrderBy(row => row.Place)
-            .Select(row => row.Member);
-    }
-
-    private static int GetPlace(IMember member)
-    {
-        return SymbolClassifier.GetKind(member) switch
-        {
-            SymbolKind.Field => 1,
-            SymbolKind.Constructor => 2,
-            SymbolKind.Property or SymbolKind.Indexer => 3,
-            SymbolKind.Event => 4,
-            _ => 5,
-        };
+        return SortMembers([.. rows.Select(row => (int)row.Kind)], [.. rows.Select(row => row.Name)])
+            .Select(index => rows[index].Member);
     }
 
     /// <summary>
-    ///     Returns the indexes of the names in the order of <c>nameCollator</c> in <c>contract/rows.ts</c>. Equal names
-    ///     keep their order.
+    ///     Returns the indexes of a type's members in the order of <c>compareRows</c> in <c>contract/rows.ts</c>.
+    ///     Members with the same place keep their order.
     /// </summary>
-    [JSImport("sortNames", "names")]
+    [JSImport("sortMembers", "members")]
     [return: JSMarshalAs<JSType.Array<JSType.Number>>]
-    private static partial int[] SortNames(string[] names);
+    private static partial int[] SortMembers([JSMarshalAs<JSType.Array<JSType.Number>>] int[] kinds, string[] names);
 }

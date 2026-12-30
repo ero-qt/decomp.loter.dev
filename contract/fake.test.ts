@@ -336,6 +336,36 @@ test('fake engine lists the strings of a file with the row that uses each string
     ]);
 });
 
+test('setting shout writes the names in the documents of an open file in capitals and leaves every token in place', async () => {
+    const [engine, fileId] = await openText('fake\nclass Straße\n method Draw\n  var area\n  uses shapes.fake|Shapes.Shape.Area\n  string circle');
+    const listing = await engine.list(fileId);
+    const before = await engine.read(fileId, 1, 'code');
+    await engine.configure({ shout: true });
+    const after = await engine.read(fileId, 1, 'code');
+
+    expect(after.text).toBe('class STRAßE\n    method DRAW\n        var AREA\n        uses SHAPES.SHAPE.AREA\n        string "circle"\n');
+    expect(after.tokens).toEqual(before.tokens);
+    expect(await engine.list(fileId)).toEqual(listing);
+    expect((await engine.describe(`${fileId}:1`, 'code'))?.text).toBe('class Straße');
+
+    await engine.configure({ shout: false });
+
+    expect(await engine.read(fileId, 1, 'code')).toEqual(before);
+});
+
+test('setting shout applies to the view ops of a file that opens after it and leaves the places of the references', async () => {
+    const [engine, drawingId] = await openDrawing();
+    const before = await engine.findReferences(areaOutside, 'ops');
+    await engine.close(drawingId);
+    await engine.configure({ shout: true });
+    const reopenedId = await engine.open(drawing.name, drawing);
+    const { text } = await engine.read(reopenedId, circleKey, 'ops');
+    const references = await engine.findReferences(areaOutside, 'ops');
+
+    expect(text).toContain('uses SHAPES.SHAPE.AREA\n');
+    expect(references.map(reference => reference.ranges)).toEqual(before.map(reference => reference.ranges));
+});
+
 test("fake engine's manifest has 2 views", () => {
     expect(readManifest(fakeManifest).views.map(view => view.id)).toEqual(['code', 'ops']);
 });

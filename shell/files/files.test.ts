@@ -1,6 +1,7 @@
 import { type Document, writeTokens } from '#contract/document';
 import type { Listing, StringUse } from '#contract/engine';
 import { fakeManifest } from '#contract/fake';
+import type { Manifest } from '#contract/manifest';
 import { EngineError } from '#contract/reply';
 import { type Row, writeRows } from '#contract/rows';
 import { flagsOf } from '#contract/symbols';
@@ -90,10 +91,11 @@ interface PendingListing {
 }
 
 /**
- * Opens `game.fake` in an engine whose `list` calls wait in `pending` until the test settles them. Collects the events
- * of the open files: `change`, or the row names or the error's text of a listing after a partial or failed listing.
+ * Opens `game.fake` in an engine whose `list` calls wait in `pending` until the test settles them. Adds another
+ * engine with the same calls for each of the other manifests. Collects the events of the open files: `change`, or the
+ * row names or the error's text of a listing after a partial or failed listing.
  */
-async function openGame(manifest = fakeManifest) {
+async function openGame(manifest = fakeManifest, ...otherManifests: Manifest[]) {
     const pending: PendingListing[] = [];
     const events: string[] = [];
     let openCount = 0;
@@ -113,7 +115,7 @@ async function openGame(manifest = fakeManifest) {
         read: async () => document,
         listStrings: async (): Promise<StringUse[]> => [{ text: `call ${++stringsCount}`, user: null }],
     };
-    const openFiles = new OpenFiles([{ manifest, engine } as unknown as SiteEngine]);
+    const openFiles = new OpenFiles([manifest, ...otherManifests].map(manifest => ({ manifest, engine }) as unknown as SiteEngine));
     const pick = (path: string) => ({ file: new File([], path), path });
     await openFiles.open([pick('game.fake')]);
     openFiles.onDidChange(() => events.push('change'));
@@ -324,6 +326,29 @@ test("OpenFiles doesn't list a file again for a dropped listing that comes after
 
     expect(pending).toHaveLength(3);
     expect(events).toEqual(['change']);
+});
+
+test.each([
+    { claim: 'fires 1 change for the linked files', hasLinkedFiles: true, changedPaths: ['game.fake'] },
+    { claim: 'fires a change for each unlinked file', hasLinkedFiles: false, changedPaths: ['game.fake', 'second.fake'] },
+])("OpenFiles only drops the changed engine's listings and strings and $claim", async ({ hasLinkedFiles, changedPaths }) => {
+    const manifest = { ...fakeManifest, hasLinkedFiles };
+    const { openFiles, file, pick } = await openGame(manifest, { ...manifest, id: 'other', extensions: ['.other'] });
+    await openFiles.open([pick('second.fake')]);
+    await openFiles.open([pick('third.other')]);
+    await waitFor(0);
+    for (const openFile of openFiles.files) {
+        void openFiles.list(openFile);
+        void openFiles.listStrings(openFile);
+    }
+    const paths: string[] = [];
+    openFiles.onDidChange(({ picked }) => paths.push(picked.path));
+
+    openFiles.refreshFiles(file.siteEngine!);
+
+    expect(paths).toEqual([...changedPaths]);
+    const kept = openFiles.files.map(({ picked, listing, strings }) => [picked.path, listing !== undefined, strings !== undefined]);
+    expect(kept).toEqual([['game.fake', false, false], ['second.fake', false, false], ['third.other', true, true]]);
 });
 
 test("SymbolsTree only refreshes a file's row for a new listing with another note or other rows", async () => {

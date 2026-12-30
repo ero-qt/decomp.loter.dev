@@ -1,5 +1,6 @@
+import { expect } from 'bun:test';
 import type { Locator, Page } from 'playwright';
-import { testTimeoutMs } from './page-testing';
+import { readStoredUserFile, runCommand, testTimeoutMs } from './page-testing';
 import { dropFiles, expandRows, findRow } from './tree-testing';
 
 /** The About tab, which the workbench opens on start as a pinned tab. */
@@ -161,4 +162,22 @@ export function readResults(page: Page): Promise<string[]> {
 
         return [icon, label, description].filter(Boolean).join(' ');
     }));
+}
+
+/** Opens `settings.json` in the dialog and replaces the text with the settings, like `"editor.fontSize": 20`. */
+export async function writeSettings(page: Page, settings: string) {
+    await runCommand(page, 'Preferences: Open User Settings (JSON)');
+    await page.getByRole('dialog').locator('.view-line').first().click();
+    await page.keyboard.press('Control+A');
+    // leaves out the closing brace because the editor adds it
+    await page.keyboard.insertText(`{ ${settings}`);
+    await page.keyboard.press('Control+S');
+    const stored = `{ ${settings}}`;
+    expect(await readUntil(() => readStoredUserFile(page, '/User/settings.json'), stored)).toBe(stored);
+}
+
+/** Closes the open dialog, like the one with `settings.json`. */
+export async function closeDialog(page: Page) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
 }

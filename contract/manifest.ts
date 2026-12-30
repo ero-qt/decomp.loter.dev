@@ -9,6 +9,23 @@ export interface View {
     language: string;
 }
 
+/** A setting of an engine, in the form of a property of VS Code's configuration schema. */
+export interface Setting {
+    type: 'boolean';
+    default: boolean;
+    /** The sentence below the setting's title. */
+    description: string;
+}
+
+/** The settings of an engine, which the page shows as 1 section of the Settings editor. */
+export interface SettingsSection {
+    /** The middle part of each setting's key, like `c#`. The Settings editor also shows it in the setting's title. */
+    id: string;
+    title: string;
+    /** Each setting by the last part of the setting's key, like `asyncAwait`. */
+    properties: Record<string, Setting>;
+}
+
 /** The name, file extensions and views of an engine, which the page reads before it loads the engine. */
 export interface Manifest {
     /** The engine's folder name on the site. */
@@ -64,6 +81,7 @@ export interface Manifest {
     formats?: string;
     /** The text after the extensions in that row, like `and files without an extension`. */
     fileNote?: string;
+    settings?: SettingsSection;
 }
 
 /** The path of the engines' index from the site's root. */
@@ -102,12 +120,16 @@ function readOptionalString(value: unknown, name: string): string | undefined {
     return value === undefined ? undefined : readString(value, name);
 }
 
-function readOptionalBoolean(value: unknown, name: string): boolean | undefined {
-    if (value !== undefined && typeof value !== 'boolean') {
+function readBoolean(value: unknown, name: string): boolean {
+    if (typeof value !== 'boolean') {
         throw new Error(`${name} isn't a boolean`);
     }
 
     return value;
+}
+
+function readOptionalBoolean(value: unknown, name: string): boolean | undefined {
+    return value === undefined ? undefined : readBoolean(value, name);
 }
 
 function readOptionalPositiveInteger(value: unknown, name: string): number | undefined {
@@ -170,6 +192,10 @@ function refuseUnknownKeys(value: Record<string, unknown>, keys: readonly string
 
 const viewKeys = ['id', 'title', 'extension', 'language'] as const satisfies readonly (keyof View)[];
 
+const settingKeys = ['type', 'default', 'description'] as const satisfies readonly (keyof Setting)[];
+
+const settingsSectionKeys = ['id', 'title', 'properties'] as const satisfies readonly (keyof SettingsSection)[];
+
 const manifestKeys = [
     'id',
     'name',
@@ -187,6 +213,7 @@ const manifestKeys = [
     'priority',
     'formats',
     'fileNote',
+    'settings',
 ] as const satisfies readonly (keyof Manifest)[];
 
 function readView(value: unknown, index: number): View {
@@ -207,6 +234,38 @@ function refuseSameInViews(views: View[], key: 'id' | 'extension') {
     if (twice !== undefined) {
         throw new Error(`2 views have the ${key} '${twice}'`);
     }
+}
+
+function readSetting(value: unknown, name: string): Setting {
+    const setting = readObject(value, `setting '${name}'`);
+    refuseUnknownKeys(setting, settingKeys, `setting '${name}'`);
+    if (setting.type !== 'boolean') {
+        throw new Error(`the type of setting '${name}' isn't 'boolean'`);
+    }
+
+    return {
+        type: setting.type,
+        default: readBoolean(setting.default, `the default of setting '${name}'`),
+        description: readString(setting.description, `the description of setting '${name}'`),
+    };
+}
+
+function readSettingsSection(value: unknown): SettingsSection {
+    const section = readObject(value, 'the settings section');
+    refuseUnknownKeys(section, settingsSectionKeys, 'the settings section');
+    const id = readString(section.id, 'the id of the settings section');
+    if (!/^[a-z0-9#-]+$/.test(id)) {
+        throw new Error(`the id of the settings section '${id}' has other characters than a-z, 0-9, # and -`);
+    }
+
+    const title = readString(section.title, 'the title of the settings section');
+    const properties = readObject(section.properties, 'the properties of the settings section');
+
+    return {
+        id,
+        title,
+        properties: Object.fromEntries(Object.entries(properties).map(([name, setting]) => [name, readSetting(setting, name)])),
+    };
 }
 
 /** Reads the manifest of an engine from its JSON and throws for a manifest that breaks a rule. */
@@ -244,6 +303,7 @@ export function readManifest(value: unknown): Manifest {
         priority: readOptionalInteger(manifest.priority, 'priority'),
         formats: readOptionalString(manifest.formats, 'formats'),
         fileNote: readOptionalString(manifest.fileNote, 'fileNote'),
+        settings: manifest.settings === undefined ? undefined : readSettingsSection(manifest.settings),
     };
 }
 

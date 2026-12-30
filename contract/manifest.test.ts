@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { matchesFile, maxMagicBytes, readManifest, readStart } from './manifest';
+import { matchesFile, maxMagicBytes, readManifest, readStart, type Setting } from './manifest';
 
 const manifest = {
     id: 'dotnet',
@@ -10,6 +10,9 @@ const manifest = {
         { id: 'il', title: 'IL', extension: '.il', language: 'il' },
     ],
 };
+
+const asyncAwait: Setting = { type: 'boolean', default: true, description: 'Decompile async methods.' };
+const settings = { id: 'c#', title: 'C#', properties: { asyncAwait } };
 
 test('readManifest returns a manifest that follows the rules', () => {
     expect(readManifest(manifest)).toEqual(manifest);
@@ -67,6 +70,52 @@ test("readManifest returns the texts of the About tab's table and refuses one th
     expect(() => readManifest({ ...manifest, fileNote: false })).toThrow("fileNote isn't a string");
 });
 
+test("readManifest returns an engine's settings and refuses a setting whose default isn't of its type", () => {
+    const properties = { asyncAwait: { ...asyncAwait, default: 'true' } };
+
+    expect(readManifest({ ...manifest, settings }).settings).toEqual(settings);
+    expect(readManifest(manifest).settings).toBeUndefined();
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("the default of setting 'asyncAwait' isn't a boolean");
+});
+
+test("readManifest keeps the settings' names, defaults and order", () => {
+    const json = `{
+        "id": "c#",
+        "title": "C#",
+        "properties": {
+            "usings": { "type": "boolean", "default": false, "description": "Write usings." },
+            "__proto__": { "type": "boolean", "default": true, "description": "Write prototypes." },
+            "asyncAwait": { "type": "boolean", "default": false, "description": "" }
+        }
+    }`;
+    const read = readManifest({ ...manifest, settings: JSON.parse(json) });
+
+    expect(JSON.stringify(read.settings)).toBe(JSON.stringify(JSON.parse(json)));
+    expect(readManifest(read)).toEqual(read);
+});
+
+test('readManifest returns a settings section without a setting', () => {
+    expect(readManifest({ ...manifest, settings: { ...settings, properties: {} } }).settings?.properties).toEqual({});
+});
+
+test("readManifest refuses a setting without a default and puts the setting's name in the error", () => {
+    for (const value of [undefined, null, 0]) {
+        const properties = { asyncAwait, usings: { ...asyncAwait, default: value } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("the default of setting 'usings' isn't a boolean");
+    }
+});
+
+test("readManifest refuses a setting whose type isn't boolean", () => {
+    for (const type of ['string', undefined]) {
+        const properties = { asyncAwait: { ...asyncAwait, type } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+            "the type of setting 'asyncAwait' isn't 'boolean'",
+        );
+    }
+});
+
 test("readManifest returns the magics and refuses one that isn't 1 to 16 bytes in lowercase hex digits", () => {
     expect(readManifest({ ...manifest, magics: ['4d5a', 'cafebabe'] }).magics).toEqual(['4d5a', 'cafebabe']);
     expect(readManifest(manifest).magics).toBeUndefined();
@@ -98,6 +147,18 @@ test("readManifest refuses an engine's id or a view's id with other characters t
 
     expect(() => readManifest({ ...manifest, id: '../Dotnet' })).toThrow("the id '../Dotnet' has other characters than a-z, 0-9 and -");
     expect(() => readManifest({ ...manifest, views })).toThrow("the id of view 0 'c/sharp' has other characters than a-z, 0-9 and -");
+    expect(() => readManifest({ ...manifest, id: 'c#' })).toThrow("the id 'c#' has other characters than a-z, 0-9 and -");
+    expect(() => readManifest({ ...manifest, views: [{ ...manifest.views[0], id: 'c#' }] })).toThrow(
+        "the id of view 0 'c#' has other characters than a-z, 0-9 and -",
+    );
+});
+
+test("readManifest refuses a settings section's id with other characters than a-z, 0-9, # and -", () => {
+    for (const id of ['C#', 'c#.async', 'c #', 'c#\n', '']) {
+        expect(() => readManifest({ ...manifest, settings: { ...settings, id } })).toThrow(
+            `the id of the settings section '${id}' has other characters than a-z, 0-9, # and -`,
+        );
+    }
 });
 
 test('readManifest refuses an extension without a dot at its start', () => {
@@ -132,13 +193,31 @@ test('readManifest refuses a value of the wrong type', () => {
     expect(() => readManifest({ ...manifest, hasLinkedFiles: 'yes' })).toThrow("hasLinkedFiles isn't a boolean");
     expect(() => readManifest({ ...manifest, views: 'csharp' })).toThrow("the views isn't a list");
     expect(() => readManifest({ ...manifest, views: ['csharp'] })).toThrow("view 0 isn't an object");
+    expect(() => readManifest({ ...manifest, settings: [] })).toThrow("the settings section isn't an object");
+    expect(() => readManifest({ ...manifest, settings: null })).toThrow("the settings section isn't an object");
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties: [asyncAwait] } })).toThrow(
+        "the properties of the settings section isn't an object",
+    );
+    expect(() => readManifest({ ...manifest, settings: { id: 'c#' } })).toThrow("the title of the settings section isn't a string");
+    expect(() => readManifest({ ...manifest, settings: { id: 'c#', title: 'C#' } })).toThrow(
+        "the properties of the settings section isn't an object",
+    );
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties: { asyncAwait: true } } })).toThrow(
+        "setting 'asyncAwait' isn't an object",
+    );
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties: { asyncAwait: { type: 'boolean', default: true } } } })).toThrow(
+        "the description of setting 'asyncAwait' isn't a string",
+    );
     expect(() => readManifest([])).toThrow("the manifest isn't an object");
     expect(() => readManifest(null)).toThrow("the manifest isn't an object");
 });
 
-test("readManifest refuses a key that a manifest or a view doesn't have", () => {
+test("readManifest refuses a key that a manifest, a view, a settings section or a setting doesn't have", () => {
     const views = [{ ...manifest.views[0], lang: 'csharp' }];
+    const properties = { asyncAwait: { ...asyncAwait, enum: [true] } };
 
     expect(() => readManifest({ ...manifest, hasLinkedFile: true })).toThrow("the manifest has the unknown key 'hasLinkedFile'");
     expect(() => readManifest({ ...manifest, views })).toThrow("view 0 has the unknown key 'lang'");
+    expect(() => readManifest({ ...manifest, settings: { ...settings, order: 1 } })).toThrow("the settings section has the unknown key 'order'");
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("setting 'asyncAwait' has the unknown key 'enum'");
 });

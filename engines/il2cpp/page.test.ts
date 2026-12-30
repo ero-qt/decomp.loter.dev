@@ -1,8 +1,18 @@
 import { expect, test } from 'bun:test';
 import type { Locator, Page } from 'playwright';
-import { findTab, findWord, readActiveTab, readCursor, readLines, readUntil, readWarnings, readWordColor, waitForTabs } from '../../shell/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../../shell/page-testing';
-import { dropFiles, expandRows, findRow, readRowTexts } from '../../shell/tree-testing';
+import {
+    findTab,
+    findWord,
+    readActiveTab,
+    readCursor,
+    readLines,
+    readUntil,
+    readWarnings,
+    readWordColor,
+    waitForTabs,
+} from '../../shell/testing/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../../shell/testing/page-testing';
+import { dropFiles, expandRows, findRow, readRowTexts } from '../../shell/testing/tree-testing';
 import { readBuildFile, realBuilds } from './real-builds';
 import { readCodeGame, readFixture } from './testing';
 

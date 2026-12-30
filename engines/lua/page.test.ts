@@ -10,9 +10,9 @@ import {
     readUntil,
     readWordColor,
     waitForTabs,
-} from '../../shell/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
-import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts, readSelectedRows } from '../../shell/tree-testing';
+} from '../../shell/testing/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
+import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts, readSelectedRows } from '../../shell/testing/tree-testing';
 import { fixture } from './fixture';
 import { packGame } from './testing';
 

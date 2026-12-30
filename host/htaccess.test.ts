@@ -1,6 +1,6 @@
 import { Glob } from 'bun';
 import { expect, test } from 'bun:test';
-import { siteHeaders } from '../shell/headers';
+import { siteHeaders } from '../shell/build/headers';
 import { readHtaccessLines, readLongCachePatterns } from './htaccess-testing';
 
 const lines = await readHtaccessLines();

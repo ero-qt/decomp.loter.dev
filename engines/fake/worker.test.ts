@@ -2,7 +2,7 @@ import { fakeManifest } from '#contract/fake';
 import { readManifest } from '#contract/manifest';
 import { expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
-import { findSiteFile, startSiteServer, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { findSiteFile, startSiteServer, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 
 const openWorkbench = startWorkbench();
 

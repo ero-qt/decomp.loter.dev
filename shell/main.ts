@@ -12,15 +12,15 @@ import preferencesOverride from '@codingame/monaco-vscode-preferences-service-ov
 import textmateOverride from '@codingame/monaco-vscode-textmate-service-override';
 import themeOverride from '@codingame/monaco-vscode-theme-service-override';
 import workbenchOverride from '@codingame/monaco-vscode-workbench-service-override';
-import { startAbout } from './about';
-import { configurationDefaults, defaultLayout, productConfiguration } from './config';
-import { deferHoverDelegates } from './hovers';
-import './registration';
-import './privacy-tab';
-import './support-tab';
-import { openSideBarOnDrag } from './side-bar-drag';
-import './site-engines';
-import { ICodeEditorService, type IMonacoEnvironment, ISplashStorageService } from './workbench';
+import { startAbout } from './pages/about';
+import { configurationDefaults, defaultLayout, productConfiguration } from './start/config';
+import { deferHoverDelegates } from './start/hovers';
+import './start/registration';
+import './pages/privacy-tab';
+import './pages/support-tab';
+import { openSideBarOnDrag } from './start/side-bar-drag';
+import './start/site-engines';
+import { ICodeEditorService, type IMonacoEnvironment, ISplashStorageService } from './start/workbench';
 // registers Go to File and Go to Symbol in Workspace without the search service because its override makes the start
 // much bigger
 import '@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/search/browser/searchQuickAccess.contribution';
@@ -87,4 +87,4 @@ StandaloneServices.get(ICodeEditorService).onCodeEditorAdd(editor => editor.upda
 
 openSideBarOnDrag();
 await startAbout();
-await import('./extension');
+await import('./start/extension');

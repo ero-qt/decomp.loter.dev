@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { openCircle, readUntil, readWordColor } from '../editor-testing';
-import { startWorkbench, testTimeoutMs } from '../page-testing';
-import { ownTokenTypes, tokenLegend } from '../tokens';
+import { ownTokenTypes, tokenLegend } from '../documents/tokens';
+import { openCircle, readUntil, readWordColor } from '../testing/editor-testing';
+import { startWorkbench, testTimeoutMs } from '../testing/page-testing';
 import darkTheme from './dark.json';
 import { deriveLightTheme } from './light';
 

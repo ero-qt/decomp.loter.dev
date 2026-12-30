@@ -6,9 +6,9 @@
   },
   "scripts": {
     "build": "vite build --config shell/vite.config.ts && bun engines/build.ts && bun host/compress.ts",
-    "check": "tsc && bun shell/check-imports.ts",
-    "test": "bun shell/run-tests.ts",
-    "perf": "bun shell/run-tests.ts perf"
+    "check": "tsc && bun shell/build/check-imports.ts",
+    "test": "bun shell/build/run-tests.ts",
+    "perf": "bun shell/build/run-tests.ts perf"
   },
   "dependencies": {
     "@codingame/monaco-vscode-api": "41.0.0",

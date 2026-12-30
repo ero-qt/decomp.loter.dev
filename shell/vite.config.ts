@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { engineIndexPath, formatManifestPath } from '../contract/manifest.ts';
 import { readSiteManifests } from '../engines/site-manifests.ts';
-import { readBuildVersion, writeVersionLine } from './build-version.ts';
-import { writeSupportedFiles } from './supported-files.ts';
+import { readBuildVersion, writeVersionLine } from './build/build-version.ts';
+import { drawTransferCode } from './build/transfer-code.ts';
+import { writeSupportedFiles } from './pages/supported-files.ts';
 import darkTheme from './themes/dark.json' with { type: 'json' };
 import { deriveLightTheme } from './themes/light.ts';
-import { drawTransferCode } from './transfer-code.ts';
 
 // file's name -> the file's text, which the build writes into the site for an import of the file's name with `?url`
 const builtFiles: Record<string, () => string> = {
@@ -72,7 +72,7 @@ export default defineConfig({
                 order: 'post',
                 handler(html, { filename, bundle }) {
                     const extension = Object.values(bundle ?? {}).find(file => {
-                        return file.type === 'chunk' && file.isDynamicEntry && file.facadeModuleId?.endsWith('/shell/extension.ts');
+                        return file.type === 'chunk' && file.isDynamicEntry && file.facadeModuleId?.endsWith('/shell/start/extension.ts');
                     });
                     if (!filename.endsWith('index.html') || !extension) {
                         return html;

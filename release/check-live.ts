@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { siteHeaders } from '../shell/headers';
+import { siteHeaders } from '../shell/build/headers';
 import { listChecksums } from './checksums';
 
 const longCache = 'public, max-age=31536000, immutable';

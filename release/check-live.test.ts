@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { readLongCachePatterns } from '../host/htaccess-testing';
-import { siteHeaders } from '../shell/headers';
-import { findSiteFile } from '../shell/page-testing';
+import { siteHeaders } from '../shell/build/headers';
+import { findSiteFile } from '../shell/testing/page-testing';
 import { checkSiteResponses } from './check-live';
 import { listChecksums } from './checksums';
 

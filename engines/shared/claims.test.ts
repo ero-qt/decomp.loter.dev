@@ -3,7 +3,7 @@ import { matchesFile, readManifest, readStart } from '#contract/manifest';
 import { connectEngine } from '#contract/queue';
 import { afterAll, expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
-import { findEngine, type SiteEngine } from '../../shell/engines';
+import { findEngine, type SiteEngine } from '../../shell/start/engines';
 
 const enginesFolder = new URL('../', import.meta.url);
 const RealWorker = globalThis.Worker;

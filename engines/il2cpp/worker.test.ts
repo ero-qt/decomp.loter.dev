@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
 import type { Page } from 'playwright';
-import { findSiteFile, listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { findSiteFile, listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import manifest from './manifest.json' with { type: 'json' };
 import { readFixture } from './testing';
 

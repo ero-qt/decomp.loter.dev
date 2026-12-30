@@ -2,7 +2,7 @@ import { readManifest } from '#contract/manifest';
 import { expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { findSiteFile, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
+import { findSiteFile, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import manifest from './manifest.json' with { type: 'json' };
 
 const openWorkbench = startWorkbench();

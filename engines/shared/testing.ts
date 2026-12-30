@@ -8,7 +8,7 @@ import { modifiersOf } from '#contract/symbols';
 import { afterEach, beforeEach } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareRows } from '../../shell/rows';
+import { compareRows } from '../../shell/symbols/rows';
 
 export { buildStamped, type StampedBuild } from './stamp';
 

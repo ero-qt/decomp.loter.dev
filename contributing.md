@@ -25,7 +25,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun run build   # writes the site to artifacts/site
 bun run check   # type check
 bun run test    # every test file
-bun test ./shell/page.test.ts   # 1 test file
+bun test ./shell/start/page.test.ts   # 1 test file
 ```
 
 > [!NOTE]

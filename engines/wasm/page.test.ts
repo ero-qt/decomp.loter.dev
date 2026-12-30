@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
-import { dropFiles, expandRows, findRow } from '../../shell/tree-testing';
+import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
+import { dropFiles, expandRows, findRow } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
 
 const openWorkbench = startWorkbench();

@@ -4,7 +4,7 @@
 
 ## Serve
 
-- Send the headers in `shell/headers.ts` with every response, also with a missing file.
+- Send the headers in `shell/build/headers.ts` with every response, also with a missing file.
 - Send `.wasm` files as `application/wasm`.
 - Don't cache `engines/dotnet/_framework/dotnet.js`, `engines/gamemaker/_framework/dotnet.js`, `engines/lua/part-worker.js`, `engines/lua/unluac_wasm.js` and `engines/native/module.json` for long. The other files beside them get new names when they change.
 - Send a file's `.br` copy to a browser that accepts brotli.

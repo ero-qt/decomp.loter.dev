@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/page-testing';
-import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/tree-testing';
+import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
+import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
 
 const openWorkbench = startWorkbench();

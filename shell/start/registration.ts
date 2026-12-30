@@ -23,6 +23,7 @@ const manifest: IExtensionManifest = {
             { command: 'decomp.openNuGetPackage', title: 'Open NuGet Package...', category: 'File', icon: '$(package)' },
             { command: 'decomp.close', title: 'Close' },
             { command: 'decomp.findSymbol', title: 'Search Symbols and Strings...', category: 'Go', icon: '$(search)' },
+            { command: 'decomp.openSettings', title: 'Open Decompiler Settings', category: 'Preferences', icon: '$(gear)' },
         ],
         views: {
             explorer: [{ id: symbolsViewId, name: 'Symbols' }],
@@ -33,6 +34,7 @@ const manifest: IExtensionManifest = {
                 { command: 'decomp.openFolder', when: `view == ${symbolsViewId}`, group: 'navigation@2' },
                 { command: 'decomp.openNuGetPackage', when: `view == ${symbolsViewId}`, group: 'navigation@3' },
                 { command: 'decomp.findSymbol', when: `view == ${symbolsViewId}`, group: 'navigation@4' },
+                { command: 'decomp.openSettings', when: `view == ${symbolsViewId}`, group: 'navigation@5' },
             ],
             'view/item/context': [{ command: 'decomp.close', when: `view == ${symbolsViewId} && viewItem == file` }],
             commandPalette: [{ command: 'decomp.close', when: 'false' }],

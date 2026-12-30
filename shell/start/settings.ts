@@ -12,7 +12,8 @@ type Configuration = Pick<typeof workspace, 'getConfiguration' | 'onDidChangeCon
 /** The title of the Settings editor's entry with the member order and the engines' settings. */
 export const settingsTitle = 'Decompiler';
 
-const settingsKey = 'decompiler';
+/** The first part of each decompiler setting's key, like in `decompiler.memberOrder`. */
+export const settingsKey = 'decompiler';
 
 const memberOrderSection = {
     id: settingsKey,

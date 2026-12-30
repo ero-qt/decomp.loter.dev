@@ -6,7 +6,7 @@ import { expect, spyOn, test } from 'bun:test';
 import type { Page } from 'playwright';
 import type { workspace } from 'vscode';
 import type { OpenFile } from '../files/files';
-import { closeDialog, openCircle, readLines, readTabs, readUntil, writeSettings } from '../testing/editor-testing';
+import { closeDialog, openCircle, readLines, readTabs, readUntil, waitForTabs, writeSettings } from '../testing/editor-testing';
 import {
     countEngineCalls,
     findOpenFilesButton,
@@ -16,7 +16,7 @@ import {
     testTimeoutMs,
     waitForEngineReplies,
 } from '../testing/page-testing';
-import { dropFiles, expandRows, findRow, findRows, readRowTexts, readSelectedRows, startWithEngines } from '../testing/tree-testing';
+import { dropFiles, expandRows, findPaneHeader, findRow, findRows, readRowTexts, readSelectedRows, startWithEngines } from '../testing/tree-testing';
 import type { SiteEngine } from './engines';
 import { configureEngines, followMemberOrder } from './settings';
 
@@ -28,6 +28,12 @@ const csharpSettings: SettingsSection = {
         yieldReturn: { type: 'boolean', default: true, description: 'Decompile enumerators.' },
         asyncAwait: { type: 'boolean', default: false, description: 'Decompile async methods.' },
     },
+};
+
+// the member order settings and the fake engine's setting
+const decompilerSettings = {
+    sections: ['Extensions (3)', 'Decompiler (3)', 'Fake (1)'],
+    titles: ['Decompiler: Member Order', 'Decompiler: Sort Members', 'Decompiler › Fake: Shout'],
 };
 
 const openWorkbench = startWorkbench();
@@ -57,7 +63,7 @@ function createConfiguration(stored: Record<string, unknown>) {
     return { configuration, reportChange: () => listeners.forEach(listen => listen()) };
 }
 
-// opens the Settings editor with only the engines' settings
+// opens the Settings editor with only the decompiler's settings
 async function openEngineSettings(page: Page) {
     await openSettings(page);
     await page.keyboard.insertText('@id:decompiler.*');
@@ -65,11 +71,25 @@ async function openEngineSettings(page: Page) {
 }
 
 // reads the entries of the Settings editor's tree, each with its settings' count, and the titles of the shown settings
-async function readSettings(page: Page) {
+async function readSettings(page: Page, editor = page.getByRole('dialog', { name: 'Settings' })) {
     return {
-        sections: await page.locator('.settings-toc-container .monaco-list-row').allTextContents(),
-        titles: await page.locator('.settings-editor .setting-item-title').allTextContents(),
+        sections: await editor.locator('.settings-toc-container .monaco-list-row').allTextContents(),
+        titles: await editor.locator('.setting-item-title').allTextContents(),
     };
+}
+
+// opens the Settings editor with a query that only finds the font size
+async function openFontSizeSettings(page: Page) {
+    await openSettings(page);
+    await page.keyboard.insertText('@id:editor.fontSize');
+    const titles = ['Editor: Font Size'];
+    expect(await readUntil(async () => (await readSettings(page)).titles, titles)).toEqual(titles);
+}
+
+async function clickGearButton(page: Page) {
+    // moves the mouse over the title because the workbench only shows the buttons then
+    await findPaneHeader(page, 'Symbols').hover();
+    await page.getByRole('button', { name: 'Open Decompiler Settings' }).click();
 }
 
 // turns the fake engine's setting on and waits until the workbench stored it
@@ -137,6 +157,72 @@ test('Settings editor only lists the member order settings when no engine has se
         titles: ['Decompiler: Member Order', 'Decompiler: Sort Members'],
     };
     expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
+}, testTimeoutMs);
+
+test("gear button of the Symbols view opens the Settings editor with only the decompiler's settings", async () => {
+    const { page } = await openWorkbench();
+
+    await clickGearButton(page);
+
+    expect(await readUntil(() => readSettings(page), decompilerSettings)).toEqual(decompilerSettings);
+}, testTimeoutMs);
+
+test("gear button shows the decompiler's settings after the Settings editor closed with another query", async () => {
+    const { page } = await openWorkbench();
+    await openFontSizeSettings(page);
+    await closeDialog(page);
+
+    await clickGearButton(page);
+
+    expect(await readUntil(() => readSettings(page), decompilerSettings)).toEqual(decompilerSettings);
+}, testTimeoutMs);
+
+test("Preferences: Open Decompiler Settings shows the decompiler's settings beside a tab of the Settings editor with another query", async () => {
+    const { page } = await openWorkbench();
+    await openFontSizeSettings(page);
+    await page.getByRole('button', { name: 'Open Modal Editor in Main Window' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+
+    await runCommand(page, 'Preferences: Open Decompiler Settings');
+
+    expect(await readUntil(() => readSettings(page), decompilerSettings)).toEqual(decompilerSettings);
+}, testTimeoutMs);
+
+test("gear button shows the decompiler's settings in the open tab of the Settings editor with another query", async () => {
+    const { page } = await openWorkbench();
+    // hides the status bar too because the test then sees when the workbench applied the settings
+    await writeSettings(page, '"workbench.editor.useModal": "off", "workbench.statusBar.visible": false');
+    await page.locator('[id="workbench.parts.statusbar"]').waitFor({ state: 'hidden' });
+    await closeDialog(page);
+    const editor = page.locator('[id="workbench.parts.editor"] .settings-editor');
+    await clickGearButton(page);
+    expect(await readUntil(() => readSettings(page, editor), decompilerSettings)).toEqual(decompilerSettings);
+
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText('@id:editor.fontSize');
+    const titles = ['Editor: Font Size'];
+    expect(await readUntil(async () => (await readSettings(page, editor)).titles, titles)).toEqual(titles);
+    await clickGearButton(page);
+
+    expect(await readUntil(() => readSettings(page, editor), decompilerSettings)).toEqual(decompilerSettings);
+    await waitForTabs(page, 'About', 'Settings');
+}, testTimeoutMs);
+
+test('gear button stands between the search button and Collapse All, also with an open file', async () => {
+    const { page } = await openWorkbench();
+    const header = findPaneHeader(page, 'Symbols');
+    const readLastButtons = async () => {
+        await header.hover();
+        const labels = await header.locator('.action-label').evaluateAll(buttons => buttons.map(button => button.ariaLabel));
+
+        return labels.slice(-3);
+    };
+    const expected = ['Search Symbols and Strings... (Ctrl+Shift+F)', 'Open Decompiler Settings', 'Collapse All'];
+    expect(await readUntil(readLastButtons, expected)).toEqual(expected);
+
+    await openCircle(page, drawing, 'Area');
+
+    expect(await readUntil(readLastButtons, expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test('a changed setting applies to a file that opens after it', async () => {

@@ -18,7 +18,7 @@ import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { listExtensions } from './engines';
 import { addSymbolsWelcome, registerViews } from './registration';
-import { configureEngines, followMemberOrder } from './settings';
+import { configureEngines, followMemberOrder, settingsKey } from './settings';
 import { siteEngines } from './site-engines';
 import { formatShowBesideCommand } from './view-menus';
 
@@ -154,6 +154,9 @@ vscode.languages.registerDocumentSymbolProvider({ scheme: documentScheme }, feat
 vscode.languages.registerWorkspaceSymbolProvider(new SymbolSearch(openFiles, documents));
 const symbolPicker = new SymbolPicker(openFiles, documents);
 vscode.commands.registerCommand('decomp.findSymbol', () => symbolPicker.show());
+vscode.commands.registerCommand('decomp.openSettings', () => {
+    return vscode.commands.executeCommand('workbench.action.openSettings', `@id:${settingsKey}.*`);
+});
 registerViews(engines.map(({ manifest }) => manifest));
 listenForDrops(pickedFiles => void open(pickedFiles));
 addSymbolsWelcome(errorTexts);

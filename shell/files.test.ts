@@ -353,6 +353,20 @@ test("SymbolsTree only refreshes a file's row for a new listing with another not
     expect((await tree.getChildren(fileRow)).map(({ label }) => label)).toEqual(['main', 'player']);
 });
 
+test("SymbolsTree only refreshes a file's row for another note after returning the rows below it", async () => {
+    const { openFiles, pending } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    const [fileRow] = await tree.getChildren();
+    const steps: string[] = [];
+    tree.onDidChangeTreeData(() => steps.push('refresh'));
+
+    void Promise.resolve(tree.getChildren(fileRow)).then(() => steps.push('rows'));
+    pending[0].resolve(writeListing(['main'], { note: '1 script left' }));
+    await waitFor(0);
+
+    expect(steps).toEqual(['rows', 'refresh']);
+});
+
 test("SymbolsTree shows why the engine didn't list a file again, without another call to the engine", async () => {
     const { openFiles, pending } = await openGame();
     const tree = new SymbolsTree(openFiles);

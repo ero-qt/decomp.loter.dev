@@ -123,8 +123,14 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
         if (!shown || !isSameListing(shown, listing)) {
             this.shownListings.set(file, listing);
             this.listedTexts.set(file, listing.note);
-            this.changed.fire(this.findFileRow(file));
+            this.refreshFileRow(this.findFileRow(file));
         }
+    }
+
+    // refreshes the row in a new task because the workbench can still be registering the rows of the same listing. A
+    // refresh in between makes the workbench list them as new rows, which collapses the expanded ones.
+    private refreshFileRow(fileRow: ViewRow) {
+        setTimeout(() => this.changed.fire(fileRow), 0);
     }
 
     private showFailedListing(file: OpenFile, error: unknown) {
@@ -163,7 +169,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
             const description = file.errorText ?? note;
             if ((fileRow.description || '') !== description) {
                 fileRow.description = description;
-                this.changed.fire(fileRow);
+                this.refreshFileRow(fileRow);
             }
 
             // leaves out the rows that the first view hides because a click on a row opens the first view

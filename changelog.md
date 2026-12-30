@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 - The Explorer can be dragged back to the left after you moved it to the right or the bottom.
 - Opening a document on a phone doesn't open the keyboard.
+- An expanded row in the Symbols view stays expanded while the scripts of a LÖVE game are still being decompiled. Before, the row sometimes collapsed.
 
 ## [1.8.2] - 2026-12-29
 

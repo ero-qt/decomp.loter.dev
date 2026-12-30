@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-30
+
 ### Changed
 
 - Missing files are listed in 1 row at the top of the Symbols view, like `22 files not loaded`. Before, they were above the symbols of each file.
@@ -277,7 +279,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.2...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.3...HEAD
+[1.8.3]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.2...1.8.3
 [1.8.2]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.1...1.8.2
 [1.8.1]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.0...1.8.1
 [1.8.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.7.0...1.8.0

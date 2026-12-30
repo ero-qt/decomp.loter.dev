@@ -1,4 +1,5 @@
 import type { Manifest, SettingsSection } from '#contract/manifest';
+import { defaultMemberOrder, memberGroups, type MemberOrder } from '#contract/rows';
 import type { workspace } from 'vscode';
 import type { OpenFiles } from '../files/files';
 import type { SiteEngine } from './engines';
@@ -6,22 +7,57 @@ import type { SiteEngine } from './engines';
 /** The part of `vscode.workspace` that reads the user's settings. */
 type Configuration = Pick<typeof workspace, 'getConfiguration' | 'onDidChangeConfiguration'>;
 
+/** The title of the Settings editor's entry with the member order and the engines' settings. */
+export const settingsTitle = 'Decompiler';
+
+const settingsKey = 'decompiler';
+
+const memberOrderSection = {
+    id: settingsKey,
+    // uses the title of the entry because the Settings editor then shows the settings right in the entry
+    title: settingsTitle,
+    order: 0,
+    properties: {
+        [`${settingsKey}.memberOrder`]: {
+            type: 'array',
+            items: { type: 'string', enum: memberGroups },
+            uniqueItems: true,
+            default: defaultMemberOrder.groups,
+            description: "The order of a type's members in the Symbols view.",
+            order: 0,
+        },
+        [`${settingsKey}.sortMembers`]: {
+            type: 'string',
+            enum: ['name', 'file'] satisfies MemberOrder['sort'][],
+            enumItemLabels: ['A to Z', 'As in the file'],
+            default: defaultMemberOrder.sort,
+            description: 'The order of the members in each group.',
+            order: 1,
+        },
+    },
+};
+
 // writes the part of a setting's key before the setting's name, like `decompiler.c#`
 function formatSectionKey({ id }: SettingsSection): string {
-    return `decompiler.${id}`;
+    return `${settingsKey}.${id}`;
 }
 
-/** Writes a section of the Settings editor for each engine with settings, in the order of the engines. */
+/**
+ * Writes the section of the Settings editor with the member order and a section for each engine with settings, in the
+ * order of the engines.
+ */
 export function writeSettingsSections(manifests: Manifest[]) {
-    return manifests.flatMap(({ settings }) => settings ?? []).map((section, sectionIndex) => {
+    const engineSections = manifests.flatMap(({ settings }) => settings ?? []).map((section, sectionIndex) => {
         const sectionKey = formatSectionKey(section);
         // keeps the manifest's order through `order` because the Settings editor sorts settings without it by key
         const properties = Object.entries(section.properties).map(([name, setting], index) => {
             return [`${sectionKey}.${name}`, { ...setting, order: index }];
         });
 
-        return { id: sectionKey, title: section.title, order: sectionIndex, properties: Object.fromEntries(properties) };
+        return { id: sectionKey, title: section.title, order: sectionIndex + 1, properties: Object.fromEntries(properties) };
     });
+
+    return [memberOrderSection, ...engineSections];
 }
 
 function readValues(section: SettingsSection, configuration: Configuration): Record<string, unknown> {
@@ -36,6 +72,41 @@ function readValues(section: SettingsSection, configuration: Configuration): Rec
     }));
 }
 
+function readMemberOrder(configuration: Configuration): MemberOrder {
+    const stored = configuration.getConfiguration(settingsKey);
+    const value: unknown = stored.get('memberOrder');
+    const groups: unknown[] = Array.isArray(value) ? value : [];
+    // puts a group that isn't in the list after the others because the Settings editor can remove a group
+    const findPlace = (group: string) => (groups.includes(group) ? groups.indexOf(group) : groups.length);
+
+    return {
+        groups: memberGroups.toSorted((first, second) => findPlace(first) - findPlace(second)),
+        sort: stored.get('sortMembers') === 'file' ? 'file' : 'name',
+    };
+}
+
+// calls `apply` with the values from `read` at once and again after each change of the values
+function followValues<Values>(configuration: Configuration, read: () => Values, apply: (values: Values) => void) {
+    let lastText: string | undefined;
+    const follow = () => {
+        const values = read();
+        const text = JSON.stringify(values);
+        // compares the values because the event also fires for every other setting
+        if (text !== lastText) {
+            lastText = text;
+            apply(values);
+        }
+    };
+
+    follow();
+    configuration.onDidChangeConfiguration(follow);
+}
+
+/** Calls `sortMembers` with the user's member order at once and again after each change of the order. */
+export function followMemberOrder(configuration: Configuration, sortMembers: (order: MemberOrder) => void) {
+    followValues(configuration, () => readMemberOrder(configuration), sortMembers);
+}
+
 /**
  * Calls `configure` of each engine with settings at once and again after each change of the engine's values, and then
  * refreshes the engine's open files. A setting whose value isn't of the setting's type gets its default.
@@ -47,20 +118,10 @@ export function configureEngines(engines: SiteEngine[], configuration: Configura
             continue;
         }
 
-        let lastValues: string | undefined;
-        const configure = () => {
-            const values = readValues(settings, configuration);
-            const text = JSON.stringify(values);
-            // compares the values because the event also fires for the settings of the workbench and of other engines
-            if (text !== lastValues) {
-                lastValues = text;
-                siteEngine.engine.configure(values).catch((error: unknown) => console.error(error));
-                // refreshes right after the call because the engine runs `configure` before the reads that follow
-                openFiles.refreshFiles(siteEngine);
-            }
-        };
-
-        configure();
-        configuration.onDidChangeConfiguration(configure);
+        followValues(configuration, () => readValues(settings, configuration), values => {
+            siteEngine.engine.configure(values).catch((error: unknown) => console.error(error));
+            // refreshes right after the call because the engine runs `configure` before the reads that follow
+            openFiles.refreshFiles(siteEngine);
+        });
     }
 }

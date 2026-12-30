@@ -1,10 +1,10 @@
-import { findDocumentRow, findRowIndex, nameCollator, type Row } from '#contract/rows';
+import { compareRows, defaultMemberOrder, findDocumentRow, findRowIndex, type MemberOrder, nameCollator, type Row } from '#contract/rows';
 import type { TreeDataProvider } from 'vscode';
 import { type OpenFile, type OpenFiles, readErrorText, type ReadListing } from '../files/files';
 import { loadMissingFileCommand } from '../files/missing-files';
 import { vscode } from '../start/api';
 import { drawIcon } from './icons';
-import { compareRows, writeTooltip } from './rows';
+import { writeTooltip } from './rows';
 
 /** A row of the Symbols view for an open file, a symbol, a missing file or all missing files. */
 export class ViewRow extends vscode.TreeItem {
@@ -25,16 +25,51 @@ export class ViewRow extends vscode.TreeItem {
 // parent's index or -1 for the top -> the indexes of the rows below
 type RowsBelow = Map<number, number[]>;
 
+// listing's rows -> the rows below each row
+const rowsBelowRows = new WeakMap<Row[], RowsBelow>();
+
 let failedListingCount = 0;
 
-function createViewRows(file: OpenFile, rows: Row[], rowsBelow: RowsBelow, parent: number, above: ViewRow): ViewRow[] {
-    const indexes = rowsBelow.get(parent) ?? [];
+function findRowsBelow(rows: Row[]): RowsBelow {
+    let rowsBelow = rowsBelowRows.get(rows);
+    if (!rowsBelow) {
+        // leaves out the rows that the first view hides because a click on a row opens the first view
+        const shownIndexes = [...rows.keys()].filter(index => !(rows[index].hiddenViews & 1));
+        rowsBelow = Map.groupBy(shownIndexes, index => rows[index].parent);
+        rowsBelowRows.set(rows, rowsBelow);
+    }
 
-    return indexes.toSorted((first, second) => compareRows(rows[first], rows[second])).map(index => {
+    return rowsBelow;
+}
+
+// writes the id of each row below a row because the workbench otherwise finds one of several rows with the same label
+// by its place, which changes with the member order
+function writeRowIds(rows: Row[], parent: number, above: ViewRow): Map<number, string> {
+    const counts = new Map<string, number>();
+    const indexes = findRowsBelow(rows).get(parent) ?? [];
+
+    return new Map(indexes.map(index => {
+        const { kind, name } = rows[index];
+        // quotes the name because a name with a slash could otherwise give the id of a row below another row
+        const idStart = `${above.id ?? above.file!.picked.path}/${kind} ${JSON.stringify(name)}`;
+        const count = (counts.get(idStart) ?? 0) + 1;
+        counts.set(idStart, count);
+
+        return [index, `${idStart}/${count}`];
+    }));
+}
+
+function createViewRows(file: OpenFile, rows: Row[], order: MemberOrder, parent: number, above: ViewRow): ViewRow[] {
+    const rowsBelow = findRowsBelow(rows);
+    const ids = writeRowIds(rows, parent, above);
+    const compareIndexes = (first: number, second: number) => compareRows(rows[first], rows[second], order, rows[parent]?.kind);
+
+    return [...ids.keys()].sort(compareIndexes).map(index => {
         const row = rows[index];
         const hasDocumentRow = findDocumentRow(rows, index) !== undefined;
 
         const viewRow: ViewRow = new ViewRow(row.name, {
+            id: ids.get(index),
             file,
             row,
             above,
@@ -45,7 +80,7 @@ function createViewRows(file: OpenFile, rows: Row[], rowsBelow: RowsBelow, paren
             // gives a row with a document the context value `document <engine id>` because the row's menu shows the
             // engine's views
             contextValue: hasDocumentRow ? `document ${file.siteEngine!.manifest.id}` : undefined,
-            listBelow: rowsBelow.has(index) ? () => createViewRows(file, rows, rowsBelow, index, viewRow) : undefined,
+            listBelow: rowsBelow.has(index) ? () => createViewRows(file, rows, order, index, viewRow) : undefined,
         });
 
         return viewRow;
@@ -100,6 +135,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
         iconPath: new vscode.ThemeIcon('warning', new vscode.ThemeColor('problemsWarningIcon.foreground')),
         listBelow: () => [],
     });
+    private order = defaultMemberOrder;
     readonly onDidChangeTreeData = this.changed.event;
 
     constructor(private readonly openFiles: OpenFiles) {
@@ -115,6 +151,12 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
                 this.showFailedListing(file, result.reason);
             }
         });
+    }
+
+    /** Sorts the members of every open file's types in another order. */
+    sortMembers(order: MemberOrder) {
+        this.order = order;
+        this.changed.fire(undefined);
     }
 
     // refreshes the file's row and the rows below it, also while the file's row is collapsed
@@ -172,11 +214,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
                 this.refreshFileRow(fileRow);
             }
 
-            // leaves out the rows that the first view hides because a click on a row opens the first view
-            const shownIndexes = [...rows.keys()].filter(index => !(rows[index].hiddenViews & 1));
-            const rowsBelow = Map.groupBy(shownIndexes, index => rows[index].parent);
-
-            return createViewRows(file, rows, rowsBelow, -1, fileRow);
+            return createViewRows(file, rows, this.order, -1, fileRow);
         } catch (error) {
             this.showFailedListing(file, error);
 
@@ -186,7 +224,7 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
 
     /**
      * Finds the row of a document's document row by its key, with the rows above it, for the view's reveal, which finds
-     * each of them among the listed rows by its label. Returns `undefined` for a document without a row, like the C of
+     * each of them among the listed rows by its id. Returns `undefined` for a document without a row, like the C of
      * a function that the listing leaves out, for a row that the view leaves out and while the selected row is a row of
      * the document, like the member whose click opened the document.
      */
@@ -204,7 +242,11 @@ export class SymbolsTree implements TreeDataProvider<ViewRow> {
             path.unshift(current);
         }
 
-        return path.reduce((above, current) => new ViewRow(rows[current].name, { file, row: rows[current], above }), this.findFileRow(file));
+        return path.reduce((above, current) => {
+            const row = rows[current];
+
+            return new ViewRow(row.name, { id: writeRowIds(rows, row.parent, above).get(current), file, row, above });
+        }, this.findFileRow(file));
     }
 
     getTreeItem(viewRow: ViewRow): ViewRow {

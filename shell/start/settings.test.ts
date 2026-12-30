@@ -1,11 +1,13 @@
 import type { Engine } from '#contract/engine';
 import { fakeManifest } from '#contract/fake';
 import type { SettingsSection } from '#contract/manifest';
+import { defaultMemberOrder, type MemberOrder } from '#contract/rows';
 import { expect, spyOn, test } from 'bun:test';
 import type { Page } from 'playwright';
 import type { workspace } from 'vscode';
 import { openCircle, readLines, readTabs, readUntil } from '../testing/editor-testing';
 import {
+    countEngineCalls,
     findOpenFilesButton,
     readStoredUserFile,
     runCommand,
@@ -13,9 +15,9 @@ import {
     testTimeoutMs,
     waitForEngineReplies,
 } from '../testing/page-testing';
-import { dropFiles, expandRows, findRow, readRowTexts, startWithEngines } from '../testing/tree-testing';
+import { dropFiles, expandRows, findRow, findRows, readRowTexts, readSelectedRows, startWithEngines } from '../testing/tree-testing';
 import type { SiteEngine } from './engines';
-import { configureEngines } from './settings';
+import { configureEngines, followMemberOrder } from './settings';
 
 const drawing = 'fake\nnamespace Drawing\n public class Circle\n  public method Area\n';
 const csharpSettings: SettingsSection = {
@@ -61,6 +63,23 @@ async function openEngineSettings(page: Page) {
     await findFontSizeSetting(page).waitFor({ state: 'detached' });
 }
 
+// opens `settings.json` in the dialog and replaces the text with the settings
+async function writeSettings(page: Page, settings: string) {
+    await runCommand(page, 'Preferences: Open User Settings (JSON)');
+    await page.getByRole('dialog').locator('.view-line').first().click();
+    await page.keyboard.press('Control+A');
+    // leaves out the closing brace because the editor adds it
+    await page.keyboard.insertText(`{ ${settings}`);
+    await page.keyboard.press('Control+S');
+    const stored = `{ ${settings}}`;
+    expect(await readUntil(() => readStoredUserFile(page, '/User/settings.json'), stored)).toBe(stored);
+}
+
+async function closeDialog(page: Page) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
 // reads the entries of the Settings editor's tree, each with its settings' count, and the titles of the shown settings
 async function readSettings(page: Page) {
     return {
@@ -104,25 +123,36 @@ test('JSON editor of the user settings takes typed text on a phone', async () =>
     expect(await readUntil(() => readLines(page), ['typed text'])).toEqual(['typed text']);
 }, testTimeoutMs);
 
-test("Settings editor lists the engines' settings below Decompiler in the order of the engines and their manifests", async () => {
+test("Settings editor lists the member order settings, then the engines' settings in the order of the engines and their manifests", async () => {
     const { page } = await openWorkbench();
+    // makes room for every setting because the Settings editor only draws the settings in view
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await startWithEngines(page, { fake: null, csharp: { extensions: ['.dll'], settings: csharpSettings } });
     await openEngineSettings(page);
 
     const expected = {
-        sections: ['Extensions (3)', 'Decompiler (3)', 'Fake (1)', 'C# (2)'],
-        titles: ['Decompiler › Fake: Shout', 'Decompiler › C#: Yield Return', 'Decompiler › C#: Async Await'],
+        sections: ['Extensions (5)', 'Decompiler (5)', 'Fake (1)', 'C# (2)'],
+        titles: [
+            'Decompiler: Member Order',
+            'Decompiler: Sort Members',
+            'Decompiler › Fake: Shout',
+            'Decompiler › C#: Yield Return',
+            'Decompiler › C#: Async Await',
+        ],
     };
     expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
-test('Settings editor leaves the Extensions entry out when no engine has settings', async () => {
+test('Settings editor only lists the member order settings when no engine has settings', async () => {
     const { page } = await openWorkbench();
     await startWithEngines(page, { csharp: { extensions: ['.dll'] } });
-    await openSettings(page);
-    await page.locator('.settings-toc-container .monaco-list-row').filter({ hasText: 'Application' }).waitFor();
+    await openEngineSettings(page);
 
-    expect((await readSettings(page)).sections.filter(section => /Extensions|Decompiler/.test(section))).toEqual([]);
+    const expected = {
+        sections: ['Extensions (2)', 'Decompiler (2)'],
+        titles: ['Decompiler: Member Order', 'Decompiler: Sort Members'],
+    };
+    expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test('a changed setting applies to a file that opens after it', async () => {
@@ -170,17 +200,8 @@ test('a setting with # in its key, changed in settings.json, applies to a file t
     await startWithEngines(page, { fake: { extensions: ['.fake'], settings } });
     await openCircle(page, drawing, 'Area');
 
-    await runCommand(page, 'Preferences: Open User Settings (JSON)');
-    const editor = page.getByRole('dialog');
-    await editor.locator('.view-line').first().click();
-    await page.keyboard.press('Control+A');
-    // leaves out the closing brace because the editor adds it
-    await page.keyboard.insertText('{ "decompiler.c#.shout": true');
-    await page.keyboard.press('Control+S');
-    await readUntil(() => readStoredUserFile(page, '/User/settings.json'), '{ "decompiler.c#.shout": true}');
-    await page.keyboard.press('Escape');
-    await editor.waitFor({ state: 'detached' });
-
+    await writeSettings(page, '"decompiler.c#.shout": true');
+    await closeDialog(page);
     await dropFiles(page, { 'shapes.fake': 'fake\nnamespace Shapes\n public class Square\n  public method Rotate\n' });
     await expandRows(page, 'shapes.fake', 'Shapes', 'Square');
     await findRow(page, 'Rotate').click();
@@ -188,6 +209,116 @@ test('a setting with # in its key, changed in settings.json, applies to a file t
     const expected = ['public class SQUARE', '    public method ROTATE', ''];
     expect(await readUntil(() => readLines(page), expected)).toEqual(expected);
 }, testTimeoutMs);
+
+test('a changed member order reorders the rows of an open file and keeps the expanded rows and the selected row', async () => {
+    const { page } = await openWorkbench();
+    const members = '  public field radius\n  public method Draw\n  public method Area\n';
+    await openCircle(page, `fake\nnamespace Drawing\n public class Circle\n${members}`, 'Area');
+    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Drawing', 'Circle', 'radius', 'Area', 'Draw']);
+    const countCalls = () => Promise.all(['list', 'read'].map(method => countEngineCalls(page, method)));
+    const calls = await countCalls();
+
+    await writeSettings(page, '"decompiler.sortMembers": "file", "decompiler.memberOrder": ["methods"]');
+
+    const expected = ['drawing.fake', 'Drawing', 'Circle', 'Draw', 'Area', 'radius'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+    await closeDialog(page);
+    expect(await readSelectedRows(page)).toEqual(['Area']);
+    expect(await countCalls()).toEqual(calls);
+}, testTimeoutMs);
+
+test('a changed member order keeps the expanded and the selected row beside rows with the same name', async () => {
+    const { page } = await openWorkbench();
+    const members = '  public class size\n   public method Inner\n  public field size int\n  public method size ()\n  public method Area\n';
+    await openCircle(page, `fake\nnamespace Drawing\n public class Circle\n${members}`, 'Area');
+    await expandRows(page, 'size');
+    await findRows(page).filter({ hasText: 'int' }).click();
+    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Drawing', 'Circle', 'size', 'Inner', 'size int', 'Area', 'size ()']);
+
+    await writeSettings(page, '"decompiler.memberOrder": ["methods", "fields"]');
+
+    const expected = ['drawing.fake', 'Drawing', 'Circle', 'Area', 'size ()', 'size int', 'size', 'Inner'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+    const selected = findRows(page).and(page.locator('[aria-selected="true"]'));
+    expect(await selected.locator('.label-description').allTextContents()).toEqual(['int']);
+}, testTimeoutMs);
+
+test('a type whose rows are collapsed during a change of the member order shows them in the new order', async () => {
+    const { page } = await openWorkbench();
+    const members = '  public field radius\n  public method Draw\n  public method Area\n';
+    await openCircle(page, `fake\nnamespace Drawing\n public class Circle\n${members}`, 'Area');
+    await findRow(page, 'Circle').locator('.monaco-tl-twistie').click();
+    await findRow(page, 'Area').waitFor({ state: 'detached' });
+
+    await writeSettings(page, '"decompiler.sortMembers": "file", "decompiler.memberOrder": ["methods"]');
+    await closeDialog(page);
+    await expandRows(page, 'Circle');
+
+    const expected = ['drawing.fake', 'Drawing', 'Circle', 'Draw', 'Area', 'radius'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+}, testTimeoutMs);
+
+test('a member group dragged to the top in the Settings editor comes first in the Symbols view, also after a reload', async () => {
+    const { page } = await openWorkbench();
+    const text = 'fake\nnamespace Drawing\n public class Circle\n  public field radius\n  public method Area\n';
+    await openCircle(page, text, 'Area');
+    await openEngineSettings(page);
+
+    const groups = page.getByRole('dialog', { name: 'Settings' }).locator('.setting-list-row');
+    // sends the drag's events because the headless browser doesn't start a drag for the mouse
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await groups.filter({ hasText: 'methods' }).dispatchEvent('dragstart', { dataTransfer });
+    await groups.first().dispatchEvent('dragover', { dataTransfer });
+    await groups.first().dispatchEvent('drop', { dataTransfer });
+
+    const expected = ['drawing.fake', 'Drawing', 'Circle', 'Area', 'radius'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
+    // waits for the stored order because the reload could otherwise come before it
+    await readUntil(async () => (await readStoredUserFile(page, '/User/settings.json'))?.includes('memberOrder'), true);
+
+    await page.reload();
+    await findOpenFilesButton(page).waitFor();
+    await openCircle(page, text, 'Area');
+
+    expect(await readRowTexts(page)).toEqual(expected);
+}, testTimeoutMs);
+
+test.each<[memberOrder: unknown, groups: MemberOrder['groups']]>([
+    [
+        ['methods', 'fields', 'constructors', 'events', 'nested types'],
+        ['methods', 'fields', 'constructors', 'events', 'nested types', 'properties'],
+    ],
+    [
+        ['events', 'methods', 'events'],
+        ['events', 'methods', 'nested types', 'fields', 'constructors', 'properties'],
+    ],
+    [
+        ['indexers', 1, 'fields'],
+        ['fields', 'nested types', 'constructors', 'properties', 'events', 'methods'],
+    ],
+    [[], defaultMemberOrder.groups],
+    ['methods', defaultMemberOrder.groups],
+    [undefined, defaultMemberOrder.groups],
+])('the stored member order %j gives the order %j', (memberOrder, groups) => {
+    const orders: MemberOrder[] = [];
+
+    followMemberOrder(createConfiguration({ 'decompiler.memberOrder': memberOrder }).configuration, order => orders.push(order));
+
+    expect(orders).toEqual([{ groups, sort: 'name' }]);
+});
+
+test("a stored `sortMembers` that isn't 'file' sorts by name and a change of another setting keeps the order", () => {
+    const stored: Record<string, unknown> = { 'decompiler.sortMembers': 'size' };
+    const { configuration, reportChange } = createConfiguration(stored);
+    const sorts: MemberOrder['sort'][] = [];
+
+    followMemberOrder(configuration, ({ sort }) => sorts.push(sort));
+    reportChange();
+    stored['decompiler.sortMembers'] = 'file';
+    reportChange();
+
+    expect(sorts).toEqual(['name', 'file']);
+});
 
 test('an engine gets its changed settings before its files refresh, with the default for a value of the wrong type', () => {
     const stored: Record<string, unknown> = { 'decompiler.fake.shout': 'yes', 'decompiler.c#.asyncAwait': true };

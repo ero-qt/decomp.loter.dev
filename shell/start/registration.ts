@@ -6,7 +6,7 @@ import { grammars } from '../grammars';
 import darkThemeUrl from '../themes/dark.json?url';
 import lightThemeUrl from '../themes/light.json?url';
 import { darkThemeName, lightThemeName, symbolsViewId } from './config';
-import { writeSettingsSections } from './settings';
+import { settingsTitle, writeSettingsSections } from './settings';
 import { writeViewContributions } from './view-menus';
 import { type IViewsRegistry, Registry, ViewExtensions } from './workbench';
 
@@ -105,7 +105,7 @@ export function registerViews(manifests: Manifest[]) {
         ...writeViewContributions(manifests),
     };
     // sets a `displayName` because the Settings editor shows it above the sections
-    const viewsManifest = { ...manifest, name: 'decomp-loter-dev-views', displayName: 'Decompiler', contributes };
+    const viewsManifest = { ...manifest, name: 'decomp-loter-dev-views', displayName: settingsTitle, contributes };
     const registered = registerExtension(viewsManifest, ExtensionHostKind.LocalProcess);
 
     for (const language of known) {

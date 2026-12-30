@@ -8,9 +8,9 @@ using System.Runtime.InteropServices.JavaScript;
 namespace Decomp.Dotnet;
 
 /// <summary>
-///     Sorts the members of the types in a syntax tree like <c>compareRows</c> in <c>shell/symbols/rows.ts</c> sorts
-///     their rows, with the nested types first, then fields, constructors, properties, events and methods, each by row
-///     name.
+///     Sorts the members of the types in a syntax tree like <c>compareRows</c> in <c>contract/rows.ts</c> sorts their
+///     rows in the default order, with the nested types first, then fields, constructors, properties, events and
+///     methods, each by row name.
 /// </summary>
 internal static partial class MemberOrder
 {

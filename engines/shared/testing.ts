@@ -2,13 +2,12 @@ import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { restoreWorker, useInThreadWorker } from '#contract/in-thread-worker';
 import { connectEngine, type ConnectOptions } from '#contract/queue';
-import type { Row } from '#contract/rows';
+import { compareRows, defaultMemberOrder, type Row } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
 import { modifiersOf } from '#contract/symbols';
 import { afterEach, beforeEach } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareRows } from '../../shell/symbols/rows';
 
 export { buildStamped, type StampedBuild } from './stamp';
 
@@ -41,12 +40,12 @@ export function requireTool(names: string[], what: string, why: string, envName?
     return found;
 }
 
-/** The order of a type's members in a document and in the Symbols view. */
+/** The order of a type's members in a document and the default order in the Symbols view. */
 export interface MemberOrder {
     type: string;
     /** The names in the order of their declarations in the document. */
     declared: string[];
-    /** The names in the order of the Symbols view. */
+    /** The names in the default order of the Symbols view. */
     shown: string[];
 }
 
@@ -80,10 +79,11 @@ export async function listMemberOrders(
         }
 
         for (const [parent, members] of Map.groupBy(starts.keys(), member => member.parent)) {
+            const { name, kind } = rows[parent];
             orders.push({
-                type: rows[parent].name,
+                type: name,
                 declared: members.toSorted((first, second) => starts.get(first)! - starts.get(second)!).map(member => member.name),
-                shown: members.toSorted(compareRows).map(member => member.name),
+                shown: members.toSorted((first, second) => compareRows(first, second, defaultMemberOrder, kind)).map(member => member.name),
             });
         }
     }

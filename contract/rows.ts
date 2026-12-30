@@ -30,6 +30,21 @@ const valuesPerRow = 5;
 // compares names without case and numbers by value because a file manager sorts files that way
 export const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+/** The groups of a type's members in their default order. */
+export const memberGroups = ['nested types', 'fields', 'constructors', 'properties', 'events', 'methods'] as const;
+
+type MemberGroup = (typeof memberGroups)[number];
+
+/** The order of a type's members. */
+export interface MemberOrder {
+    /** Each group once, starting with the group whose rows come first. */
+    groups: readonly MemberGroup[];
+    /** The order of the members in each group, by name or like the engine's rows. */
+    sort: 'name' | 'file';
+}
+
+export const defaultMemberOrder: MemberOrder = { groups: memberGroups, sort: 'name' };
+
 export function writeRows(rows: Row[]): Rows {
     const values = new Int32Array(rows.length * valuesPerRow);
     rows.forEach(({ kind, flags, parent, key, hiddenViews }, index) => {
@@ -112,4 +127,65 @@ export function findRowIndex(rows: Row[], key: number): number {
     }
 
     return indexes.get(key) ?? -1;
+}
+
+// kind -> the kind's group, or the place of the kind's rows before the groups (below 0) or after them
+const places: Record<Kind, MemberGroup | number> = {
+    namespace: -3,
+    class: 'nested types',
+    struct: 'nested types',
+    interface: 'nested types',
+    enum: 'nested types',
+    delegate: 'nested types',
+    method: 'methods',
+    constructor: 'constructors',
+    operator: 'methods',
+    property: 'properties',
+    indexer: 'properties',
+    field: 'fields',
+    enum_member: -1,
+    event: 'events',
+    parameter: memberGroups.length,
+    local: memberGroups.length,
+    type_parameter: memberGroups.length,
+    label: memberGroups.length,
+    opcode: memberGroups.length,
+    record: 'nested types',
+    annotation: 'nested types',
+    section: -5,
+    reference: -3,
+    resource: -3,
+    function: 'methods',
+    variable: 'fields',
+    keyword: memberGroups.length,
+    folder: -4,
+};
+
+function findPlace(kind: Kind, { groups }: MemberOrder, aboveKind: Kind | undefined): number {
+    // puts enum members between the nested types and the next group when the nested types come first
+    if (kind === 'enum_member' && groups[0] === 'nested types') {
+        return 0.5;
+    }
+
+    const place = places[kind];
+    if (typeof place === 'number') {
+        return place;
+    }
+
+    const isTypeOutsideType = place === 'nested types' && (aboveKind === undefined || places[aboveKind] !== 'nested types');
+
+    return isTypeOutsideType ? -2 : groups.indexOf(place);
+}
+
+/**
+ * Compares 2 rows below the same row, whose kind is `aboveKind`, for the Symbols view. Sections come before folders,
+ * folders before namespaces, namespaces before types and types before members. A type's members sort by group and rows
+ * with the same place sort by name, or keep the engine's order in a group for the sort `file`. Enum members always keep
+ * the engine's order.
+ */
+export function compareRows(first: Row, second: Row, order: MemberOrder, aboveKind?: Kind): number {
+    const place = findPlace(first.kind, order, aboveKind);
+    const isInFileOrder = first.kind === 'enum_member' || (order.sort === 'file' && order.groups[place] !== undefined);
+
+    return place - findPlace(second.kind, order, aboveKind) || (isInFileOrder ? 0 : nameCollator.compare(first.name, second.name));
 }

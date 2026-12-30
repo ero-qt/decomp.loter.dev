@@ -18,7 +18,7 @@ import { vscode } from './api';
 import { documentScheme, symbolsViewId } from './config';
 import { listExtensions } from './engines';
 import { addSymbolsWelcome, registerViews } from './registration';
-import { configureEngines } from './settings';
+import { configureEngines, followMemberOrder } from './settings';
 import { siteEngines } from './site-engines';
 import { formatShowBesideCommand } from './view-menus';
 
@@ -31,6 +31,7 @@ const documents = new RowDocuments(openFiles);
 const tabs = new DocumentTabs(openFiles, documents);
 const features = new SymbolFeatures(openFiles, documents);
 const tree = new SymbolsTree(openFiles);
+followMemberOrder(vscode.workspace, order => tree.sortMembers(order));
 const view = vscode.window.createTreeView(symbolsViewId, { treeDataProvider: tree, showCollapseAll: true });
 
 // reads the row target from a row, from a document's URI or from the active editor's document because the command gets

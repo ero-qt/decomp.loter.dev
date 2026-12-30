@@ -651,6 +651,9 @@ test('file dropped twice back to back has 1 row and 1 open file in the engine', 
 test("Close on a file's row removes the file and keeps the engine's worker for the other file", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'drawing.fake': drawing, 'shapes.fake': shapes });
+    // waits for the row that shows up last because the tree can otherwise reuse the element of drawing.fake's row for
+    // the other file right before the click
+    await findRow(page, '1 file not loaded').waitFor();
     await expandRows(page, 'drawing.fake');
 
     await closeWithMenu(page, 'drawing.fake');

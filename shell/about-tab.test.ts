@@ -17,7 +17,7 @@ const pageLines = [
         + 'Click a symbol to open it and right-click its tab to open its other views to the side.',
     'Supported files',
     'Missing files',
-    'Files that an open file needs are listed below its row in the Symbols view. Click one to load it. A PDB file adds names and '
+    'Files that your open files need are listed at the top of the Symbols view. Click one to load it. A PDB file adds names and '
         + 'types to a native program. Load a referenced .NET assembly to use Go to definition and Find references in it too.',
     'Keyboard shortcuts',
     'Source on GitHub, third-party notices',

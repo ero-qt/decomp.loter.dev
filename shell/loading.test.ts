@@ -20,7 +20,7 @@ const drawing = await sampleFiles.drawing.text();
 const shapes = await sampleFiles.shapes.text();
 const craftedName = '[x](command:decomp.close).notes';
 const crafted = `fake\nnamespace N\n public class C\n  public method Run\n   uses ${craftedName}|X.Y\n`;
-const drawingRows = ['drawing.fake 1 class left out', 'drawing.notes not loaded', 'shapes.fake not loaded', 'Drawing'];
+const drawingRows = ['2 files not loaded', 'drawing.notes not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing'];
 
 /**
  * Serves an engine that claims each file whose name ends with `.test` and lists a missing companion file with the
@@ -89,12 +89,25 @@ function waitForTopRow(page: Page, name: string) {
 test("click on a missing file's row opens the file dialog and opens the picked file", async () => {
     const { page } = await openWorkbench();
     await openCircle(page, drawing, 'Draw');
+    await expandRows(page, '2 files not loaded');
 
     await pickFile(page, findRow(page, 'shapes.fake'), 'shapes.fake', shapes);
     await waitForTopRow(page, 'shapes.fake');
 
     const expected = ['public abstract method Area', 'in Shapes.Shape', 'file shapes.fake · key 3'];
     expect(await readUntil(() => readHover(page, 'uses Shapes.Shape.Area', 'Shapes.Shape.Area'), expected)).toEqual(expected);
+}, testTimeoutMs);
+
+test("click on a missing file's row loads the file for each open file that needs it", async () => {
+    const { page } = await openWorkbench();
+    const user = 'fake\nclass Painter\n method Paint\n  uses shapes.fake|Shapes.Shape.Area\n';
+    await dropFiles(page, { 'a.fake': user, 'b.fake': user });
+    await expandRows(page, '1 file not loaded');
+
+    await pickFile(page, findRow(page, 'shapes.fake'), 'shapes.fake', shapes);
+
+    const expected = ['a.fake', 'b.fake', 'shapes.fake'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test("hover's load link opens the file dialog for 1 file with the missing file's extension", async () => {
@@ -128,11 +141,11 @@ test("missing file's row goes away after the engine gets the picked companion", 
     const { page } = await openWorkbench();
     const errors = collectErrors(page);
     await dropFiles(page, { 'drawing.fake': drawing });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '2 files not loaded');
 
     await pickFile(page, findRow(page, 'drawing.notes'), 'drawing.notes', 'A note.');
 
-    const expected = ['drawing.fake 1 class left out', 'shapes.fake not loaded', 'Drawing'];
+    const expected = ['1 file not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     expect(errors).toEqual([]);
 }, testTimeoutMs);
@@ -140,11 +153,11 @@ test("missing file's row goes away after the engine gets the picked companion", 
 test("engine gets a picked companion under the missing file's name when the file has another name", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'drawing.fake': drawing });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '2 files not loaded');
 
     const chooser = await pickFile(page, findRow(page, 'drawing.notes'), 'drawing_v2.notes', 'A note.');
 
-    const expected = ['drawing.fake 1 class left out', 'shapes.fake not loaded', 'Drawing'];
+    const expected = ['1 file not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     expect(await chooser.element().getAttribute('accept')).toBe('.notes');
 }, testTimeoutMs);
@@ -153,11 +166,11 @@ test('engine gets a picked companion that another engine claims, and the compani
     const { page } = await openWorkbench();
     await startWithEngines(page, { fake: null, notes: { extensions: ['.notes'], serve: serveTestEngine } });
     await dropFiles(page, { 'drawing.fake': drawing });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '2 files not loaded');
 
     await pickFile(page, findRow(page, 'drawing.notes'), 'drawing.notes', 'A note.');
 
-    const expected = ['drawing.fake 1 class left out', 'shapes.fake not loaded', 'Drawing', 'drawing.notes'];
+    const expected = ['1 file not loaded', 'shapes.fake not loaded', 'drawing.fake 1 class left out', 'Drawing', 'drawing.notes'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     await waitForEngineCalls(page, 'provide');
 }, testTimeoutMs);
@@ -165,6 +178,7 @@ test('engine gets a picked companion that another engine claims, and the compani
 test("open document of a file shows a picked companion's effect without a new click", async () => {
     const { page } = await openWorkbench();
     await openCircle(page, drawing, 'Draw');
+    await expandRows(page, '2 files not loaded');
 
     await pickFile(page, findRow(page, 'drawing.notes'), 'drawing_v2.notes', 'A note.');
 
@@ -176,11 +190,11 @@ test("file's row shows the engine's refusal text for a picked companion without 
     await startWithEngines(page, { companion: companionEngine });
     const errors = collectErrors(page);
     await dropFiles(page, { 'refusing.test': '' });
-    await expandRows(page, 'refusing.test');
+    await expandRows(page, '1 file not loaded');
 
     await pickFile(page, findRow(page, 'refusing.notes'), 'refusing.notes', 'A note.');
 
-    const expected = ["refusing.test The test engine can't read refusing.notes.", 'refusing.notes not loaded'];
+    const expected = ['1 file not loaded', 'refusing.notes not loaded', "refusing.test The test engine can't read refusing.notes."];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     expect(errors).toEqual([]);
 }, testTimeoutMs);
@@ -195,14 +209,14 @@ test("hover's load link shows a warning for a picked file that no engine claims 
     await pickFile(page, await findLoadLink(page, 'uses Shapes.Shape.Area', 'Shapes.Shape.Area'), 'shapes.fake', 'A text file.');
 
     expect(await readWarnings(page, "No engine opens 'shapes.fake'.")).toEqual(["No engine opens 'shapes.fake'."]);
-    expect(await readRowTexts(page)).toEqual(['drawing.fake 1 class left out']);
+    expect(await readRowTexts(page)).toEqual(['2 files not loaded', 'drawing.fake 1 class left out']);
 }, testTimeoutMs);
 
 test("file's row keeps the engine's refusal text after another file opens", async () => {
     const { page } = await openWorkbench();
     await startWithEngines(page, { companion: companionEngine });
     await dropFiles(page, { 'refusing.test': '' });
-    await expandRows(page, 'refusing.test');
+    await expandRows(page, '1 file not loaded');
     const refusal = "The test engine can't read refusing.notes.";
     await pickFile(page, findRow(page, 'refusing.notes'), 'refusing.notes', 'A note.');
     await findRow(page, 'refusing.test').locator('.label-description').filter({ hasText: refusal }).waitFor();
@@ -211,7 +225,7 @@ test("file's row keeps the engine's refusal text after another file opens", asyn
     // waits for the file's new listing because the tree takes the file's row's text from the listing
     await waitForEngineReplies(page, 'list', 3);
 
-    const expected = ['other.test', `refusing.test ${refusal}`, 'refusing.notes not loaded'];
+    const expected = ['2 files not loaded', 'other.notes not loaded', 'refusing.notes not loaded', 'other.test', `refusing.test ${refusal}`];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
@@ -219,18 +233,16 @@ test("collapsed file's row drops the refusal text after the engine takes a later
     const { page } = await openWorkbench();
     await startWithEngines(page, { companion: companionEngine });
     await dropFiles(page, { 'refusing.test': '' });
-    await expandRows(page, 'refusing.test');
+    await expandRows(page, '1 file not loaded');
     const refusal = "The test engine can't read refusing.notes.";
     await pickFile(page, findRow(page, 'refusing.notes'), 'refusing.notes', 'A note.');
     await findRow(page, 'refusing.test').locator('.label-description').filter({ hasText: refusal }).waitFor();
 
-    const fileChooser = await openFileDialog(page, findRow(page, 'refusing.notes'));
-    await findRow(page, 'refusing.test').locator('.monaco-tl-twistie').click();
-    await findRow(page, 'refusing.notes').waitFor({ state: 'detached' });
-    await fileChooser.setFiles({ name: 'refusing.notes', mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
+    await pickFile(page, findRow(page, 'refusing.notes'), 'refusing.notes', '');
     await waitForEngineReplies(page, 'provide', 2);
 
-    expect(await readUntil(() => readRowTexts(page), ['refusing.test'])).toEqual(['refusing.test']);
+    const expected = ['1 file not loaded', 'refusing.notes not loaded', 'refusing.test'];
+    expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test("file's row shows the crash text after the engine crashes on a picked companion and logs 1 error", async () => {
@@ -238,11 +250,11 @@ test("file's row shows the crash text after the engine crashes on a picked compa
     await startWithEngines(page, { companion: companionEngine });
     const errors = collectErrors(page);
     await dropFiles(page, { 'crash.test': '' });
-    await expandRows(page, 'crash.test');
+    await expandRows(page, '1 file not loaded');
 
     await pickFile(page, findRow(page, 'crash.notes'), 'crash.notes', 'A note.');
 
-    const expected = ['crash.test The engine crashed while it added the file.', 'crash.notes not loaded'];
+    const expected = ['1 file not loaded', 'crash.notes not loaded', 'crash.test The engine crashed while it added the file.'];
     expect(await readUntil(() => readRowTexts(page), expected)).toEqual(expected);
     expect(errors).toHaveLength(1);
 }, testTimeoutMs);
@@ -251,7 +263,7 @@ test('canceled file dialog of a missing file leaves the open files as they were'
     const { page } = await openWorkbench();
     const errors = collectErrors(page);
     await dropFiles(page, { 'drawing.fake': drawing });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '2 files not loaded');
 
     await (await openFileDialog(page, findRow(page, 'drawing.notes'))).setFiles([]);
     await dropAndWait(page, { 'other.fake': 'fake\n' });
@@ -264,7 +276,7 @@ test("picked missing file of a file that closed before the pick doesn't open", a
     const { page } = await openWorkbench();
     const errors = collectErrors(page);
     await dropFiles(page, { 'drawing.fake': drawing });
-    await expandRows(page, 'drawing.fake');
+    await expandRows(page, 'drawing.fake', '2 files not loaded');
     const fileChooser = await openFileDialog(page, findRow(page, 'shapes.fake'));
     await findRow(page, 'drawing.fake').click();
     await page.keyboard.press('Delete');
@@ -294,7 +306,7 @@ test("hover shows a command link in a missing file's name as text and has only t
 test('file dialog of a missing file without an extension accepts every file', async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'readme.fake': 'fake\nneeds readme\n' });
-    await expandRows(page, 'readme.fake');
+    await expandRows(page, '1 file not loaded');
 
     const chooser = await pickFile(page, findRow(page, 'readme'), 'readme', 'A text file.');
 

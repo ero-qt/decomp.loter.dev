@@ -4,6 +4,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadTestModule } from '../native/testing';
+import { listMemberOrders } from '../shared/testing';
 import { cutMember, loadTestRuntime, openCodeGame } from './testing';
 
 await Promise.all([loadTestRuntime(), loadTestModule()]);
@@ -35,6 +36,24 @@ function rowTarget(path: string, image = 'Assembly-CSharp.dll'): string {
 
 test.each(['Shape', 'Circle', 'Square'])("the bodies of %s's methods read like C#", async type => {
     expect(await readText(type)).toBe(await readGolden(`${type}.cs`));
+}, 120000);
+
+test("Circle's members come in the order of the Symbols view, each with its own body", async () => {
+    const circle = await game.readType('Shapes.Circle');
+    const circleRow = findRow(game.rows, 'Assembly-CSharp.dll.Shapes.Circle', 'global-metadata.dat');
+    const [order] = await listMemberOrders(game.rows, 1, [circleRow], async () => circle);
+
+    expect(order.declared).toEqual([
+        'count', 'sizes', 'unit',
+        'Circle()', 'Circle(int)',
+        'IsUnit', 'Radius',
+        '<Grow>g__Step|9_0()', 'Describe()', 'Differs(Circle)', 'Find(int)', 'Grow(Circle)', 'Larger(int, int)', 'Matches(Circle, Circle)',
+        'op_Equality(Circle, Circle)', 'Same(Circle)', 'Total()', 'TryFind(int, ref bool)', 'Unit()', 'Wipe()',
+    ]);
+    expect(order.declared).toEqual(order.shown);
+    expect(cutMember(circle.text, 'public Circle(int radius)')).toContain('base("shapes fixture");');
+    expect(cutMember(circle.text, 'public override string Describe()')).toContain('base.Describe()');
+    expect(cutMember(circle.text, 'public static int Larger(')).toContain('return second;');
 }, 120000);
 
 test('a body writes calls, properties, operators, constructors and throws the way C# does', async () => {

@@ -12,6 +12,7 @@ export { KeyCode } from '@codingame/monaco-vscode-api/vscode/vs/base/common/keyC
 export { Lazy } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lazy';
 export { toDisposable } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lifecycle';
 export type { ThemeIcon } from '@codingame/monaco-vscode-api/vscode/vs/base/common/themables';
+export { ICodeEditorService } from '@codingame/monaco-vscode-api/vscode/vs/editor/browser/services/codeEditorService.service';
 export { Categories } from '@codingame/monaco-vscode-api/vscode/vs/platform/action/common/actionCommonCategories';
 export { Action2, MenuId, registerAction2 } from '@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions';
 export { CommandsRegistry } from '@codingame/monaco-vscode-api/vscode/vs/platform/commands/common/commands';
@@ -23,13 +24,17 @@ export { IStorageService } from '@codingame/monaco-vscode-api/vscode/vs/platform
 export { ITelemetryService } from '@codingame/monaco-vscode-api/vscode/vs/platform/telemetry/common/telemetry.service';
 export { getColorRegistry } from '@codingame/monaco-vscode-api/vscode/vs/platform/theme/common/colorUtils';
 export { IThemeService } from '@codingame/monaco-vscode-api/vscode/vs/platform/theme/common/themeService.service';
+export { CompositeDragAndDropObserver } from '@codingame/monaco-vscode-api/vscode/vs/workbench/browser/dnd';
 export { EditorPaneDescriptor, type IEditorPaneRegistry } from '@codingame/monaco-vscode-api/vscode/vs/workbench/browser/editor';
 export { EditorPane } from '@codingame/monaco-vscode-api/vscode/vs/workbench/browser/parts/editor/editorPane';
 export { EditorExtensions, EditorInputCapabilities, EditorsOrder, Verbosity } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/editor';
 export type { IUntypedEditorInput } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/editor';
 export { EditorInput } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/editor/editorInput';
-export { type IViewsRegistry, Extensions as ViewExtensions } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/views';
+export { type IViewsRegistry, ViewContainerLocation, Extensions as ViewExtensions } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/views';
+export { IViewDescriptorService } from '@codingame/monaco-vscode-api/vscode/vs/workbench/common/views.service';
 export { ISplashStorageService } from '@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/splash/browser/splash.service';
 export type { IEditorGroup } from '@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorGroupsService';
 export { IEditorService } from '@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorService.service';
+export { Parts, Position } from '@codingame/monaco-vscode-api/vscode/vs/workbench/services/layout/browser/layoutService';
+export { IWorkbenchLayoutService } from '@codingame/monaco-vscode-api/vscode/vs/workbench/services/layout/browser/layoutService.service';
 export * from './workbench-common';

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { readUntil } from './editor-testing';
-import { findOpenFilesButton, readStoredUserFile, startWorkbench, testTimeoutMs } from './page-testing';
+import { readLines, readUntil } from './editor-testing';
+import { findOpenFilesButton, readStoredUserFile, runCommand, startWorkbench, testTimeoutMs } from './page-testing';
 
 const openWorkbench = startWorkbench();
 
@@ -32,4 +32,15 @@ test('Ctrl+, opens the Settings editor, whose font size changed to 20 stays afte
     await openSettings(page);
 
     expect(await findFontSizeInput(page).inputValue()).toBe('20');
+}, testTimeoutMs);
+
+test('JSON editor of the user settings takes typed text on a phone', async () => {
+    const { page } = await openWorkbench('dark', { hasTouch: true });
+    await runCommand(page, 'Preferences: Open User Settings (JSON)');
+    await page.getByRole('dialog').locator('.view-line').first().click();
+
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('typed text');
+
+    expect(await readUntil(() => readLines(page), ['typed text'])).toEqual(['typed text']);
 }, testTimeoutMs);

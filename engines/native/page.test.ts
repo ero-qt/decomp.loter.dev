@@ -68,8 +68,7 @@ test('workbench loads the native worker, the module, the C grammar and the langu
 test("dropped dll shows its missing pdb, and the pdb picked from the missing file's row adds the dll's static functions", async () => {
     const { page } = await openWorkbench();
     await dropFiles(page, { 'shapes.dll': dll });
-    await expandRows(page, 'shapes.dll');
-    await findRow(page, 'shapes.pdb').waitFor();
+    await expandRows(page, 'shapes.dll', '1 file not loaded');
     const before = await readRowTexts(page);
 
     const chooser = page.waitForEvent('filechooser');

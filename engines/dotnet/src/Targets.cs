@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 namespace Decomp.Dotnet;
 
 /// <summary>
-///     Finds the targets of the symbols that a document uses.
+///     Finds the targets of the symbols that a document uses and the names of their rows.
 /// </summary>
 internal interface ISymbolTargets
 {
@@ -30,6 +30,11 @@ internal interface ISymbolTargets
     ///     Checks whether a target is a row target whose row a view hides, with the view's bit in the hidden views.
     /// </summary>
     bool IsHiddenIn(string target, int view);
+
+    /// <summary>
+    ///     Writes the name of a member's row, which the Symbols view sorts the members by.
+    /// </summary>
+    string WriteRowName(IMember member);
 }
 
 /// <summary>
@@ -82,6 +87,11 @@ internal sealed partial class Targets(
     public bool IsHiddenIn(string target, int view)
     {
         return ParseRowTarget(target) is var (fileId, key) && (findHiddenViews(fileId, key) & view) != 0;
+    }
+
+    public string WriteRowName(IMember member)
+    {
+        return TreeNames.Write(member);
     }
 
     public static string FormatRowTarget(int fileId, int key)

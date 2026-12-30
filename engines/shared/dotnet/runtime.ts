@@ -1,3 +1,4 @@
+import { nameCollator } from '#contract/rows';
 import type { DotnetExports } from '../../dotnet/runtime';
 import type { GameMakerExports } from '../../gamemaker/runtime';
 import type { Il2CppExports } from '../../il2cpp/runtime';
@@ -28,6 +29,7 @@ interface DotnetModule {
         create(): Promise<{
             getAssemblyExports(assembly: string): Promise<AssemblyExports>;
             getConfig(): { mainAssemblyName: string };
+            setModuleImports(module: string, imports: { sortNames(names: string[]): number[] }): void;
             Module: { HEAPU8: Uint8Array };
         }>;
     };
@@ -36,9 +38,16 @@ interface DotnetModule {
 // keeps one runtime for each URL because `dotnet.js` only loads its native module once in a process
 const runtimes = new Map<string, Promise<AssemblyRuntime>>();
 
+// returns the indexes of the names in the order of the Symbols view, which .NET can't sort by because the runtime
+// doesn't have culture data
+function sortNames(names: string[]): number[] {
+    return [...names.keys()].sort((first, second) => nameCollator.compare(names[first], names[second]));
+}
+
 async function startRuntime(dotnetUrl: string): Promise<AssemblyRuntime> {
     const { dotnet }: DotnetModule = await import(dotnetUrl);
-    const { getAssemblyExports, getConfig, Module } = await dotnet.create();
+    const { getAssemblyExports, getConfig, setModuleImports, Module } = await dotnet.create();
+    setModuleImports('names', { sortNames });
     const exports = await getAssemblyExports(getConfig().mainAssemblyName);
 
     return { exports, readMemoryBytes: () => Module.HEAPU8.length };

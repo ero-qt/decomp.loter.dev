@@ -5,6 +5,7 @@ import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
+import { listMemberOrders } from '../shared/testing';
 import { readBuildFile, realBuilds } from './real-builds';
 import { loadTestRuntime, readConstantGame, readFixture, useIl2CppEngine } from './testing';
 
@@ -30,6 +31,7 @@ async function openGame(engine: Engine, files: GameFiles = {}) {
 
     return {
         fileId,
+        rows,
         rowOf,
         targetOf: (path: string) => formatTarget({ fileId, key: rowOf(path).key }),
         read: (path: string) => engine.read(fileId, rowOf(path).key, 'csharp'),
@@ -47,15 +49,15 @@ test("il2cpp engine writes Circle's stub with the .NET engine's decompiler, with
 
 public class Circle : Shape, IDrawable
 {
-	private float radius;
-
 	public static int count;
 
-	public float Radius { get; set; }
+	private float radius;
 
 	public Circle(float radius)
 	{
 	}
+
+	public float Radius { get; set; }
 
 	public override float Area()
 	{
@@ -65,11 +67,11 @@ public class Circle : Shape, IDrawable
 	{
 	}
 
-	public static Circle Unit()
+	public float[] Scale(float[] factors)
 	{
 	}
 
-	public float[] Scale(float[] factors)
+	public static Circle Unit()
 	{
 	}
 }
@@ -97,18 +99,35 @@ test("il2cpp engine's stub declares the type and its members and links the types
 
     expect(declared).toEqual([
         ['Circle', 'class', game.targetOf('Shapes.Circle')],
-        ['radius', 'field', game.targetOf('Shapes.Circle.radius')],
         ['count', 'field', game.targetOf('Shapes.Circle.count')],
-        ['Radius', 'property', game.targetOf('Shapes.Circle.Radius')],
+        ['radius', 'field', game.targetOf('Shapes.Circle.radius')],
         ['Circle', 'class', game.targetOf('Shapes.Circle.Circle(float)')],
+        ['Radius', 'property', game.targetOf('Shapes.Circle.Radius')],
         ['Area', 'method', game.targetOf('Shapes.Circle.Area()')],
         ['Draw', 'method', game.targetOf('Shapes.Circle.Draw()')],
-        ['Unit', 'method', game.targetOf('Shapes.Circle.Unit()')],
         ['Scale', 'method', game.targetOf('Shapes.Circle.Scale(float[])')],
+        ['Unit', 'method', game.targetOf('Shapes.Circle.Unit()')],
     ]);
     expect(findTokenText(circle, 'Shape').map(token => [token.kind, token.target])).toEqual([['class', game.targetOf('Shapes.Shape')]]);
     expect(findTokenText(circle, 'IDrawable').map(token => token.target)).toEqual([game.targetOf('Shapes.IDrawable')]);
 });
+
+test("il2cpp engine's stubs of a real build declare the members in the order of the Symbols view", async () => {
+    const build = realBuilds['2019.4.34'];
+    const engine = connect();
+    const files = { metadata: readBuildFile(build.metadata), binary: readBuildFile(build.binary) };
+    // has operators, a finalizer, explicit implementations of interfaces and overloads with `ref` parameters
+    const types = ['Decimal', 'IntPtr', 'WeakReference', 'Array', 'Threading.Interlocked', 'Collections.Generic.List<T>'];
+
+    for (const withBinary of [true, false]) {
+        const game = await openGame(engine, { ...files, withBinary });
+        const documentRows = types.map(type => game.rowOf(`mscorlib.dll.System.${type}`));
+        const orders = await listMemberOrders(game.rows, game.fileId, documentRows, key => engine.read(game.fileId, key, 'csharp'));
+
+        expect(orders).toHaveLength(types.length);
+        expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
+    }
+}, 120000);
 
 test("il2cpp engine colors a type in another type's generic arguments and leaves bool to its keyword, like the .NET engine", async () => {
     const build = realBuilds['2019.4.34'];

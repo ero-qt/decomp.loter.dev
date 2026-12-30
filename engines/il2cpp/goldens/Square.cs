@@ -4,6 +4,12 @@ public class Square : Shape
 {
 	private int side;
 
+	public Square()
+	{
+		// Shares its code with Circle.Circle, Square.Clear.
+		return;
+	}
+
 	public int Side
 	{
 		get
@@ -11,14 +17,6 @@ public class Square : Shape
 			// Shares its code with Circle.get_Radius.
 			return *(int *)((long)this + 0x18);
 		}
-	}
-
-	public int Twice()
-	{
-		int iVar1;
-
-		iVar1 = this.Side;
-		return iVar1 * 2;
 	}
 
 	public static int Bigger(int first, int second)
@@ -30,18 +28,12 @@ public class Square : Shape
 		return second;
 	}
 
-	public int Widest(int other)
+	public static Square Build()
 	{
-		int iVar1;
+		Square pSVar1;
 
-		iVar1 = shared_0(other, 3);
-		return iVar1;
-	}
-
-	public Square()
-	{
-		// Shares its code with Circle.Circle, Square.Clear.
-		return;
+		pSVar1 = new Square();
+		return pSVar1;
 	}
 
 	public void Clear()
@@ -58,11 +50,19 @@ public class Square : Shape
 		return __this;
 	}
 
-	public static Square Build()
+	public int Twice()
 	{
-		Square pSVar1;
+		int iVar1;
 
-		pSVar1 = new Square();
-		return pSVar1;
+		iVar1 = this.Side;
+		return iVar1 * 2;
+	}
+
+	public int Widest(int other)
+	{
+		int iVar1;
+
+		iVar1 = shared_0(other, 3);
+		return iVar1;
 	}
 }

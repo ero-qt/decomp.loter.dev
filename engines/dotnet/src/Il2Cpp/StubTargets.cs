@@ -1,7 +1,10 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using Decomp.Dotnet;
 using ICSharpCode.Decompiler.TypeSystem;
+using LibCpp2IL.Metadata;
 
 namespace Decomp.Il2Cpp;
 
@@ -25,6 +28,8 @@ internal sealed class StubTargets(
     GameStubs stubs,
     GameIndex index) : ISymbolTargets
 {
+    private readonly TypeNames _typeNames = new(index.TypeIndexes);
+
     public string? FindTypeTarget(IType type)
     {
         return type.GetDefinition() is { } definition ? FindTarget(definition) : null;
@@ -40,6 +45,31 @@ internal sealed class StubTargets(
     public bool IsHiddenIn(string target, int view)
     {
         return false;
+    }
+
+    /// <summary>
+    ///     Writes the name of a member's row like <c>formatMethodName</c> in <c>rows.ts</c>, which writes a method's
+    ///     name in the metadata with the types of its parameters, or with the parameters' names without the binary.
+    /// </summary>
+    public string WriteRowName(IMember member)
+    {
+        if (member is not IMethod method
+            || method.ParentModule?.MetadataFile is not { } file
+            || stubs.FindStub(file) is not { OpenedType: >= 0 and int typeIndex }
+            || FindKey(method) is not int key)
+        {
+            return member.Name;
+        }
+
+        Il2CppMethodDefinition definition = index.Metadata.typeDefs[typeIndex].Methods![key - RowKeys.Method - index.FirstMethods[typeIndex]];
+        string name = method.IsConstructor ? method.DeclaringType.Name : method.Name;
+        List<string> typeParameters = ModelWriter.ListGenericParameters(definition.GenericContainer);
+        IEnumerable<string> parameters = ModelWriter
+            .ListParameters(index.Metadata, definition)
+            .Select(parameter => index.HasBinary && parameter.RawType is { } type ? _typeNames.Write(type).Name : parameter.Name ?? "");
+        string generics = typeParameters.Count > 0 ? $"<{string.Join(", ", typeParameters)}>" : "";
+
+        return $"{name}{generics}({string.Join(", ", parameters)})";
     }
 
     /// <summary>

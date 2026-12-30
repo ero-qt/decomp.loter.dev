@@ -48,6 +48,7 @@ mock.module('./api', () => ({
     vscode: {
         EventEmitter: FakeEmitter,
         SymbolInformation: class {},
+        ThemeColor: class {},
         ThemeIcon: class {},
         TreeItem: class {
             constructor(readonly label: string) {}
@@ -90,7 +91,7 @@ interface PendingListing {
 
 /**
  * Opens `game.fake` in an engine whose `list` calls wait in `pending` until the test settles them. Collects the events
- * of the open files: `change`, or the row names or the error's text of a listing after a partial listing.
+ * of the open files: `change`, or the row names or the error's text of a listing after a partial or failed listing.
  */
 async function openGame(manifest = fakeManifest) {
     const pending: PendingListing[] = [];
@@ -352,6 +353,20 @@ test("SymbolsTree only refreshes a file's row for a new listing with another not
     expect((await tree.getChildren(fileRow)).map(({ label }) => label)).toEqual(['main', 'player']);
 });
 
+test("SymbolsTree only refreshes a file's row for another note after returning the rows below it", async () => {
+    const { openFiles, pending } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    const [fileRow] = await tree.getChildren();
+    const steps: string[] = [];
+    tree.onDidChangeTreeData(() => steps.push('refresh'));
+
+    void Promise.resolve(tree.getChildren(fileRow)).then(() => steps.push('rows'));
+    pending[0].resolve(writeListing(['main'], { note: '1 script left' }));
+    await waitFor(0);
+
+    expect(steps).toEqual(['rows', 'refresh']);
+});
+
 test("SymbolsTree shows why the engine didn't list a file again, without another call to the engine", async () => {
     const { openFiles, pending } = await openGame();
     const tree = new SymbolsTree(openFiles);
@@ -366,6 +381,206 @@ test("SymbolsTree shows why the engine didn't list a file again, without another
 
     expect((await tree.getChildren())[0].description).toBe("The engine can't list game.fake.");
     expect(pending).toHaveLength(2);
+});
+
+const shapesFile = { name: 'shapes.fake', reason: 'not loaded', isCompanion: false };
+
+// creates a new object for each listing like the replies of an engine's worker
+function createNotesFile() {
+    return { name: 'game.notes', reason: 'not loaded', isCompanion: true };
+}
+
+// reads the labels at the top of the tree and the labels below the missing files' row
+async function readMissingFiles(tree: InstanceType<typeof SymbolsTree>) {
+    const [first, ...others] = await tree.getChildren();
+    const isMissingFilesRow = first?.id === 'missing files';
+
+    return {
+        top: [first, ...others].map(row => row?.label),
+        below: isMissingFilesRow ? (await tree.getChildren(first)).map(({ label, tooltip }) => [label, tooltip]) : [],
+    };
+}
+
+test('SymbolsTree shows the missing files of collapsed files that open one after another without an extra listing', async () => {
+    const { openFiles, pending, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+
+    // opens the files without waiting for the first file's listings, like 3 fast drops
+    await Promise.all(['a.fake', 'b.fake', 'c.fake'].map(path => openFiles.open([pick(path)])));
+    await waitFor(0);
+    const newest = pending.slice(-4);
+    expect(newest.map(({ fileId }) => fileId).toSorted()).toEqual([1, 2, 3, 4]);
+    for (const { fileId, resolve } of pending) {
+        resolve(writeListing([], { missingFiles: fileId === 1 ? [] : [shapesFile] }));
+    }
+    const listedCount = pending.length;
+    await waitFor(5000);
+
+    expect(pending).toHaveLength(listedCount);
+    expect(await readMissingFiles(tree)).toEqual({
+        top: ['1 file not loaded', 'a.fake', 'b.fake', 'c.fake', 'game.fake'],
+        below: [['shapes.fake', 'Needed by a.fake, b.fake, c.fake']],
+    });
+});
+
+test('SymbolsTree leaves out the missing files of a listing that comes after its file closed', async () => {
+    const { openFiles, file, pending } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    void openFiles.list(file);
+
+    await openFiles.close(file);
+    pending[0].resolve(writeListing([], { missingFiles: [shapesFile] }));
+    await waitFor(5000);
+
+    expect(await tree.getChildren()).toEqual([]);
+    expect(pending).toHaveLength(1);
+});
+
+test('SymbolsTree leaves out the missing files of an older listing that comes after the newer listing', async () => {
+    const { openFiles, file, pending, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    void openFiles.list(file);
+    await openFiles.open([pick('shapes.fake')]);
+    await waitFor(0);
+    expect(pending.map(({ fileId }) => fileId)).toEqual([1, 2, 1]);
+
+    pending[1].resolve(writeListing([]));
+    pending[2].resolve(writeListing([]));
+    await waitFor(0);
+    pending[0].resolve(writeListing([], { missingFiles: [shapesFile] }));
+    await waitFor(0);
+
+    expect((await readMissingFiles(tree)).top).toEqual(['game.fake', 'shapes.fake']);
+});
+
+test('SymbolsTree only drops the missing files of the file whose new listing fails', async () => {
+    const { openFiles, pending, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    await openFiles.open([pick('other.fake')]);
+    await waitFor(0);
+    for (const { resolve } of pending) {
+        resolve(writeListing([], { missingFiles: [createNotesFile(), shapesFile] }));
+    }
+    await waitFor(0);
+    expect((await readMissingFiles(tree)).top[0]).toBe('3 files not loaded');
+
+    const listedCount = pending.length;
+    await openFiles.open([pick('third.fake')]);
+    await waitFor(0);
+    for (const { fileId, resolve, reject } of pending.slice(listedCount)) {
+        if (fileId === 1) {
+            reject(new Error('the engine crashed'));
+        } else {
+            resolve(writeListing([], { missingFiles: fileId === 2 ? [shapesFile] : [] }));
+        }
+    }
+    await waitFor(5000);
+
+    expect(await readMissingFiles(tree)).toEqual({
+        top: ['1 file not loaded', 'game.fake', 'other.fake', 'third.fake'],
+        below: [['shapes.fake', 'Needed by other.fake']],
+    });
+});
+
+test("SymbolsTree refreshes the missing files' row after a later listing of a partial file finds another one", async () => {
+    const { openFiles, file, pending } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    void openFiles.list(file);
+    pending[0].resolve(writeListing(['main'], { isPartial: true }));
+    await waitFor(1000);
+    expect((await readMissingFiles(tree)).top).toEqual(['game.fake']);
+
+    const refreshed: unknown[] = [];
+    tree.onDidChangeTreeData(viewRow => refreshed.push(viewRow));
+    pending[1].resolve(writeListing(['main'], { missingFiles: [shapesFile] }));
+    await waitFor(0);
+
+    expect(refreshed).toContain(undefined);
+    expect((await readMissingFiles(tree)).top).toEqual(['1 file not loaded', 'game.fake']);
+});
+
+test("SymbolsTree keeps a companion apart from a missing file with the same name that isn't a companion", async () => {
+    const { openFiles, pending, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    await openFiles.open([pick('other.fake')]);
+    await waitFor(0);
+    for (const { fileId, resolve } of pending) {
+        resolve(writeListing([], { missingFiles: [{ ...createNotesFile(), isCompanion: fileId === 1 }] }));
+    }
+    await waitFor(0);
+
+    expect(await readMissingFiles(tree)).toEqual({
+        top: ['2 files not loaded', 'game.fake', 'other.fake'],
+        below: [['game.notes', 'Needed by game.fake'], ['game.notes', 'Needed by other.fake']],
+    });
+});
+
+test("missing file's tooltip has the folders of 2 open files with the same name", async () => {
+    const { openFiles, file, pending, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    await openFiles.close(file);
+    // a picked file's name doesn't have the folder of its path
+    const pickIn = (folder: string) => ({ ...pick('data.fake'), path: `${folder}/data.fake` });
+    await openFiles.open([pickIn('first')]);
+    await openFiles.open([pickIn('second')]);
+    await waitFor(0);
+    for (const { resolve } of pending) {
+        resolve(writeListing([], { missingFiles: [createNotesFile(), shapesFile] }));
+    }
+    await waitFor(0);
+
+    expect((await readMissingFiles(tree)).below).toEqual([
+        ['game.notes', 'Needed by first/data.fake'],
+        ['game.notes', 'Needed by second/data.fake'],
+        ['shapes.fake', 'Needed by first/data.fake, second/data.fake'],
+    ]);
+});
+
+test("SymbolsTree shows a file's note instead of the error's text after a listing for another file succeeds", async () => {
+    const { openFiles, pending, events, pick } = await openGame();
+    const tree = new SymbolsTree(openFiles);
+    const [fileRow] = await tree.getChildren();
+    const rows = tree.getChildren(fileRow);
+    pending[0].reject(new EngineError("The engine can't list game.fake."));
+    await rows;
+    expect(fileRow.description).toBe("The engine can't list game.fake.");
+
+    const refreshed: unknown[] = [];
+    tree.onDidChangeTreeData(viewRow => refreshed.push(viewRow));
+    await openFiles.open([pick('other.fake')]);
+    await waitFor(0);
+    for (const { fileId, resolve } of pending.slice(1)) {
+        resolve(writeListing(['main'], { note: fileId === 1 ? '1 script left' : '' }));
+    }
+    await waitFor(5000);
+
+    expect(fileRow.description).toBe('1 script left');
+    expect(refreshed).toContain(fileRow);
+    expect(events).toEqual(['change', 'main']);
+});
+
+test.each([
+    { claim: "doesn't list a file again after a failed listing when an unlinked file closes", hasLinkedFiles: false, listedCount: 0 },
+    { claim: 'lists a file again after a failed listing when a linked file closes', hasLinkedFiles: true, listedCount: 1 },
+])('SymbolsTree $claim', async ({ hasLinkedFiles, listedCount }) => {
+    const { openFiles, pending, pick } = await openGame({ ...fakeManifest, hasLinkedFiles });
+    void new SymbolsTree(openFiles);
+    await openFiles.open([pick('other.fake')]);
+    await waitFor(0);
+    for (const { fileId, resolve, reject } of pending) {
+        if (fileId === 1) {
+            reject(new EngineError("The engine can't list game.fake."));
+        } else {
+            resolve(writeListing([]));
+        }
+    }
+    await waitFor(0);
+
+    const before = pending.length;
+    await openFiles.close(openFiles.files[1]);
+    await waitFor(0);
+
+    expect(pending.slice(before).map(({ fileId }) => fileId)).toEqual(Array(listedCount).fill(1));
 });
 
 // opens `other.fake` beside `game.fake` and types the query while the listing of `game.fake` is partial

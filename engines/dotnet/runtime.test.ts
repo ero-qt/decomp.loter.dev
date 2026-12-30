@@ -54,6 +54,7 @@ test('loadRuntime loads the runtime again after its load failed', async () => {
     writeFileSync(path, `export const dotnet = { create: async () => ({
         getAssemblyExports: async () => ({ Decomp: { Dotnet: { Exports: {} } } }),
         getConfig: () => ({ mainAssemblyName: 'Decomp.Dotnet' }),
+        setModuleImports: () => {},
         Module: { HEAPU8: new Uint8Array(1) },
     }) };`);
 

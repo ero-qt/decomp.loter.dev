@@ -203,7 +203,8 @@ test("Ctrl+T searches a file whose row in the Symbols view isn't expanded", asyn
     const expected = ['symbol-method Draw Circle • drawing.fake'];
     expect(await readUntil(() => readResults(page), expected)).toEqual(expected);
     expect(await findRow(page, 'drawing.fake').getAttribute('aria-expanded')).toBe('false');
-    expect(await readRowTexts(page)).toEqual(['drawing.fake']);
+    const rowTexts = ['2 files not loaded', 'drawing.fake'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
 }, testTimeoutMs);
 
 test("Ctrl+T leaves out a file whose listing fails and doesn't log an error", async () => {

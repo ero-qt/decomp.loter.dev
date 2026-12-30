@@ -92,7 +92,7 @@ internal static class SymbolClassifier
     {
         return member switch
         {
-            IMethod { IsConstructor: true } => SymbolKind.Constructor,
+            IMethod { IsConstructor: true } or IMethod { IsDestructor: true } => SymbolKind.Constructor,
             IMethod { IsOperator: true } => SymbolKind.Operator,
             IMethod => SymbolKind.Method,
             IProperty { IsIndexer: true } => SymbolKind.Indexer,

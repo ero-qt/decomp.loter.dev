@@ -1,6 +1,6 @@
+import { nameCollator } from '#contract/rows';
 import { openZip } from '../engines/shared/zip';
 import type { PickedFile } from './picking';
-import { nameCollator } from './rows';
 
 /** The assemblies of a package for 1 target framework. */
 export interface PackageFolder {

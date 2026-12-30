@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { brotliCompressSync, constants } from 'node:zlib';
 import type { Page } from 'playwright';
-import { closeTab } from './editor-testing';
+import { closeTab, readUntil } from './editor-testing';
 import { findSiteFile, listOtherHostRequests, startWorkbench, testTimeoutMs } from './page-testing';
+import { findPaneHeader } from './tree-testing';
 import { Color } from './workbench-common';
 
 const openWorkbench = startWorkbench();
@@ -48,6 +49,27 @@ async function openThemePicker(page: Page) {
     return rows;
 }
 
+// reads the id of the workbench's part that shows the Symbols view, like `workbench.parts.sidebar`
+function readSymbolsPart(page: Page): Promise<string> {
+    return findPaneHeader(page, 'Symbols').evaluate(header => header.closest('.part')!.id);
+}
+
+// drags the Explorer by its title to a point in the window and waits until the drag opens the part with the id. Doesn't
+// drop the Explorer.
+async function dragExplorer(page: Page, x: number, y: number, openedPartId: string) {
+    await page.locator('[draggable=true]').filter({ hasText: 'Explorer', visible: true }).hover();
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 10 });
+    await page.locator(`[id="${openedPartId}"]`).waitFor();
+
+    // moves again because a part that just came under the pointer only takes the drop after another move
+    await page.mouse.move(x - 5, y - 5, { steps: 5 });
+}
+
+function countActivityBars(page: Page): Promise<number> {
+    return page.locator('.part.activitybar').filter({ visible: true }).count();
+}
+
 test("workbench starts with the About tab's title without a policy violation or a request or hint to another host", async () => {
     const { page, violations, requests } = await openWorkbench();
 
@@ -55,6 +77,35 @@ test("workbench starts with the About tab's title without a policy violation or 
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
     expect(await page.locator('link[rel=preconnect], link[rel=dns-prefetch]').count()).toBe(0);
+}, testTimeoutMs);
+
+test.each([
+    ['right', 'workbench.parts.auxiliarybar', 1270, 300],
+    ['bottom', 'workbench.parts.panel', 640, 680],
+])('Explorer dragged to the %s of the window goes back to the left side bar', async (_, partId, x, y) => {
+    const { page } = await openWorkbench();
+    await dragExplorer(page, x, y, partId);
+    await page.mouse.up();
+    expect(await readUntil(() => readSymbolsPart(page), partId)).toBe(partId);
+
+    await dragExplorer(page, 20, 300, 'workbench.parts.sidebar');
+    expect(await countActivityBars(page)).toBe(0);
+    await page.mouse.up();
+
+    expect(await readUntil(() => readSymbolsPart(page), 'workbench.parts.sidebar')).toBe('workbench.parts.sidebar');
+    expect(await countActivityBars(page)).toBe(0);
+}, testTimeoutMs);
+
+test('left side bar that a drag opened closes again after the drag is canceled', async () => {
+    const { page } = await openWorkbench();
+    await dragExplorer(page, 1270, 300, 'workbench.parts.auxiliarybar');
+    await page.mouse.up();
+
+    await dragExplorer(page, 20, 300, 'workbench.parts.sidebar');
+    await page.keyboard.press('Escape');
+
+    await page.locator('[id="workbench.parts.sidebar"]').waitFor({ state: 'hidden' });
+    expect(await readSymbolsPart(page)).toBe('workbench.parts.auxiliarybar');
 }, testTimeoutMs);
 
 test("workbench doesn't show the activity bar, the layout controls and the empty editor's tips", async () => {

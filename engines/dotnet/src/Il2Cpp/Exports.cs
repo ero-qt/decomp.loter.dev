@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices.JavaScript;
-using System.Runtime.Versioning;
 using AssetRipper.Primitives;
 using Decomp.Dotnet;
 
@@ -10,7 +9,6 @@ namespace Decomp.Il2Cpp;
 ///     Exports the methods that the engine's worker calls. Each read returns its reply as the bytes that
 ///     <see cref="GameWriter" /> writes.
 /// </summary>
-[SupportedOSPlatform("browser")]
 public static partial class Exports
 {
     private static readonly OpenGames _games = new();

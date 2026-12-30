@@ -2,8 +2,8 @@ import { findRow } from '#contract/checking';
 import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
-import { readRows } from '#contract/rows';
-import { modifiersOf } from '#contract/symbols';
+import { defaultMemberOrder, type MemberOrder, readRows } from '#contract/rows';
+import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
 import { listMemberOrders } from '../shared/testing';
 import { readBuildFile, realBuilds } from './real-builds';
@@ -11,6 +11,8 @@ import { loadTestRuntime, readConstantGame, readFixture, useIl2CppEngine } from 
 
 const connect = useIl2CppEngine();
 await loadTestRuntime();
+
+const methodsFirst: MemberOrder['groups'] = ['methods', 'fields', 'constructors', 'properties', 'events', 'nested types'];
 
 interface GameFiles {
     withBinary?: boolean;
@@ -112,6 +114,60 @@ test("il2cpp engine's stub declares the type and its members and links the types
     expect(findTokenText(circle, 'IDrawable').map(token => token.target)).toEqual([game.targetOf('Shapes.IDrawable')]);
 });
 
+test('il2cpp engine writes a stub that it wrote last again in the new order after the order changes', async () => {
+    const engine = connect();
+    const game = await openGame(engine);
+    const before = await game.read('Shapes.Circle');
+
+    await engine.configure({ memberOrder: { groups: methodsFirst, sort: 'name' } });
+
+    const { text } = await game.read('Shapes.Circle');
+    expect(text.indexOf(' Unit()')).toBeLessThan(text.indexOf(' radius;'));
+
+    await engine.configure({ memberOrder: defaultMemberOrder });
+
+    expect(await game.read('Shapes.Circle')).toEqual(before);
+});
+
+test('il2cpp engine keeps the changed order after a configure without a member order', async () => {
+    const engine = connect();
+    const game = await openGame(engine);
+    await engine.configure({ memberOrder: { groups: methodsFirst, sort: 'name' } });
+
+    await engine.configure({});
+
+    const { text } = await game.read('Shapes.Circle');
+    expect(text.indexOf(' Unit()')).toBeLessThan(text.indexOf(' radius;'));
+});
+
+test('il2cpp engine writes the last stub of each open game again in the new order after the order changes', async () => {
+    const engine = connect();
+    const games = [await openGame(engine), await openGame(engine)];
+    await Promise.all(games.map(game => game.read('Shapes.Circle')));
+
+    await engine.configure({ memberOrder: { groups: methodsFirst, sort: 'name' } });
+
+    for (const { text } of await Promise.all(games.map(game => game.read('Shapes.Circle')))) {
+        expect(text.indexOf(' Unit()')).toBeLessThan(text.indexOf(' radius;'));
+    }
+});
+
+test('il2cpp engine keeps the order of the rows in each group of every type of the fixture', async () => {
+    const engine = connect();
+    const game = await openGame(engine);
+    const documentRows = game.rows.filter(row => hasModifier(row.flags, 'document'));
+
+    for (const groups of [defaultMemberOrder.groups, methodsFirst]) {
+        const order: MemberOrder = { groups, sort: 'file' };
+        await engine.configure({ memberOrder: order });
+
+        const orders = await listMemberOrders(game.rows, game.fileId, documentRows, key => engine.read(game.fileId, key, 'csharp'), order);
+
+        expect(orders.map(({ type }) => type)).toContain('Circle');
+        expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+    }
+});
+
 test("il2cpp engine's stubs of a real build declare the members in the order of the Symbols view", async () => {
     const build = realBuilds['2019.4.34'];
     const engine = connect();
@@ -122,10 +178,14 @@ test("il2cpp engine's stubs of a real build declare the members in the order of 
     for (const withBinary of [true, false]) {
         const game = await openGame(engine, { ...files, withBinary });
         const documentRows = types.map(type => game.rowOf(`mscorlib.dll.System.${type}`));
-        const orders = await listMemberOrders(game.rows, game.fileId, documentRows, key => engine.read(game.fileId, key, 'csharp'));
 
-        expect(orders).toHaveLength(types.length);
-        expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
+        for (const order of [defaultMemberOrder, { groups: methodsFirst, sort: 'file' } satisfies MemberOrder]) {
+            await engine.configure({ memberOrder: order });
+            const orders = await listMemberOrders(game.rows, game.fileId, documentRows, key => engine.read(game.fileId, key, 'csharp'), order);
+
+            expect(orders).toHaveLength(types.length);
+            expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+        }
     }
 }, 120000);
 

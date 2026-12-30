@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
@@ -46,6 +46,23 @@ test("dropped assembly lists its namespace and types, and a click on a type open
     expect(await readUntil(() => readWordColor(page, '% 2 !=', '2'), '#deb684')).toBe('#deb684');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs * 2);
+
+test('a changed member order in the settings writes the open C# document again with the methods first', async () => {
+    const { page } = await openWorkbench();
+    await openPainter(page);
+    // reads the line below the class's `{`
+    const readFirstMember = async () => {
+        const lines = await readLines(page);
+
+        return lines[lines.indexOf(painterLine) + 2]?.trim();
+    };
+    expect(await readUntil(readFirstMember, 'public class Brush')).toBe('public class Brush');
+
+    await writeSettings(page, '"decompiler.memberOrder": ["methods"]');
+    await closeDialog(page);
+
+    expect(await readUntil(readFirstMember, 'public void Paint(Shape shape)')).toBe('public void Paint(Shape shape)');
 }, testTimeoutMs * 2);
 
 test('workbench loads the .NET worker, the runtime and the C# grammar only after a drop', async () => {

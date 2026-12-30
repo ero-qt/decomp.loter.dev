@@ -53,7 +53,8 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         openFiles.onDidChange(file => this.dropDocuments(file));
         openFiles.onDidListAgain(({ file, result }) => {
             if (result.status === 'fulfilled' && !result.value.isPartial) {
-                this.readFileAgain(file);
+                // reads the documents again because they don't have links to the listing's new rows yet
+                this.readFilesAgain([file]);
             }
         });
         vscode.workspace.onDidCloseTextDocument(document => this.reads.forget(document.uri.toString(), true));
@@ -143,11 +144,11 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         this.changedTokens.fire();
     }
 
-    // reads the open documents of a file again after a complete listing with new rows, because the documents don't have
-    // links to these rows yet
-    private readFileAgain(file: OpenFile) {
+    /** Reads the open documents of the files again and keeps the files' listings and strings. */
+    readFilesAgain(files: OpenFile[]) {
         for (const uri of this.reads.uris.map(key => vscode.Uri.parse(key))) {
-            if (this.findDocument(uri)?.file === file) {
+            const found = this.findDocument(uri);
+            if (found && files.includes(found.file)) {
                 this.readAgain(uri);
             }
         }

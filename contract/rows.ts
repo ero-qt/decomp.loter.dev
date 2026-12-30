@@ -178,12 +178,12 @@ function findPlace(kind: Kind, { groups }: MemberOrder, aboveKind: Kind | undefi
 }
 
 /**
- * Compares 2 rows below the same row, whose kind is `aboveKind`, for the Symbols view. Sections come before folders,
- * folders before namespaces, namespaces before types and types before members. A type's members sort by group and rows
- * with the same place sort by name, or keep the engine's order in a group for the sort `file`. Enum members always keep
- * the engine's order.
+ * Compares 2 rows below the same row, whose kind is `aboveKind`, for the Symbols view and the documents that follow the
+ * member order. Sections come before folders, folders before namespaces, namespaces before types and types before
+ * members. A type's members sort by group and rows with the same place sort by name, or keep the engine's order in a
+ * group for the sort `file`. Enum members always keep the engine's order.
  */
-export function compareRows(first: Row, second: Row, order: MemberOrder, aboveKind?: Kind): number {
+export function compareRows(first: Pick<Row, 'kind' | 'name'>, second: Pick<Row, 'kind' | 'name'>, order: MemberOrder, aboveKind?: Kind): number {
     const place = findPlace(first.kind, order, aboveKind);
     const isInFileOrder = first.kind === 'enum_member' || (order.sort === 'file' && order.groups[place] !== undefined);
 

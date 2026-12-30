@@ -1,4 +1,5 @@
-import { nameCollator } from '#contract/rows';
+import { compareRows, defaultMemberOrder, type MemberOrder } from '#contract/rows';
+import { kinds } from '#contract/symbols';
 import type { DotnetExports } from '../../dotnet/runtime';
 import type { GameMakerExports } from '../../gamemaker/runtime';
 import type { Il2CppExports } from '../../il2cpp/runtime';
@@ -29,7 +30,7 @@ interface DotnetModule {
         create(): Promise<{
             getAssemblyExports(assembly: string): Promise<AssemblyExports>;
             getConfig(): { mainAssemblyName: string };
-            setModuleImports(module: string, imports: { sortNames(names: string[]): number[] }): void;
+            setModuleImports(module: string, imports: { sortMembers(memberKinds: number[], names: string[]): number[] }): void;
             Module: { HEAPU8: Uint8Array };
         }>;
     };
@@ -38,16 +39,26 @@ interface DotnetModule {
 // keeps one runtime for each URL because `dotnet.js` only loads its native module once in a process
 const runtimes = new Map<string, Promise<AssemblyRuntime>>();
 
-// returns the indexes of the names in the order of the Symbols view, which .NET can't sort by because the runtime
-// doesn't have culture data
-function sortNames(names: string[]): number[] {
-    return [...names.keys()].sort((first, second) => nameCollator.compare(names[first], names[second]));
+let memberOrder = defaultMemberOrder;
+
+/** Changes the order of a type's members in the C# that the runtimes write after the call. */
+export function setMemberOrder(order: MemberOrder) {
+    memberOrder = order;
+}
+
+// returns the indexes of a type's members, given by the numbers of their kinds and their row names, in the order of the
+// Symbols view, which .NET can't sort by because the runtime doesn't have culture data
+function sortMembers(memberKinds: number[], names: string[]): number[] {
+    const members = names.map((name, index) => ({ kind: kinds[memberKinds[index]], name }));
+
+    // compares the members below a class because every kind of type has the same order of members
+    return [...members.keys()].sort((first, second) => compareRows(members[first], members[second], memberOrder, 'class'));
 }
 
 async function startRuntime(dotnetUrl: string): Promise<AssemblyRuntime> {
     const { dotnet }: DotnetModule = await import(dotnetUrl);
     const { getAssemblyExports, getConfig, setModuleImports, Module } = await dotnet.create();
-    setModuleImports('names', { sortNames });
+    setModuleImports('members', { sortMembers });
     const exports = await getAssemblyExports(getConfig().mainAssemblyName);
 
     return { exports, readMemoryBytes: () => Module.HEAPU8.length };

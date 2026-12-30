@@ -155,6 +155,7 @@ export interface RoutedEngine {
     magics?: string[];
     /** The manifest's views. The manifest gets the fake engine's views when the engine doesn't give any. */
     views?: View[];
+    sortsMembers?: boolean;
     keepsCompanions?: boolean;
     settings?: SettingsSection;
     serve?: () => void;
@@ -168,8 +169,8 @@ export async function startWithEngines(page: Page, engines: Record<string, Route
     await page.route('**/engines/index.json', route => route.fulfill({ json: Object.keys(engines) }));
     for (const [id, engine] of Object.entries(engines)) {
         if (engine) {
-            const { extensions, magics, views = fakeManifest.views, keepsCompanions, settings } = engine;
-            const manifest = { ...fakeManifest, id, name: id, extensions, magics, views, keepsCompanions, settings };
+            const { extensions, magics, views = fakeManifest.views, sortsMembers, keepsCompanions, settings } = engine;
+            const manifest = { ...fakeManifest, id, name: id, extensions, magics, views, sortsMembers, keepsCompanions, settings };
             await page.route(`**/engines/${id}/manifest.json`, route => route.fulfill({ json: manifest }));
         }
         if (engine?.serve) {

@@ -29,6 +29,12 @@ test("readManifest returns whether a tab shows the row above the document's row"
     expect(() => readManifest({ ...manifest, showsParentOnTabs: 'yes' })).toThrow("showsParentOnTabs isn't a boolean");
 });
 
+test("readManifest returns whether an engine's documents follow the member order", () => {
+    expect(readManifest({ ...manifest, sortsMembers: true }).sortsMembers).toBe(true);
+    expect(readManifest(manifest).sortsMembers).toBeUndefined();
+    expect(() => readManifest({ ...manifest, sortsMembers: 'yes' })).toThrow("sortsMembers isn't a boolean");
+});
+
 test("readManifest returns a memory limit and refuses one that isn't a positive whole number", () => {
     expect(readManifest({ ...manifest, memoryLimitBytes: 1000 }).memoryLimitBytes).toBe(1000);
     expect(readManifest(manifest).memoryLimitBytes).toBeUndefined();
@@ -104,6 +110,14 @@ test("readManifest refuses a setting without a default and puts the setting's na
 
         expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("the default of setting 'usings' isn't a boolean");
     }
+});
+
+test("readManifest refuses a setting with the name of the page's member order", () => {
+    const properties = { asyncAwait, memberOrder: asyncAwait };
+
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+        "setting 'memberOrder' has the same name as the page's member order",
+    );
 });
 
 test("readManifest refuses a setting whose type isn't boolean", () => {

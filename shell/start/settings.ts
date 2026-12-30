@@ -1,6 +1,8 @@
+import type { SettingValues } from '#contract/engine';
 import type { Manifest, SettingsSection } from '#contract/manifest';
 import { defaultMemberOrder, memberGroups, type MemberOrder } from '#contract/rows';
 import type { workspace } from 'vscode';
+import type { RowDocuments } from '../documents/documents';
 import type { OpenFiles } from '../files/files';
 import type { SiteEngine } from './engines';
 
@@ -23,7 +25,7 @@ const memberOrderSection = {
             items: { type: 'string', enum: memberGroups },
             uniqueItems: true,
             default: defaultMemberOrder.groups,
-            description: "The order of a type's members in the Symbols view.",
+            description: "The order of a type's members in the Symbols view and in C#.",
             order: 0,
         },
         [`${settingsKey}.sortMembers`]: {
@@ -108,20 +110,38 @@ export function followMemberOrder(configuration: Configuration, sortMembers: (or
 }
 
 /**
- * Calls `configure` of each engine with settings at once and again after each change of the engine's values, and then
- * refreshes the engine's open files. A setting whose value isn't of the setting's type gets its default.
+ * Calls `configure` of each engine with settings or with documents that follow the member order at once and again after
+ * each change of the engine's values. Then refreshes the engine's open files, or only reads their open documents again
+ * when only the member order changed. A setting whose value isn't of the setting's type gets its default.
  */
-export function configureEngines(engines: SiteEngine[], configuration: Configuration, openFiles: Pick<OpenFiles, 'refreshFiles'>) {
+export function configureEngines(
+    engines: SiteEngine[],
+    configuration: Configuration,
+    openFiles: Pick<OpenFiles, 'files' | 'refreshFiles'>,
+    documents: Pick<RowDocuments, 'readFilesAgain'>,
+) {
     for (const siteEngine of engines) {
-        const { settings } = siteEngine.manifest;
-        if (!settings) {
+        const { settings, sortsMembers } = siteEngine.manifest;
+        if (!settings && !sortsMembers) {
             continue;
         }
 
-        followValues(configuration, () => readValues(settings, configuration), values => {
+        const read = (): SettingValues => ({
+            ...(settings && readValues(settings, configuration)),
+            ...(sortsMembers && { memberOrder: readMemberOrder(configuration) }),
+        });
+        let lastSettingsText: string | undefined;
+        followValues(configuration, read, values => {
             siteEngine.engine.configure(values).catch((error: unknown) => console.error(error));
-            // refreshes right after the call because the engine runs `configure` before the reads that follow
-            openFiles.refreshFiles(siteEngine);
+
+            // refreshes or reads right after the call because the engine runs `configure` before the reads that follow
+            const settingsText = JSON.stringify({ ...values, memberOrder: undefined });
+            if (settingsText !== lastSettingsText) {
+                lastSettingsText = settingsText;
+                openFiles.refreshFiles(siteEngine);
+            } else {
+                documents.readFilesAgain(openFiles.files.filter(file => file.siteEngine === siteEngine));
+            }
         });
     }
 }

@@ -13,6 +13,7 @@ test("dotnet engine's JSON manifest names the C# and IL views, PE files and limi
             { id: 'il', title: 'IL', extension: '.il', language: 'il' },
         ],
         hasLinkedFiles: true,
+        sortsMembers: true,
         memoryLimitBytes: 536870912,
         cancelLimitMs: 10000,
         priority: 10,

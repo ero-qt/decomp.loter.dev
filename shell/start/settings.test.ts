@@ -5,7 +5,8 @@ import { defaultMemberOrder, type MemberOrder } from '#contract/rows';
 import { expect, spyOn, test } from 'bun:test';
 import type { Page } from 'playwright';
 import type { workspace } from 'vscode';
-import { openCircle, readLines, readTabs, readUntil } from '../testing/editor-testing';
+import type { OpenFile } from '../files/files';
+import { closeDialog, openCircle, readLines, readTabs, readUntil, writeSettings } from '../testing/editor-testing';
 import {
     countEngineCalls,
     findOpenFilesButton,
@@ -61,23 +62,6 @@ async function openEngineSettings(page: Page) {
     await openSettings(page);
     await page.keyboard.insertText('@id:decompiler.*');
     await findFontSizeSetting(page).waitFor({ state: 'detached' });
-}
-
-// opens `settings.json` in the dialog and replaces the text with the settings
-async function writeSettings(page: Page, settings: string) {
-    await runCommand(page, 'Preferences: Open User Settings (JSON)');
-    await page.getByRole('dialog').locator('.view-line').first().click();
-    await page.keyboard.press('Control+A');
-    // leaves out the closing brace because the editor adds it
-    await page.keyboard.insertText(`{ ${settings}`);
-    await page.keyboard.press('Control+S');
-    const stored = `{ ${settings}}`;
-    expect(await readUntil(() => readStoredUserFile(page, '/User/settings.json'), stored)).toBe(stored);
-}
-
-async function closeDialog(page: Page) {
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
 }
 
 // reads the entries of the Settings editor's tree, each with its settings' count, and the titles of the shown settings
@@ -227,6 +211,19 @@ test('a changed member order reorders the rows of an open file and keeps the exp
     expect(await countCalls()).toEqual(calls);
 }, testTimeoutMs);
 
+test("a changed member order reads the open document of an engine with `sortsMembers` again and doesn't list the file again", async () => {
+    const { page } = await openWorkbench();
+    await startWithEngines(page, { fake: { extensions: ['.fake'], sortsMembers: true } });
+    await openCircle(page, drawing, 'Area');
+    await waitForEngineReplies(page, 'read');
+    const [listCount, readCount] = await Promise.all(['list', 'read'].map(method => countEngineCalls(page, method)));
+
+    await writeSettings(page, '"decompiler.memberOrder": ["methods"]');
+    await waitForEngineReplies(page, 'read', readCount + 1);
+
+    expect(await countEngineCalls(page, 'list')).toBe(listCount);
+}, testTimeoutMs);
+
 test('a changed member order keeps the expanded and the selected row beside rows with the same name', async () => {
     const { page } = await openWorkbench();
     const members = '  public class size\n   public method Inner\n  public field size int\n  public method size ()\n  public method Area\n';
@@ -324,14 +321,14 @@ test('an engine gets its changed settings before its files refresh, with the def
     const stored: Record<string, unknown> = { 'decompiler.fake.shout': 'yes', 'decompiler.c#.asyncAwait': true };
     const { configuration, reportChange } = createConfiguration(stored);
     const calls: [id: string, values: Record<string, unknown> | 'refresh'][] = [];
-    const openFiles = { refreshFiles: ({ manifest }: SiteEngine) => void calls.push([manifest.id, 'refresh']) };
+    const openFiles = { files: [], refreshFiles: ({ manifest }: SiteEngine) => void calls.push([manifest.id, 'refresh']) };
     const engines = [fakeManifest, { ...fakeManifest, id: 'csharp', settings: csharpSettings }].map(manifest => {
         const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push([manifest.id, values]) };
 
         return { manifest, engine: engine as Engine };
     });
 
-    configureEngines(engines, configuration, openFiles);
+    configureEngines(engines, configuration, openFiles, { readFilesAgain: () => undefined });
 
     expect(calls.splice(0)).toEqual([
         ['fake', { shout: false }],
@@ -344,6 +341,64 @@ test('an engine gets its changed settings before its files refresh, with the def
     reportChange();
 
     expect(calls).toEqual([['csharp', { yieldReturn: true, asyncAwait: false }], ['csharp', 'refresh']]);
+});
+
+test("a changed member order only reads an engine's open documents again and a changed setting of the engine refreshes its files", () => {
+    const stored: Record<string, unknown> = {};
+    const { configuration, reportChange } = createConfiguration(stored);
+    const calls: [id: string, values: Record<string, unknown> | 'refresh' | 'read'][] = [];
+    const engines = [
+        { ...fakeManifest, id: 'settings' },
+        { ...fakeManifest, id: 'sorted', sortsMembers: true, settings: undefined },
+        { ...fakeManifest, id: 'both', sortsMembers: true },
+        { ...fakeManifest, id: 'neither', settings: undefined },
+    ].map(manifest => {
+        const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push([manifest.id, values]) };
+
+        return { manifest, engine: engine as Engine };
+    });
+    const openFiles = {
+        files: engines.map(siteEngine => ({ siteEngine }) as OpenFile),
+        refreshFiles: ({ manifest }: SiteEngine) => void calls.push([manifest.id, 'refresh']),
+    };
+    const documents = {
+        readFilesAgain: (files: OpenFile[]) => files.forEach(({ siteEngine }) => calls.push([siteEngine!.manifest.id, 'read'])),
+    };
+
+    configureEngines(engines, configuration, openFiles, documents);
+
+    expect(calls.splice(0).filter(([, call]) => typeof call === 'object')).toEqual([
+        ['settings', { shout: false }],
+        ['sorted', { memberOrder: defaultMemberOrder }],
+        ['both', { shout: false, memberOrder: defaultMemberOrder }],
+    ]);
+
+    stored['decompiler.sortMembers'] = 'file';
+    reportChange();
+
+    const memberOrder: MemberOrder = { ...defaultMemberOrder, sort: 'file' };
+    expect(calls.splice(0)).toEqual([
+        ['sorted', { memberOrder }],
+        ['sorted', 'read'],
+        ['both', { shout: false, memberOrder }],
+        ['both', 'read'],
+    ]);
+
+    stored['decompiler.fake.shout'] = true;
+    reportChange();
+
+    expect(calls.splice(0)).toEqual([
+        ['settings', { shout: true }],
+        ['settings', 'refresh'],
+        ['both', { shout: true, memberOrder }],
+        ['both', 'refresh'],
+    ]);
+
+    stored['decompiler.fake.shout'] = false;
+    stored['decompiler.sortMembers'] = 'name';
+    reportChange();
+
+    expect(calls.slice(-2)).toEqual([['both', { shout: false, memberOrder: defaultMemberOrder }], ['both', 'refresh']]);
 });
 
 test('an engine whose `configure` fails gets the next change, with the error in the console', async () => {
@@ -360,7 +415,12 @@ test('an engine whose `configure` fails gets the next change, with the error in 
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-        configureEngines([{ manifest: fakeManifest, engine: engine as Engine }], configuration, { refreshFiles: () => undefined });
+        configureEngines(
+            [{ manifest: fakeManifest, engine: engine as Engine }],
+            configuration,
+            { files: [], refreshFiles: () => undefined },
+            { readFilesAgain: () => undefined },
+        );
         stored['decompiler.fake.shout'] = true;
         reportChange();
         await Bun.sleep(0);

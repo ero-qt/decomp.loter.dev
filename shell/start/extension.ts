@@ -24,10 +24,10 @@ import { formatShowBesideCommand } from './view-menus';
 
 const { engines, errorTexts } = await siteEngines;
 const openFiles = new OpenFiles(engines);
-// runs before the page can open a file so the first file already gets the settings
-configureEngines(engines, vscode.workspace, openFiles);
-
 const documents = new RowDocuments(openFiles);
+// runs before the page can open a file so the first file already gets the settings
+configureEngines(engines, vscode.workspace, openFiles, documents);
+
 const tabs = new DocumentTabs(openFiles, documents);
 const features = new SymbolFeatures(openFiles, documents);
 const tree = new SymbolsTree(openFiles);

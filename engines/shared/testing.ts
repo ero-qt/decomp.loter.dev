@@ -40,23 +40,24 @@ export function requireTool(names: string[], what: string, why: string, envName?
     return found;
 }
 
-/** The order of a type's members in a document and the default order in the Symbols view. */
-export interface MemberOrder {
+/** The members of a type in the order of a document and in the order of the Symbols view. */
+export interface TypeMembers {
     type: string;
     /** The names in the order of their declarations in the document. */
     declared: string[];
-    /** The names in the default order of the Symbols view. */
+    /** The names in the order of the Symbols view. */
     shown: string[];
 }
 
-/** Lists the member order of each type that the documents of `documentRows` declare. */
+/** Lists the members of each type that the documents of `documentRows` declare, with `order` for the Symbols view. */
 export async function listMemberOrders(
     rows: Row[],
     fileId: number,
     documentRows: Row[],
     read: (key: number) => Promise<Document>,
-): Promise<MemberOrder[]> {
-    const orders: MemberOrder[] = [];
+    order = defaultMemberOrder,
+): Promise<TypeMembers[]> {
+    const orders: TypeMembers[] = [];
     for (const documentRow of documentRows) {
         const declarations = new Map<string, number>();
         for (const { target, flags, start } of readTokens(await read(documentRow.key))) {
@@ -83,7 +84,7 @@ export async function listMemberOrders(
             orders.push({
                 type: name,
                 declared: members.toSorted((first, second) => starts.get(first)! - starts.get(second)!).map(member => member.name),
-                shown: members.toSorted((first, second) => compareRows(first, second, defaultMemberOrder, kind)).map(member => member.name),
+                shown: members.toSorted((first, second) => compareRows(first, second, order, kind)).map(member => member.name),
             });
         }
     }

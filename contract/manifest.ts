@@ -42,6 +42,8 @@ export interface Manifest {
     views: View[];
     /** Whether a file's results depend on the other open files, like an assembly that references another assembly. */
     hasLinkedFiles?: boolean;
+    /** Whether the engine's documents follow the member order, which the engine then gets as `memberOrder`. */
+    sortsMembers?: boolean;
     /**
      * Whether a file of the engine keeps a companion that it gets to itself, like a game's binary, whose code the
      * IL2CPP engine opens for the game. The companion then doesn't open as its own file in the engine that claims it,
@@ -203,6 +205,7 @@ const manifestKeys = [
     'magics',
     'views',
     'hasLinkedFiles',
+    'sortsMembers',
     'keepsCompanions',
     'unlistedView',
     'showsParentOnTabs',
@@ -241,6 +244,9 @@ function readSetting(value: unknown, name: string): Setting {
     refuseUnknownKeys(setting, settingKeys, `setting '${name}'`);
     if (setting.type !== 'boolean') {
         throw new Error(`the type of setting '${name}' isn't 'boolean'`);
+    }
+    if (name === 'memberOrder') {
+        throw new Error("setting 'memberOrder' has the same name as the page's member order");
     }
 
     return {
@@ -293,6 +299,7 @@ export function readManifest(value: unknown): Manifest {
         magics: manifest.magics === undefined ? undefined : readList(manifest.magics, 'the magics').map(readMagic),
         views,
         hasLinkedFiles: readOptionalBoolean(manifest.hasLinkedFiles, 'hasLinkedFiles'),
+        sortsMembers: readOptionalBoolean(manifest.sortsMembers, 'sortsMembers'),
         keepsCompanions: readOptionalBoolean(manifest.keepsCompanions, 'keepsCompanions'),
         unlistedView: manifest.unlistedView === undefined ? undefined : readView(manifest.unlistedView, views.length),
         showsParentOnTabs: readOptionalBoolean(manifest.showsParentOnTabs, 'showsParentOnTabs'),

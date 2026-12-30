@@ -597,9 +597,9 @@ test('file opened again from the same path replaces the open file', async () => 
     await expandRows(page, 'drawing.fake');
 
     await chooseFiles(page, 'Open Files', { 'drawing.fake': shapes });
-    await findRow(page, 'Shapes').waitFor();
 
-    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Shapes']);
+    const rowTexts = ['drawing.fake', 'Shapes'];
+    expect(await readUntil(() => readRowTexts(page), rowTexts)).toEqual(rowTexts);
     await closeLastFile(page, 'drawing.fake');
 }, testTimeoutMs);
 

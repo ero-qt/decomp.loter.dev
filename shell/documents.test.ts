@@ -45,6 +45,15 @@ function findListed(page: Page, fileIndex: number): Locator {
     return findRows(page).filter({ hasText: /^Listed$/ }).nth(fileIndex);
 }
 
+// reads the active editor's focused element, which takes the keyboard's input
+function readFocusedInput(page: Page): Promise<{ element: string; isReadOnly: boolean } | undefined> {
+    return page.evaluate(() => {
+        const input = document.querySelector('.editor-group-container.active .monaco-editor :focus');
+
+        return input ? { element: input.tagName, isReadOnly: input.hasAttribute('readonly') } : undefined;
+    });
+}
+
 test('click on `Draw` opens `Circle.code` in the preview tab with the cursor on `Draw`', async () => {
     const { page, violations, requests } = await openWorkbench();
 
@@ -511,4 +520,13 @@ test("closing a file closes the file's documents", async () => {
     await waitForTabs(page, 'About');
 
     expect(await readTabs(page)).toEqual([aboutTab]);
+}, testTimeoutMs);
+
+test("document on a phone doesn't open the keyboard because its input is read-only", async () => {
+    const { page } = await openWorkbench('dark', { hasTouch: true });
+
+    await openCircle(page, drawing, 'Draw');
+
+    const readOnlyInput = { element: 'TEXTAREA', isReadOnly: true };
+    expect(await readUntil(() => readFocusedInput(page), readOnlyInput)).toEqual(readOnlyInput);
 }, testTimeoutMs);

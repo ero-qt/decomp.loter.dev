@@ -12,6 +12,7 @@ export { KeyCode } from '@codingame/monaco-vscode-api/vscode/vs/base/common/keyC
 export { Lazy } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lazy';
 export { toDisposable } from '@codingame/monaco-vscode-api/vscode/vs/base/common/lifecycle';
 export type { ThemeIcon } from '@codingame/monaco-vscode-api/vscode/vs/base/common/themables';
+export { ICodeEditorService } from '@codingame/monaco-vscode-api/vscode/vs/editor/browser/services/codeEditorService.service';
 export { Categories } from '@codingame/monaco-vscode-api/vscode/vs/platform/action/common/actionCommonCategories';
 export { Action2, MenuId, registerAction2 } from '@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions';
 export { CommandsRegistry } from '@codingame/monaco-vscode-api/vscode/vs/platform/commands/common/commands';

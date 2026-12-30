@@ -1,5 +1,6 @@
 import '@codingame/monaco-vscode-extension-api/localExtensionHost';
 import { initialize } from '@codingame/monaco-vscode-api';
+import { StandaloneServices } from '@codingame/monaco-vscode-api/services';
 import editorWorkerUrl from '@codingame/monaco-vscode-api/workers/editor.worker?worker&url';
 import configurationOverride from '@codingame/monaco-vscode-configuration-service-override';
 import { createIndexedDBProviders } from '@codingame/monaco-vscode-files-service-override';
@@ -19,7 +20,7 @@ import './privacy-tab';
 import './support-tab';
 import { openSideBarOnDrag } from './side-bar-drag';
 import './site-engines';
-import { type IMonacoEnvironment, ISplashStorageService } from './workbench';
+import { ICodeEditorService, type IMonacoEnvironment, ISplashStorageService } from './workbench';
 // registers Go to File and Go to Symbol in Workspace without the search service because its override makes the start
 // much bigger
 import '@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/search/browser/searchQuickAccess.contribution';
@@ -70,10 +71,19 @@ await initialize(
     document.getElementById('workbench')!,
     {
         productConfiguration,
-        configurationDefaults,
+        configurationDefaults: {
+            ...configurationDefaults,
+            // turns off the browser's `EditContext` on a touch screen because an input with an `EditContext` is never
+            // read-only for the browser, which then opens the keyboard with each document
+            'editor.editContext': !matchMedia('(pointer: coarse)').matches,
+        },
         defaultLayout,
     },
 );
+
+// makes a read-only editor's input read-only for the browser too, so a phone's keyboard stays closed. Sets the option
+// on each editor because the workbench drops the default of a setting without a schema, like `editor.domReadOnly`
+StandaloneServices.get(ICodeEditorService).onCodeEditorAdd(editor => editor.updateOptions({ domReadOnly: true }));
 
 openSideBarOnDrag();
 await startAbout();

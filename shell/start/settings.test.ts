@@ -4,9 +4,17 @@ import type { SettingsSection } from '#contract/manifest';
 import { expect, spyOn, test } from 'bun:test';
 import type { Page } from 'playwright';
 import type { workspace } from 'vscode';
-import { openCircle, readLines, readUntil } from '../testing/editor-testing';
-import { findOpenFilesButton, readStoredUserFile, runCommand, startWorkbench, testTimeoutMs } from '../testing/page-testing';
-import { dropFiles, expandRows, findRow, startWithEngines } from '../testing/tree-testing';
+import { openCircle, readLines, readTabs, readUntil } from '../testing/editor-testing';
+import {
+    findOpenFilesButton,
+    readStoredUserFile,
+    runCommand,
+    startWorkbench,
+    testTimeoutMs,
+    waitForEngineReplies,
+} from '../testing/page-testing';
+import { dropFiles, expandRows, findRow, readRowTexts, startWithEngines } from '../testing/tree-testing';
+import type { SiteEngine } from './engines';
 import { configureEngines } from './settings';
 
 const drawing = 'fake\nnamespace Drawing\n public class Circle\n  public method Area\n';
@@ -127,6 +135,24 @@ test('a changed setting applies to a file that opens after it', async () => {
     expect(await readUntil(() => readLines(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
+test('a changed setting writes the open document again and keeps the expanded rows', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Area');
+    const lines = ['public class Circle', '    public method Area', ''];
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    const tabs = await readTabs(page);
+
+    await turnOnShout(page);
+    await page.keyboard.press('Escape');
+
+    const expected = ['public class CIRCLE', '    public method AREA', ''];
+    expect(await readUntil(() => readLines(page), expected)).toEqual(expected);
+    // waits for the second listing because the Symbols view draws the rows again after it
+    await waitForEngineReplies(page, 'list', 2);
+    expect(await readRowTexts(page)).toEqual(['drawing.fake', 'Drawing', 'Circle', 'Area']);
+    expect(await readTabs(page)).toEqual(tabs);
+}, testTimeoutMs);
+
 test('a setting stays after a reload and applies to the first file', async () => {
     const { page } = await openWorkbench();
     await turnOnShout(page);
@@ -163,24 +189,30 @@ test('a setting with # in its key, changed in settings.json, applies to a file t
     expect(await readUntil(() => readLines(page), expected)).toEqual(expected);
 }, testTimeoutMs);
 
-test('an engine gets its settings again after one changed, with the default for a value of the wrong type', () => {
+test('an engine gets its changed settings before its files refresh, with the default for a value of the wrong type', () => {
     const stored: Record<string, unknown> = { 'decompiler.fake.shout': 'yes', 'decompiler.c#.asyncAwait': true };
     const { configuration, reportChange } = createConfiguration(stored);
-    const calls: [id: string, values: Record<string, unknown>][] = [];
+    const calls: [id: string, values: Record<string, unknown> | 'refresh'][] = [];
+    const openFiles = { refreshFiles: ({ manifest }: SiteEngine) => void calls.push([manifest.id, 'refresh']) };
     const engines = [fakeManifest, { ...fakeManifest, id: 'csharp', settings: csharpSettings }].map(manifest => {
         const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push([manifest.id, values]) };
 
         return { manifest, engine: engine as Engine };
     });
 
-    configureEngines(engines, configuration);
+    configureEngines(engines, configuration, openFiles);
 
-    expect(calls.splice(0)).toEqual([['fake', { shout: false }], ['csharp', { yieldReturn: true, asyncAwait: true }]]);
+    expect(calls.splice(0)).toEqual([
+        ['fake', { shout: false }],
+        ['fake', 'refresh'],
+        ['csharp', { yieldReturn: true, asyncAwait: true }],
+        ['csharp', 'refresh'],
+    ]);
 
     stored['decompiler.c#.asyncAwait'] = 1;
     reportChange();
 
-    expect(calls).toEqual([['csharp', { yieldReturn: true, asyncAwait: false }]]);
+    expect(calls).toEqual([['csharp', { yieldReturn: true, asyncAwait: false }], ['csharp', 'refresh']]);
 });
 
 test('an engine whose `configure` fails gets the next change, with the error in the console', async () => {
@@ -197,7 +229,7 @@ test('an engine whose `configure` fails gets the next change, with the error in 
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
 
     try {
-        configureEngines([{ manifest: fakeManifest, engine: engine as Engine }], configuration);
+        configureEngines([{ manifest: fakeManifest, engine: engine as Engine }], configuration, { refreshFiles: () => undefined });
         stored['decompiler.fake.shout'] = true;
         reportChange();
         await Bun.sleep(0);

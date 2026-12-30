@@ -94,7 +94,10 @@ export class OpenFiles {
     private readonly lastListings = new WeakMap<OpenFile, Promise<ReadListing>>();
     private queued = Promise.resolve();
     private readonly changed = new vscode.EventEmitter<OpenFile>();
-    /** Fires with a file after the file opens, closes or gets a file through `load`. */
+    /**
+     * Fires with a file after the file opens, closes or gets a file through `load` and after its engine's settings
+     * change. A settings change of an engine with linked files only fires with 1 of the engine's files.
+     */
     readonly onDidChange = this.changed.event;
     private readonly listedAgain = new vscode.EventEmitter<FileListedAgain>();
     /**
@@ -359,8 +362,17 @@ export class OpenFiles {
         await closed;
     }
 
+    /** Drops the listings and strings of an engine's open files after the engine's settings change. */
+    refreshFiles(siteEngine: SiteEngine) {
+        const files = this.files.filter(file => file.siteEngine === siteEngine);
+        // only changes 1 linked file because `change` covers all linked files of the engine
+        for (const file of siteEngine.manifest.hasLinkedFiles ? files.slice(0, 1) : files) {
+            this.change(file);
+        }
+    }
+
     // drops the listings and strings of the file and of a linked engine's files because a file's missing files and
-    // strings change with its engine's open files and with its provided files
+    // strings change with its engine's open files and settings and with its provided files
     private change(changed: OpenFile) {
         for (const file of this.filesByPath.values()) {
             if (file === changed || (changed.siteEngine?.manifest.hasLinkedFiles && file.siteEngine === changed.siteEngine)) {

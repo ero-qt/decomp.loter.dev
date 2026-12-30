@@ -1,5 +1,6 @@
 import type { Manifest, SettingsSection } from '#contract/manifest';
 import type { workspace } from 'vscode';
+import type { OpenFiles } from '../files/files';
 import type { SiteEngine } from './engines';
 
 /** The part of `vscode.workspace` that reads the user's settings. */
@@ -36,11 +37,12 @@ function readValues(section: SettingsSection, configuration: Configuration): Rec
 }
 
 /**
- * Calls `configure` of each engine with settings at once and again after each change of the engine's values. A setting
- * whose value isn't of the setting's type gets its default.
+ * Calls `configure` of each engine with settings at once and again after each change of the engine's values, and then
+ * refreshes the engine's open files. A setting whose value isn't of the setting's type gets its default.
  */
-export function configureEngines(engines: SiteEngine[], configuration: Configuration) {
-    for (const { manifest: { settings }, engine } of engines) {
+export function configureEngines(engines: SiteEngine[], configuration: Configuration, openFiles: Pick<OpenFiles, 'refreshFiles'>) {
+    for (const siteEngine of engines) {
+        const { settings } = siteEngine.manifest;
         if (!settings) {
             continue;
         }
@@ -52,7 +54,9 @@ export function configureEngines(engines: SiteEngine[], configuration: Configura
             // compares the values because the event also fires for the settings of the workbench and of other engines
             if (text !== lastValues) {
                 lastValues = text;
-                engine.configure(values).catch((error: unknown) => console.error(error));
+                siteEngine.engine.configure(values).catch((error: unknown) => console.error(error));
+                // refreshes right after the call because the engine runs `configure` before the reads that follow
+                openFiles.refreshFiles(siteEngine);
             }
         };
 

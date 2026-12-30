@@ -121,7 +121,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     }
 
     // drops the closed files' documents and refreshes the documents of the changed file and of a linked engine's files
-    // because a provided file or another open file can change the documents
+    // because a provided file, another open file or a changed setting can change the documents
     private dropDocuments(changed: OpenFile) {
         const { siteEngine } = changed;
         const closedFileTabs = listTabs().filter(tab => {

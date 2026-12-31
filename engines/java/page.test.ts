@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon } from '../../shell/testing/tree-testing';
 import { fixture } from './fixture';
@@ -40,6 +40,19 @@ test("dropped JAR lists its packages and classes, and a click on a class opens t
     expect(await readUntil(() => readWordColor(page, mainLine, 'Main'), '#56c9a2')).toBe('#56c9a2');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs);
+
+test('empty super() calls turned on in the settings write the open Java document again', async () => {
+    const { page } = await openWorkbench();
+    await openMain(page);
+    const readSuperCalls = async () => (await readLines(page)).filter(line => line.trim() === 'super();');
+    expect(await readUntil(async () => (await readLines(page)).includes(mainLine), true)).toBe(true);
+    expect(await readSuperCalls()).toEqual([]);
+
+    await writeSettings(page, '"decompiler.java.hideEmptySuper": false');
+    await closeDialog(page);
+
+    expect(await readUntil(async () => (await readSuperCalls()).length > 0, true)).toBe(true);
 }, testTimeoutMs);
 
 test("Java's keywords, strings and numbers have the theme's colors from the Java grammar", async () => {

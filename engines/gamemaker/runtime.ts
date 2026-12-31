@@ -3,6 +3,7 @@ import { type AssemblyExports, type EngineRuntime, loadEngineRuntime } from '../
 /** The methods of the C# class `Decomp.GameMaker.Exports`, which return JSON replies. */
 export interface GameMakerExports {
     Reset(): void;
+    Configure(braceOnSameLine: boolean, removeSingleLineBraces: boolean, enumDeclarations: boolean, warnings: boolean): void;
     Open(fileId: number, name: string, bytes: Uint8Array): string;
     Close(fileId: number): string;
     /** Lists the game's general info, its code entries and the parts of the game that run them. */

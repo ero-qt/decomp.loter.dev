@@ -21,6 +21,15 @@ public static partial class Exports
         _session.Reset();
     }
 
+    /// <summary>
+    ///     Changes the GML of the calls after this one by the values of the settings in the engine's manifest.
+    /// </summary>
+    [JSExport]
+    public static void Configure(bool braceOnSameLine, bool removeSingleLineBraces, bool enumDeclarations, bool warnings)
+    {
+        _session.Configure(braceOnSameLine, removeSingleLineBraces, enumDeclarations, warnings);
+    }
+
     [JSExport]
     public static string Open(int fileId, string name, byte[] bytes)
     {

@@ -2,10 +2,11 @@ import { type Document, formatTarget, parseTarget, readTokens } from '#contract/
 import { findDocumentRow, readRows, type Row } from '#contract/rows';
 import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
+import { changeSettings } from '../shared/testing';
 import { findDeclaration, writeDocument } from './document';
 import { games } from './fixture';
 import type { OpenGame } from './rows';
-import { createGame, findPath, useGameMakerEngine } from './testing';
+import { createGame, findPath, leaveData, settingNames, settings, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
 
@@ -41,18 +42,22 @@ async function openGame(file: File) {
     return { engine, fileId, rows: readRows(await engine.list(fileId)) };
 }
 
-test.each(Object.entries(games))('every document of the %s game declares its row, functions and global variables at their names', async (_, file) => {
-    const { engine, fileId, rows } = await openGame(file);
-    // the code of a native game isn't in the file
-    expect(rows.some(({ flags }) => hasModifier(flags, 'document'))).toBe(file !== games.native);
+type OpenedGame = Awaited<ReturnType<typeof openGame>>;
 
-    for (const [index, row] of rows.entries()) {
-        if (!hasModifier(row.flags, 'document')) {
-            continue;
-        }
+async function readDocuments({ engine, fileId, rows }: OpenedGame): Promise<Map<Row, Document>> {
+    const documents = new Map<Row, Document>();
+    for (const row of rows.filter(({ flags }) => hasModifier(flags, 'document'))) {
+        documents.set(row, await engine.read(fileId, row.key, 'gml'));
+    }
 
-        const shown = rows.filter((_, shownIndex) => findDocumentRow(rows, shownIndex) === index);
-        const declarations = readDeclarations(await engine.read(fileId, row.key, 'gml'), fileId, rows);
+    return documents;
+}
+
+// checks that each document declares its row, its functions and its global variables at their names
+function checkDeclarations({ fileId, rows }: OpenedGame, documents: Map<Row, Document>) {
+    for (const [row, document] of documents) {
+        const shown = rows.filter((_, index) => rows[findDocumentRow(rows, index)!] === row);
+        const declarations = readDeclarations(document, fileId, rows);
 
         // sorts the names because the rows of the variables aren't always in the order of the text
         expect(declarations.map(([name]) => name).sort()).toEqual(shown.map(({ name }) => name).sort());
@@ -62,6 +67,70 @@ test.each(Object.entries(games))('every document of the %s game declares its row
             expect([name, before.trimStart().endsWith(prefix), text]).toEqual(text === '' ? [row.name, false, ''] : [name, true, shownName]);
         }
     }
+}
+
+test.each(Object.entries(games))('every document of the %s game declares its row, functions and global variables at their names', async (_, file) => {
+    const game = await openGame(file);
+    const documents = await readDocuments(game);
+
+    // the code of a native game isn't in the file
+    expect(documents.size > 0).toBe(file !== games.native);
+    checkDeclarations(game, documents);
+});
+
+const warningGame = await leaveData(games.studio1);
+
+test.each([
+    ['{ on the same line', 'braceOnSameLine', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;', '(vk_left)) {\n    x -= 4;'],
+    ['a single line without { }', 'removeSingleLineBraces', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;\n}', '(vk_left))\n    x -= 4;\nif'],
+    ['a script without its enum', 'enumDeclarations', games.studio2022, 'scr_menu', '}\n\nenum UnknownEnum\n{\n', 'case UnknownEnum.Value_3:'],
+    ["code without the decompiler's warnings", 'warnings', warningGame, 'Moment 30', '/// Decompiler warnings:\n', 'steps = 30;'],
+] as const)('gamemaker engine writes %s when the setting %s is changed', async (_, name, file, rowName, defaultText, changedText) => {
+    const { engine, fileId, rows } = await openGame(file);
+    const { key } = rows.find(row => row.name === rowName)!;
+    const readText = async () => (await engine.read(fileId, key, 'gml')).text;
+    expect(await readText()).toContain(defaultText);
+
+    await engine.configure(changeSettings(settings, name));
+
+    const text = await readText();
+    expect(text).not.toContain(defaultText);
+    expect(text).toContain(changedText);
+});
+
+// lists the names that a document links or declares, each with the rest of its line
+function listNames(document: Document) {
+    const names = readTokens(document).map(({ start, length, ...token }) => {
+        const line = length === 0 ? '' : document.text.slice(start, document.text.indexOf('\n', start));
+
+        return { ...token, length, line: line.replace(/ \{?$/, '') };
+    });
+
+    return { names, locals: document.locals };
+}
+
+test.each([
+    ...Object.entries(games),
+    ['warning', warningGame] as const,
+])('every document of the %s game has the same names and declarations with each setting changed', async (_, file) => {
+    const game = await openGame(file);
+    const { engine, fileId } = game;
+    const readFile = async () => ({ listing: await engine.list(fileId), strings: await engine.listStrings(fileId) });
+    const [documents, opened] = [await readDocuments(game), await readFile()];
+
+    for (const changed of [...settingNames.map(name => [name]), settingNames]) {
+        await engine.configure(changeSettings(settings, ...changed));
+        const changedDocuments = await readDocuments(game);
+
+        checkDeclarations(game, changedDocuments);
+        for (const [row, document] of documents) {
+            expect([row.name, listNames(changedDocuments.get(row)!)]).toEqual([row.name, listNames(document)]);
+        }
+        expect(await readFile()).toEqual(opened);
+    }
+
+    await engine.configure(changeSettings(settings));
+    expect(await readDocuments(game)).toEqual(documents);
 });
 
 test('gamemaker engine writes the GML of an event, an empty event and a timeline moment', async () => {
@@ -223,6 +292,42 @@ for (const { place, source, name, expected } of [
         source: 'loot = \n{\n    drop: function(arg0)\n    {\n    }\n};',
         name: 'drop',
         expected: 'drop: function(arg0)',
+    },
+    {
+        place: 'a function with a struct and a function as defaults',
+        source: 'function open(arg0 = \n{\n    size: "}"\n}, arg1 = function()\n{\n    if (hp)\n    {\n        hit();\n    }\n})\n{\n}',
+        name: 'open',
+        expected: 'function open(arg0 = { ... }, arg1 = function() { ... })',
+    },
+    {
+        place: 'the same function with each { on the same line and a single line without { }',
+        source: 'function open(arg0 = {\n    size: "}"\n}, arg1 = function() {\n    if (hp)\n        hit();\n}) {\n}',
+        name: 'open',
+        expected: 'function open(arg0 = { ... }, arg1 = function() { ... })',
+    },
+    {
+        place: 'a constructor that calls another one with a struct',
+        source: 'function Button() : Shape(\n{\n    size: 8\n}) constructor\n{\n}',
+        name: 'Button',
+        expected: 'function Button() : Shape({ ... }) constructor',
+    },
+    {
+        place: 'the same constructor with each { on the same line',
+        source: 'function Button() : Shape({\n    size: 8\n}) constructor {\n}',
+        name: 'Button',
+        expected: 'function Button() : Shape({ ... }) constructor',
+    },
+    {
+        place: 'a function with a template string and structs in brackets as defaults',
+        source: 'function show(arg0 = $"{hp}}(", arg1 = [\n{\n    size: 8\n}, {}], arg2 = new Shape(\n{\n    size: $"{hp}"\n}, hp))\n{\n}',
+        name: 'show',
+        expected: 'function show(arg0 = $"{hp}}(", arg1 = [{ ... }, {}], arg2 = new Shape({ ... }, hp))',
+    },
+    {
+        place: 'the same function with a template string and each { on the same line',
+        source: 'function show(arg0 = $"{hp}}(", arg1 = [{\n    size: 8\n}, {}], arg2 = new Shape({\n    size: $"{hp}"\n}, hp)) {\n}',
+        name: 'show',
+        expected: 'function show(arg0 = $"{hp}}(", arg1 = [{ ... }, {}], arg2 = new Shape({ ... }, hp))',
     },
     { place: 'a function whose name the text has only in a string', source: 'say("function hit()");', name: 'hit', expected: undefined },
 ]) {

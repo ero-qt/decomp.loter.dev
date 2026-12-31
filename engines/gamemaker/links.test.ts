@@ -117,6 +117,26 @@ for (const { place, code = { scripts }, at = 'obj_player Step', source, expected
             + ' take_hit<obj_player Create take_hit>(5);',
     },
     {
+        place: 'no function of the object in a with without { }, but in the code after it',
+        code: { scripts, objects: { obj_player: { Create: ['take_hit'], Step: [] } } },
+        source: 'with (find(take_hit)) take_hit(1, {}, [take_hit]); take_hit(2); if (hp) { take_hit(3); } with (other) scr_hit(4);',
+        expected: 'with (find(take_hit<obj_player Create take_hit>)) take_hit(1, {}, [take_hit]); take_hit<obj_player Create take_hit>(2);'
+            + ' if (hp) { take_hit<obj_player Create take_hit>(3); } with (other) scr_hit<scr_hit>(4);',
+    },
+    {
+        place: 'the functions after a with without { } that ends a function, declares a variable or returns',
+        code: { scripts, objects: { obj_player: { Create: ['take_hit'], Step: [] } } },
+        source: 'run = function() { with (other) take_hit(1); }; take_hit(2); with (other) var hit = [take_hit]; take_hit(hit);'
+            + ' with (other) return take_hit(3); take_hit(4);',
+        expected: 'run = function() { with (other) take_hit(1); }; take_hit<obj_player Create take_hit>(2); with (other) var hit = [take_hit];'
+            + ' take_hit<obj_player Create take_hit>(hit); with (other) return take_hit(3); take_hit<obj_player Create take_hit>(4);',
+    },
+    {
+        place: 'no member of an enum with the name of a function',
+        source: 'area(Kind.area); global.Kind = Kind.scr_hit; enum Kind { scr_hit = 1, area = 2 }',
+        expected: 'area<scr_shapes area>(Kind.area); global.Kind = Kind.scr_hit; enum Kind { scr_hit = 1, area = 2 }',
+    },
+    {
         place: 'functions in a template string at the start of an array and after the array',
         source: 'texts = [$"{scr_hit("area()", 1)}!", area]; scr_hit(2);',
         expected: 'texts = [$"{scr_hit<scr_hit>("area()", 1)}!", area<scr_shapes area>]; scr_hit<scr_hit>(2);',

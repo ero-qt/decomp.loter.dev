@@ -1,14 +1,16 @@
 import { missingView } from '#contract/checking';
 import { formatTarget, parseTarget, readTokens } from '#contract/document';
+import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { hasModifier } from '#contract/symbols';
 import { expect, mock, test } from 'bun:test';
+import { changeSettings } from '../shared/testing';
 import { games } from './fixture';
 import { findUsers } from './references';
 import type { OpenGame } from './rows';
 import type { GameMakerExports } from './runtime';
-import { breakFirstCode, createGame, findPath, useGameMakerEngine, writePath } from './testing';
+import { breakFirstCode, createGame, findPath, settingNames, settings, useGameMakerEngine, writePath } from './testing';
 
 const connect = useGameMakerEngine();
 
@@ -80,9 +82,9 @@ test.each([
     }
 });
 
-test.each(Object.keys(games) as (keyof typeof games)[])('gamemaker engine finds each document of the %s game that links a symbol', async game => {
-    const engine = connect();
-    const fileId = await engine.open('data.win', games[game]);
+// lists each symbol of an open game that has a row or that a document links, with the documents that link the symbol
+// and the users that the engine finds
+async function readUsers(engine: Engine, fileId: number) {
     const rows = readRows(await engine.list(fileId));
     const links: [target: string, user: string][] = [];
     for (const { key } of rows.filter(({ flags }) => hasModifier(flags, 'document'))) {
@@ -96,9 +98,22 @@ test.each(Object.keys(games) as (keyof typeof games)[])('gamemaker engine finds 
     const targets = [...new Set([...rows.map(({ key }) => formatTarget({ fileId, key })), ...links.map(([target]) => target)])];
     const found = await Promise.all(targets.map(target => engine.findReferences(target, 'gml')));
 
-    expect(found.map(references => references.map(({ user }) => user))).toEqual(
-        targets.map(target => [...new Set(links.filter(link => link[0] === target).map(([, user]) => user))]),
-    );
+    return {
+        linked: targets.map(target => [target, ...new Set(links.filter(link => link[0] === target).map(([, user]) => user))]),
+        found: targets.map((target, index) => [target, ...found[index].map(({ user }) => user)]),
+    };
+}
+
+test.each(Object.keys(games) as (keyof typeof games)[])('gamemaker engine finds each document of the %s game that links a symbol', async game => {
+    const engine = connect();
+    const fileId = await engine.open('data.win', games[game]);
+    const users = await readUsers(engine, fileId);
+
+    expect(users.found).toEqual(users.linked);
+
+    await engine.configure(changeSettings(settings, ...settingNames));
+
+    expect(await readUsers(engine, fileId)).toEqual(users);
 });
 
 test("gamemaker engine finds users and strings in a game with a code entry that doesn't decompile", async () => {

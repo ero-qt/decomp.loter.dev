@@ -1,3 +1,5 @@
+import type { SettingValues } from '#contract/engine';
+import { ok } from '#contract/reply';
 import { compareRows, defaultMemberOrder, type MemberOrder } from '#contract/rows';
 import { kinds } from '#contract/symbols';
 import type { DotnetExports } from '../../dotnet/runtime';
@@ -111,4 +113,37 @@ export function loadExportsOnce<Exports extends { Reset(): void }>(
 
         return exports;
     });
+}
+
+/**
+ * Returns `configure`, which keeps the changed values of an engine's settings, and `useExports`, which loads the
+ * exports and calls `writeSettings` the first time and when the values changed after its last call, because `configure`
+ * doesn't load the runtime. The settings start with the defaults of their properties in the engine's manifest.
+ */
+export function useSettings<Exports, Name extends string>(
+    loadExports: () => Promise<Exports>,
+    properties: Record<Name, { default: boolean }>,
+    writeSettings: (exports: Exports, settings: Record<Name, boolean>) => void,
+) {
+    const defaults = Object.entries<{ default: boolean }>(properties).map(([name, setting]) => [name, setting.default]);
+    let settings: Record<Name, boolean> = Object.fromEntries(defaults);
+    // the settings that the runtime got last
+    let usedSettings: typeof settings | undefined;
+
+    return {
+        configure(values: SettingValues) {
+            settings = { ...settings, ...values };
+
+            return ok(undefined);
+        },
+        async useExports(): Promise<Exports> {
+            const exports = await loadExports();
+            if (usedSettings !== settings) {
+                writeSettings(exports, settings);
+                usedSettings = settings;
+            }
+
+            return exports;
+        },
+    };
 }

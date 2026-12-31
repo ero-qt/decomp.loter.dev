@@ -70,6 +70,8 @@ export interface CompileOptions {
     references?: string[];
     /** Whether the compiler optimizes the IL, which leaves out the `nop`s that a debug build writes. */
     isOptimized?: boolean;
+    /** The compiler's features that a language version doesn't have, like `runtime-async=on`. */
+    features?: string[];
 }
 
 // maps the source folder to `/` because the assembly's bytes then don't depend on where the repo is
@@ -78,7 +80,7 @@ function compile(
     compiler: Compiler,
     sources: string[],
     assembly: string,
-    { references = [], isOptimized = true }: CompileOptions,
+    { references = [], isOptimized = true, features = [] }: CompileOptions,
     resources: string[] = [],
 ) {
     runSdk(dotnet, [
@@ -93,6 +95,7 @@ function compile(
         '-target:library',
         `-pathmap:${sourceFolder}=/`,
         `-out:${assembly}`,
+        ...features.map(feature => `-features:${feature}`),
         ...[...compiler.references, ...references].map(path => `-r:${path}`),
         ...resources.map(path => `-resource:${path},${basename(path)},${privateResources.includes(basename(path)) ? 'private' : 'public'}`),
         ...sources,

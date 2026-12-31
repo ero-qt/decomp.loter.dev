@@ -23,13 +23,55 @@ internal static class DeclarationRules
     private const byte Return = 0x2a;
     private const int BaseCallSize = 6;
 
+    // the default settings without local functions because `MemberIsHidden` otherwise takes each private type of the
+    // compiler for a closure when the declaring type has a local function with a parameter
+    private static readonly DecompilerSettings _defaultSettings = new()
+    {
+        LocalFunctions = false,
+        UsePrimaryConstructorSyntaxForNonRecordTypes = false,
+    };
+
     /// <summary>
     ///     Checks whether C# declares a type, which it doesn't for the types that the decompiler hides, like the class
     ///     of a lambda or an iterator, whose code shows in the member that uses it.
     /// </summary>
     public static bool IsDeclared(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
     {
-        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, settings);
+        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, settings) || IsMistakenForClosure(file, type, settings);
+    }
+
+    /// <summary>
+    ///     Checks whether C# only declares a type because a setting is off, like the class of an iterator.
+    /// </summary>
+    public static bool IsShownBySetting(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
+    {
+        if (!CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, _defaultSettings))
+        {
+            return false;
+        }
+
+        DecompilerSettings typeSettings = settings.Clone();
+        typeSettings.LocalFunctions = false;
+
+        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, typeSettings);
+    }
+
+    /// <summary>
+    ///     Checks whether a type has lambdas or the variables that lambdas and local functions capture, by the name
+    ///     that the C# compiler gives the type, like <c>&lt;&gt;c</c> or <c>&lt;&gt;c__DisplayClass1_0</c>.
+    /// </summary>
+    public static bool IsClosure(ITypeDefinition type)
+    {
+        return type.Name.StartsWith("<>c", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Checks whether a method of a closure is a lambda, by the name that the C# compiler gives the method, like
+    ///     <c>&lt;Add&gt;b__0</c>.
+    /// </summary>
+    public static bool IsLambda(IMethod method)
+    {
+        return method.Name.Contains(">b__", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -39,10 +81,27 @@ internal static class DeclarationRules
     {
         return !member.MetadataToken.IsNil
             && !IsWrittenElsewhere(member)
-            && !member.HasAttribute(KnownAttribute.CompilerGenerated)
             && !CSharpDecompiler.MemberIsHidden(file, member.MetadataToken, settings)
+            && !IsImplied(file, member)
             && !IsFieldInitializer(file, member)
             && !IsDefaultConstructor(file, member);
+    }
+
+    // finds a type that C# declares although `MemberIsHidden` takes it for a local function's closure, which leaves out
+    // a closure without a lambda and a type in a closure because C# doesn't declare them
+    private static bool IsMistakenForClosure(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
+    {
+        return IsShownBySetting(file, type, settings)
+            && (!IsClosure(type) || type.Methods.Any(IsLambda))
+            && !(type.DeclaringTypeDefinition is { } declaringType && IsClosure(declaringType));
+    }
+
+    // finds a member that the compiler writes for other C#, like a record's `PrintMembers` and `<Clone>$`, but not a
+    // lambda's method, which C# declares when anonymous methods are off
+    private static bool IsImplied(MetadataFile file, IMember member)
+    {
+        return member.HasAttribute(KnownAttribute.CompilerGenerated)
+            && (member.Name == "<Clone>$" || !CSharpDecompiler.MemberIsHidden(file, member.MetadataToken, _defaultSettings));
     }
 
     // leaves out the accessors because their property or event shows, an enum's value field because C# only shows the

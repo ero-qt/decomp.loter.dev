@@ -22,6 +22,13 @@ export function useEngine(create: () => EngineHandlers, options: ConnectOptions,
     return () => connectEngine('engine.js', options);
 }
 
+/** Lists the defaults of an engine's on/off settings with the other value for the changed settings. */
+export function changeSettings<Name extends string>(properties: Record<Name, { default: boolean }>, ...changed: Name[]): Record<string, boolean> {
+    const names = Object.keys(properties) as Name[];
+
+    return Object.fromEntries(names.map(name => [name, properties[name].default !== changed.includes(name)]));
+}
+
 /** Finds a tool by each of `names` in turn, in the folder of the environment variable, else on the PATH. */
 export function findTool(names: string[], envName?: string): string | undefined {
     const folder = envName === undefined ? undefined : process.env[envName];

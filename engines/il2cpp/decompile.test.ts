@@ -5,7 +5,10 @@ import { EngineError } from '#contract/reply';
 import { defaultMemberOrder, type MemberOrder, readRows } from '#contract/rows';
 import { hasModifier, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { listMemberOrders } from '../shared/testing';
+import { createDotnetHandlers } from '../dotnet/handlers';
+import dotnetManifest from '../dotnet/manifest.json' with { type: 'json' };
+import { loadTestRuntime as loadDotnetRuntime } from '../dotnet/testing';
+import { changeSettings, listMemberOrders } from '../shared/testing';
 import { readBuildFile, realBuilds } from './real-builds';
 import { loadTestRuntime, readConstantGame, readFixture, useIl2CppEngine } from './testing';
 
@@ -127,6 +130,22 @@ test('il2cpp engine writes a stub that it wrote last again in the new order afte
     await engine.configure({ memberOrder: defaultMemberOrder });
 
     expect(await game.read('Shapes.Circle')).toEqual(before);
+});
+
+test("il2cpp engine's stubs don't change when the settings of the .NET engine in the same process do", async () => {
+    const game = await openGame(connect());
+    const typePaths = ['Shapes.Circle', 'Shapes.Color'];
+    const stubs = await Promise.all(typePaths.map(path => game.read(path)));
+
+    const { signal } = new AbortController();
+    const dotnetHandlers = createDotnetHandlers(loadDotnetRuntime);
+    const settings = dotnetManifest.settings.properties;
+    await dotnetHandlers.configure!(changeSettings(settings, ...Object.keys(settings) as (keyof typeof settings)[]), signal);
+    // calls the runtime because it gets the settings right before a call
+    await dotnetHandlers.open(1, 'Circle.dll', new File([], 'Circle.dll'), signal);
+
+    // reads other stubs in between because the engine keeps the last one
+    expect(await Promise.all(typePaths.map(path => game.read(path)))).toEqual(stubs);
 });
 
 test('il2cpp engine keeps the changed order after a configure without a member order', async () => {

@@ -3,6 +3,15 @@ import { type AssemblyExports, type EngineRuntime, loadEngineRuntime } from '../
 /** The methods of the C# class `Decomp.Dotnet.Exports`. */
 export interface DotnetExports {
     Reset(): void;
+    Configure(
+        asyncAwait: boolean,
+        yieldReturn: boolean,
+        anonymousMethods: boolean,
+        queryExpressions: boolean,
+        alwaysUseBraces: boolean,
+        alwaysQualifyMemberReferences: boolean,
+        alwaysShowEnumMemberValues: boolean,
+    ): void;
     Open(fileId: number, name: string, bytes: Uint8Array): string;
     Close(fileId: number): string;
     List(fileId: number): Promise<string>;

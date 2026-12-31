@@ -19,5 +19,18 @@ test("dotnet engine's JSON manifest names the C# and IL views, PE files and limi
         priority: 10,
         formats: '.NET assemblies',
         fileNote: 'and .nupkg packages',
+        settings: {
+            id: 'c#',
+            title: 'C#',
+            properties: {
+                asyncAwait: { type: 'boolean', default: true, description: 'Decompile async methods.' },
+                yieldReturn: { type: 'boolean', default: true, description: 'Decompile enumerators (yield return).' },
+                anonymousMethods: { type: 'boolean', default: true, description: 'Decompile anonymous methods and lambdas.' },
+                queryExpressions: { type: 'boolean', default: true, description: 'Use LINQ expression syntax (from ... select).' },
+                alwaysUseBraces: { type: 'boolean', default: true, description: 'Always use braces.' },
+                alwaysQualifyMemberReferences: { type: 'boolean', default: false, description: 'Always write this. before members.' },
+                alwaysShowEnumMemberValues: { type: 'boolean', default: false, description: 'Always show enum member values.' },
+            },
+        },
     });
 });

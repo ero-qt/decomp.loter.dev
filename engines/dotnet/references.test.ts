@@ -4,6 +4,8 @@ import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
+import { changeSettings } from '../shared/testing';
+import manifest from './manifest.json' with { type: 'json' };
 import { compileAssembly, loadTestRuntime, readFixture, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
@@ -97,6 +99,55 @@ test('users of a type include the members whose code names it as a type argument
 
     expect(shapeUsers.toSorted()).toEqual(members.map(member => uses(`Uses.${member}`)).toSorted());
     expect(await findUsers(engine, uses('ShapeException'))).toEqual([uses('Uses.Catch()')]);
+});
+
+const settings = manifest.settings.properties;
+
+test.each([
+    ['asyncAwait', 'Uses.WaitAsync()', '<WaitAsync>d__0.MoveNext()'],
+    ['yieldReturn', 'Uses.Steps()', '<Steps>d__1.MoveNext()'],
+    ['anonymousMethods', 'Uses.Later()', '<>c.<Later>b__2_0()'],
+] as const)("while %s is off, the user of a method and of a string in %s is the compiler's own method %s", async (name, member, generated) => {
+    const engine = connect();
+    const file = await compileAssembly('Users', `
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+public static class Text { public static string Write(string text) => text; }
+public class Uses
+{
+    public async Task<string> WaitAsync() { await Task.Yield(); return Text.Write("wait"); }
+    public IEnumerable<string> Steps() { yield return Text.Write("step"); }
+    public Func<string> Later() => () => Text.Write("later");
+}`);
+    const fileId = await engine.open(file.name, file);
+
+    // writes each user as the names of its type and its member, or as undefined when C# hides the user's row
+    const readUsers = async () => {
+        const rows = readRows(await engine.list(fileId));
+        const shownRows = rows.filter(row => (row.hiddenViews & 1) === 0 && row.parent >= 0);
+        const paths = new Map(shownRows.map(row => [formatTarget({ fileId, key: row.key }), `${rows[row.parent].name}.${row.name}`]));
+        const { key } = findRow(rows, 'Text.Write(string)', file.name);
+
+        return {
+            method: (await findUsers(engine, formatTarget({ fileId, key }))).map(user => paths.get(user)),
+            strings: (await engine.listStrings(fileId)).map(({ text, user }) => [text, user && paths.get(user)]),
+        };
+    };
+    const listUsers = (later: string, steps: string, wait: string) => ({
+        method: [later, steps, wait],
+        strings: [['later', later], ['step', steps], ['wait', wait]],
+    });
+    const members = ['Uses.Later()', 'Uses.Steps()', 'Uses.WaitAsync()'] as const;
+    const defaultUsers = listUsers(...members);
+    expect(await readUsers()).toEqual(defaultUsers);
+
+    await engine.configure(changeSettings(settings, name));
+    const [later, steps, wait] = members.map(path => (path === member ? generated : path));
+    expect(await readUsers()).toEqual(listUsers(later, steps, wait));
+
+    await engine.configure(changeSettings(settings));
+    expect(await readUsers()).toEqual(defaultUsers);
 });
 
 test("dotnet engine finds no users of a target without a row and refuses a view that it doesn't have", async () => {

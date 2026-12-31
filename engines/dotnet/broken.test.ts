@@ -52,6 +52,29 @@ test("dotnet engine skips a constructor whose body it can't read and counts it i
     expect(listing.note).toBe("1 symbol that the engine can't read not shown");
 });
 
+test("dotnet engine lists the same rows with async methods off when it can't read the code that an async lambda calls", async () => {
+    const engine = connect();
+    const bytes = await compileBytes('BrokenLocal', `
+        using System;
+        using System.Threading.Tasks;
+        public class Waiter
+        {
+            public Func<Task<int>> Later() => async () => { await Task.Yield(); return ReadNumber(); static int ReadNumber() => 77777; };
+        }
+        public static class Kept { public static int Read() => 42; }`);
+    // tiny method header for 6 bytes of IL, ldc.i4 77777, ret
+    patchBytes(bytes, [0x1a, 0x20, 0xd1, 0x2f, 0x01, 0x00, 0x2a], [0x00]);
+    const { listing, paths } = await listPaths(engine, 'BrokenLocal.dll', bytes);
+
+    await engine.configure({ asyncAwait: false });
+
+    const changed = await listPaths(engine, 'BrokenLocal.dll', bytes);
+    expect(changed.paths).toEqual(paths);
+    expect(changed.listing.note).toBe(listing.note);
+    const { key } = changed.rows[paths.indexOf('Kept')];
+    expect((await engine.read(1, key, 'csharp')).text).toContain('return 42;');
+});
+
 test("dotnet engine skips a type whose name it can't read and keeps listing and reading the other types", async () => {
     const engine = connect();
     const text = `

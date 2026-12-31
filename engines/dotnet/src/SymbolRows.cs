@@ -67,7 +67,7 @@ internal sealed record Rows(
 ///     namespace before its first type and each type before its members and nested types.
 /// </summary>
 internal sealed class SymbolRows(
-    MetadataFile file,
+    PEFile file,
     HashSet<TypeDefinitionHandle> unreadableTypes,
     DecompilerSettings settings)
 {
@@ -76,6 +76,9 @@ internal sealed class SymbolRows(
     private readonly List<string> _details = [];
 
     private readonly HashSet<int> _keys = [];
+
+    // the compiler's types and members that C# declares because other C# uses them by their names
+    private readonly HashSet<EntityHandle> _usedByName = [];
 
     private int _skippedCount;
 
@@ -95,7 +98,7 @@ internal sealed class SymbolRows(
     ///     Lists the rows of a module, with a check of the cancellation before each top-level type.
     /// </summary>
     public static async ValueTask<Rows> ListAsync(
-        MetadataFile file,
+        PEFile file,
         IModule module,
         HashSet<TypeDefinitionHandle> unreadableTypes,
         DecompilerSettings settings,
@@ -176,7 +179,8 @@ internal sealed class SymbolRows(
         int hiddenViews = 0;
         int? typeRow = AddReadable(() =>
         {
-            hiddenViews = parentHiddenViews | (DeclarationRules.IsDeclared(file, type, settings) ? 0 : Rows.CSharpView);
+            bool isDeclared = _usedByName.Contains(type.MetadataToken) || DeclarationRules.IsDeclared(file, type, settings);
+            hiddenViews = parentHiddenViews | (isDeclared ? 0 : Rows.CSharpView);
 
             return Add(
                 SymbolClassifier.GetKind(type),
@@ -190,6 +194,12 @@ internal sealed class SymbolRows(
         if (typeRow is not int row)
         {
             return;
+        }
+
+        // skips a type that `_usedByName` contains because the search in the type around it covers its members too
+        if (!_usedByName.Contains(type.MetadataToken))
+        {
+            _usedByName.UnionWith(GeneratedReferences.Find(file, type, settings));
         }
 
         foreach (IMember member in type.Members)
@@ -233,7 +243,8 @@ internal sealed class SymbolRows(
 
         int? memberRow = AddReadable(() =>
         {
-            int hiddenViews = typeHiddenViews | (DeclarationRules.IsDeclared(file, member, settings) ? 0 : Rows.CSharpView);
+            bool isDeclared = _usedByName.Contains(member.MetadataToken) || DeclarationRules.IsDeclared(file, member, settings);
+            int hiddenViews = typeHiddenViews | (isDeclared ? 0 : Rows.CSharpView);
 
             return Add(
                 SymbolClassifier.GetKind(member),

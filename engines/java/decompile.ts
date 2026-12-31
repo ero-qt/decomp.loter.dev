@@ -6,6 +6,12 @@ import type { OpenFiles } from './describe';
 import { findTop } from './files';
 import { mapTokens, readAnyClass, type VineflowerToken } from './tokens';
 
+/** The values of the engine's settings in `manifest.json`. */
+export interface JavaSettings {
+    hideEmptySuper: boolean;
+    lineLength: number;
+}
+
 type Vineflower = typeof import('@run-slicer/vf/vf.runtime.js');
 
 // writes every constructor because the rows then always match the text, and never edits the text after the decompile
@@ -47,7 +53,13 @@ function collectTokens(collected: Map<string, VineflowerToken[]>): TokenCollecto
  * an anonymous class into its outer class when it gets both. Throws once the signal aborts, after the load and after
  * the decompile, because Vineflower can't stop in the middle.
  */
-export async function writeJava(files: OpenFiles, fileId: number, top: string, signal: AbortSignal): Promise<Reply<Document>> {
+export async function writeJava(
+    files: OpenFiles,
+    fileId: number,
+    top: string,
+    settings: JavaSettings,
+    signal: AbortSignal,
+): Promise<Reply<Document>> {
     const file = files.get(fileId)!;
     const nested = [...file.classes.keys()].filter(name => name !== top && findTop(file, name) === top);
     const names = [top, ...nested.sort()];
@@ -68,7 +80,11 @@ export async function writeJava(files: OpenFiles, fileId: number, top: string, s
             source: name => readAnyClass(files, fileId, name),
             tokenCollector: collectTokens(collected),
             logger: { writeMessage() {} },
-            options,
+            options: {
+                ...options,
+                'hide-empty-super': settings.hideEmptySuper ? '1' : '0',
+                'preferred-line-length': String(settings.lineLength),
+            },
         });
     } catch (error) {
         return failed(`Vineflower can't decompile ${top}: ${readErrorText(error)}`);

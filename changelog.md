@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Added
 
 - The order of fields, methods and other members in the Symbols view and in the C# of .NET and Unity files can be changed in the settings, which the new gear button of the Symbols view opens. You can drag the 6 groups, like fields and methods, into another order. The members of each group are sorted from A to Z or as in the file. This also applies to functions outside a class, like in Lua or C files.
+- The settings have options for the C# of .NET files, like writing async methods and lambdas as the compiler's classes or always writing this. before members. There are also options for Java, like the line length, and for GameMaker, like the place of each {.
+
+### Changed
+
+- Hovering a GameMaker function always shows its declaration on 1 line, also when a parameter gets a struct by default.
 
 ## [1.8.3] - 2026-12-30
 

@@ -65,14 +65,7 @@ internal static class Program
     {
         UndertaleData data = CreateGame("Studio 2 fixture");
         MakeStudio2(data, new(major: 2, minor: 3));
-
-        // adds the functions that a compiled `function` declaration and a struct call, because the compiler only adds
-        // the functions that the GML calls
-        data.Functions.EnsureDefined("method", data.Strings);
-        data.Functions.EnsureDefined("@@NullObject@@", data.Strings);
-        data.Functions.EnsureDefined("@@NewGMLObject@@", data.Strings);
-        data.Functions.EnsureDefined("@@SetStatic@@", data.Strings);
-        data.Functions.EnsureDefined("@@CopyStatic@@", data.Strings);
+        DefineCompilerFunctions(data);
 
         AddResources(data);
         ImportCode(data, Path.Join(sources, "shared"), Path.Join(sources, "studio2"));
@@ -87,6 +80,7 @@ internal static class Program
     {
         UndertaleData data = CreateGame("Studio 2022 fixture");
         MakeStudio2(data, new(major: 2022, minor: 3));
+        DefineCompilerFunctions(data);
 
         ImportCode(data, Path.Join(sources, "studio2022"));
         AddMedia(data, textureCount: 2);
@@ -204,6 +198,28 @@ internal static class Program
         }
 
         MoveMediaToEnd(data);
+    }
+
+    // adds the functions that a compiled `function` declaration, a struct and a `try` call, because the compiler only
+    // adds the functions that the GML calls
+    private static void DefineCompilerFunctions(UndertaleData data)
+    {
+        string[] names =
+        [
+            "method",
+            "@@NullObject@@",
+            "@@NewGMLObject@@",
+            "@@SetStatic@@",
+            "@@CopyStatic@@",
+            "@@try_hook@@",
+            "@@try_unhook@@",
+            "@@finish_catch@@",
+        ];
+
+        foreach (string name in names)
+        {
+            data.Functions.EnsureDefined(name, data.Strings);
+        }
     }
 
     // moves the strings, the textures and the audio behind the other chunks, because UndertaleModLib checks the

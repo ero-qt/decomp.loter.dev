@@ -2,7 +2,7 @@ import { type Document, formatTarget, type Token, writeTokens } from '#contract/
 import type { Row } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
 import { type GmlFunction, readFunctions } from './functions';
-import type { GmlToken } from './gml';
+import { type GmlToken, tokenize } from './gml';
 import { findNamedRow, formatGlobalTarget, listObjectNames } from './links';
 import type { OpenGame, RowFunction } from './rows';
 
@@ -117,14 +117,57 @@ export function writeDocument(fileId: number, source: string, game: OpenGame, ke
     return writeTokens(text, tokens, locals);
 }
 
+// writes a function's head of more than 1 line on 1 line, with `...` for the code between 2 braces, because the lines
+// and the braces of that code change with the engine's settings
+function shortenHead(head: string, hasEscapes: boolean): string {
+    if (!head.includes('\n')) {
+        return head;
+    }
+
+    let shortened = '';
+    let end = 0;
+    // the count of open braces around the token and the start of the code in the outermost braces
+    let depth = 0;
+    let codeStart = 0;
+
+    for (const { type, start, text } of tokenize(head, hasEscapes)) {
+        const brace = type === 'symbol' ? text : '';
+        if (brace === '}') {
+            depth--;
+        }
+
+        if (brace === '}' && depth === 0) {
+            const code = head.slice(codeStart, start);
+            shortened += code.includes('\n') ? ' ... }' : `${code}}`;
+        } else if (depth === 0) {
+            let space = head.slice(end, start);
+            if (space.includes('\n')) {
+                const isInBrackets = '(['.includes(shortened.at(-1)!) || ')]'.includes(text);
+                space = isInBrackets ? '' : ' ';
+            }
+            shortened += space + text;
+        }
+
+        end = start + text.length;
+        if (brace === '{') {
+            if (depth === 0) {
+                codeStart = end;
+            }
+            depth++;
+        }
+    }
+
+    return shortened;
+}
+
 /**
  * Finds the declaration of a function in the GML of the code entry that declares the function, like
- * `function scr_damage(arg0, arg1)`. Returns `undefined` for a function without a name in the text.
+ * `function scr_damage(arg0, arg1)`, on 1 line. Returns `undefined` for a function without a name in the text.
  */
 export function findDeclaration(source: string, hasEscapes: boolean, rowFunctions: RowFunction[], row: Row): string | undefined {
     const text = normalizeLineEnds(source);
     const matched = matchRows(readFunctions(text, hasEscapes).functions, rowFunctions);
     const [gmlFunction] = [...matched].find(([, functionRow]) => functionRow === row) ?? [];
 
-    return gmlFunction && text.slice(gmlFunction.start, gmlFunction.end);
+    return gmlFunction && shortenHead(text.slice(gmlFunction.start, gmlFunction.end), hasEscapes);
 }

@@ -34,6 +34,8 @@ export interface EngineParts<File extends EngineFile> {
     files?: Map<number, File>;
     claims(name: string, file: Blob): Promise<boolean>;
     open(fileId: number, name: string, file: Blob, signal: AbortSignal): Promise<Reply<File>>;
+    /** Takes the values of the engine's settings. Only an engine with settings has the part. */
+    configure?: EngineHandlers['configure'];
     /** Frees what the engine keeps for a file outside of `files`, after the file is removed from `files`. */
     close?(fileId: number): Awaitable<Reply<void>>;
     /** Writes the document of a row with its own document in a view of the engine. */
@@ -102,6 +104,8 @@ export function createEngine<File extends EngineFile>(parts: EngineParts<File>):
 
             return refusals.otherFile();
         },
+        // leaves out a missing `configure` because `serveEngine` replies by itself when the handlers don't have one
+        ...(parts.configure && { configure: parts.configure }),
         list(fileId) {
             const file = useFile(files, fileId, refusals);
             const { rows, note, isPartial } = file;

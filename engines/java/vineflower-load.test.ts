@@ -17,6 +17,12 @@ mock.module('@run-slicer/vf/vf.runtime.js', () => {
     return {};
 });
 
+test('java engine takes its settings without loading Vineflower', async () => {
+    await connect().configure({ hideEmptySuper: false, lineLength: 40 });
+
+    expect(imports).toBe(0);
+});
+
 test("java engine refuses a read while Vineflower's chunk doesn't load and imports the chunk again on the next read", async () => {
     const engine = connect();
     const jar = new File([zipFile([{ name: 'a/B.class', bytes: classFile({ name: 'a/B' }) }])], 'app.jar');

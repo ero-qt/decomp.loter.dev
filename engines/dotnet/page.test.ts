@@ -65,6 +65,45 @@ test('a changed member order in the settings writes the open C# document again w
     expect(await readUntil(readFirstMember, 'public void Paint(Shape shape)')).toBe('public void Paint(Shape shape)');
 }, testTimeoutMs * 2);
 
+test("async methods turned off in the settings write the open C# document again and list the compiler's type in the Symbols view", async () => {
+    const { page } = await openWorkbench();
+    await openPainter(page);
+    await expandRows(page, 'Painter');
+    const readStateMachines = async () => ({
+        rows: (await readRowTexts(page)).filter(text => text.includes('<WaitAsync>')),
+        lines: (await readLines(page)).filter(line => line.includes('struct <WaitAsync>')).map(line => line.trim()),
+    });
+    expect(await readStateMachines()).toEqual({ rows: [], lines: [] });
+
+    await writeSettings(page, '"decompiler.c#.asyncAwait": false');
+    await closeDialog(page);
+
+    const expected = { rows: ['<WaitAsync>d__12'], lines: ['private struct <WaitAsync>d__12 : IAsyncStateMachine'] };
+    expect(await readUntil(readStateMachines, expected)).toEqual(expected);
+}, testTimeoutMs * 2);
+
+test('C# documents follow a setting changed before the first drop and the last of 2 quick changes', async () => {
+    const { page } = await openWorkbench();
+    await writeSettings(page, '"decompiler.c#.asyncAwait": false');
+    await closeDialog(page);
+
+    await openPainter(page);
+    await expandRows(page, 'Painter');
+    const readStateMachines = async () => ({
+        rows: (await readRowTexts(page)).filter(text => text.includes('<WaitAsync>')).length,
+        lines: (await readLines(page)).filter(line => line.includes('struct <WaitAsync>')).length,
+    });
+    expect(await readUntil(readStateMachines, { rows: 1, lines: 1 })).toEqual({ rows: 1, lines: 1 });
+
+    await writeSettings(page, '"decompiler.c#.asyncAwait": false, "decompiler.c#.yieldReturn": false');
+    await closeDialog(page);
+    await writeSettings(page, '"decompiler.c#.asyncAwait": true');
+    await closeDialog(page);
+
+    expect(await readUntil(readStateMachines, { rows: 0, lines: 0 })).toEqual({ rows: 0, lines: 0 });
+    expect((await readRowTexts(page)).filter(text => text.includes('<Steps>'))).toEqual([]);
+}, testTimeoutMs * 3);
+
 test('workbench loads the .NET worker, the runtime and the C# grammar only after a drop', async () => {
     const { page, requests } = await openWorkbench();
     const startRequests = [...requests];

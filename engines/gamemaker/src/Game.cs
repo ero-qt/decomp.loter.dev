@@ -71,7 +71,7 @@ internal sealed class Game
     ///     declares it as a function.
     /// </exception>
     /// <exception cref="BadImageFormatException">The code entry has bytecode that the engine can't read.</exception>
-    public string Decompile(int index)
+    public string Decompile(int index, DecompileSettings settings)
     {
         UndertaleCode code = FindCode(index);
 
@@ -88,7 +88,7 @@ internal sealed class Game
         // wraps the decompiler's exception because it throws many types for bytecode that it can't read
         try
         {
-            string gml = new DecompileContext(_context!, code, new DecompileSettings()).DecompileToString();
+            string gml = new DecompileContext(_context!, code, settings).DecompileToString();
 
             // writes the compiler's function as `global` because the decompiler only does that outside of array elements
             return gml.Replace("@@Global@@().", "global.", StringComparison.Ordinal);

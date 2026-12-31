@@ -58,7 +58,7 @@ interface GmlCode {
     names: UsedName[];
 }
 
-/** The code between 2 brackets, or the whole text. */
+/** The code between 2 brackets, the statement of a `with` without braces, or the whole text. */
 interface Block {
     owner: GmlFunction;
     hasOtherSelf: boolean;
@@ -72,6 +72,8 @@ interface Block {
     isNameNext: boolean;
     /** Whether the code of a `with` comes next. */
     isWithNext: boolean;
+    /** Whether the block is a statement without braces, which ends at its `;`. */
+    isStatement?: boolean;
 }
 
 // the longest value of a variable or head of a function in a declaration, in UTF-16 code units
@@ -195,6 +197,14 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
         }
     }
 
+    // opens the block of the statement at the index when the statement is the code of a `with` without braces
+    function openStatement(index: number, block: Block) {
+        if (block.isWithNext && tokens[index]?.text !== '{') {
+            block.isWithNext = false;
+            blocks.push({ ...createBlock(block.owner, true), isStatement: true });
+        }
+    }
+
     // declares the name at the index as a variable, or adds a use to the variable that the code declares with the name
     // before it
     function declare(index: number, { owner, declaration }: Block): Local {
@@ -236,6 +246,7 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
             openBlock(index, block);
         } else if (')]}'.includes(sign) && blocks.length > 1) {
             blocks.pop();
+            openStatement(index + 1, blocks.at(-1)!);
         } else if (sign === ',') {
             endValue(index, block);
             block.isNameNext = block.declaration !== undefined;
@@ -243,6 +254,9 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
             endValue(index, block);
             block.declaration = undefined;
             block.isNameNext = false;
+            if (block.isStatement) {
+                blocks.pop();
+            }
         }
     }
 

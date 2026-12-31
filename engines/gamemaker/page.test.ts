@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+    closeDialog,
     findWord,
     readCursor,
     readHover,
@@ -8,6 +9,7 @@ import {
     readUntil,
     readWordColor,
     waitForTabs,
+    writeSettings,
 } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowTexts } from '../../shell/testing/tree-testing';
@@ -79,6 +81,21 @@ test("clicked event opens its GML with the GML grammar's colors", async () => {
     await waitForTabs(page, 'About', 'scr_button.gml');
     expect(await readUntil(() => readWordColor(page, 'return "Button"', '"Button"'), '#c7988b')).toBe('#c7988b');
     expect(violations).toEqual([]);
+}, testTimeoutMs * 2);
+
+test('{ put on the same line in the settings writes the open GML again', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Objects', 'obj_player');
+    await findRow(page, 'Step').click();
+    await waitForTabs(page, 'About', 'obj_player Step.gml');
+    const readCondition = async () => (await readLines(page))[1];
+    expect(await readUntil(readCondition, 'if (keyboard_check(vk_left))')).toBe('if (keyboard_check(vk_left))');
+
+    await writeSettings(page, '"decompiler.gamemaker.braceOnSameLine": true');
+    await closeDialog(page);
+
+    expect(await readUntil(readCondition, 'if (keyboard_check(vk_left)) {')).toBe('if (keyboard_check(vk_left)) {');
 }, testTimeoutMs * 2);
 
 test("string of a GameMaker: Studio 1 game that ends with a backslash doesn't color the code after it", async () => {

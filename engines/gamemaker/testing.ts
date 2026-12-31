@@ -8,6 +8,7 @@ import { readReply } from '../shared/dotnet/replies';
 import { useEngine } from '../shared/testing';
 import { frameworkFolder, publishEngine } from './build';
 import { createGameMakerHandlers } from './handlers';
+import manifest from './manifest.json' with { type: 'json' };
 import { type GameListing, listRows, type OpenGame } from './rows';
 import { type GameMakerExports, type GameMakerRuntime, loadRuntime } from './runtime';
 
@@ -73,6 +74,27 @@ export async function breakFirstCode(file: File): Promise<Uint8Array<ArrayBuffer
 
     return bytes;
 }
+
+/**
+ * Returns a Studio 1 game whose timeline moment leaves the result of its call and a number on the stack, which the
+ * decompiler warns about.
+ */
+export async function leaveData(file: File): Promise<File> {
+    const bytes = await file.bytes();
+    const { view, item } = findItem(bytes, 'CODE', 4);
+    const end = item + 12 + view.getInt32(item + 12, true) + view.getInt32(item + 4, true);
+
+    // replaces the last instruction, which drops the result of the call, with an instruction that pushes the number 1
+    view.setUint32(end - 4, 0x840f0001, true);
+
+    return new File([bytes], file.name);
+}
+
+/** The properties of the engine's settings. */
+export const settings = manifest.settings.properties;
+
+/** The names of the engine's settings. */
+export const settingNames = Object.keys(settings) as (keyof typeof settings)[];
 
 /** Writes a file with the chunks of a game, whose `FORM` has the size of the chunks unless the test passes another. */
 export function writeChunks(name: string, chunks: [name: string, body: Uint8Array | number[]][], size?: number): File {

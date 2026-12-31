@@ -1,6 +1,7 @@
+import { ok } from '#contract/reply';
 import { expect, mock, test } from 'bun:test';
 import { LoadError } from '../loading';
-import { loadExportsOnce } from './runtime';
+import { loadExportsOnce, useSettings } from './runtime';
 
 function createRuntime() {
     return { exports: { Reset: mock() }, readMemoryBytes: () => 1 };
@@ -53,4 +54,64 @@ test("loadExportsOnce throws the error of a runtime that it can't empty and empt
     await expect(loadExports()).rejects.toBe(crash);
     expect(await loadExports()).toBe(runtime.exports);
     expect(runtime.exports.Reset).toHaveBeenCalledTimes(2);
+});
+
+test('useSettings loads the runtime with the first call and only writes the settings after a change', async () => {
+    const loadExports = mock(async () => 'exports');
+    const writeSettings = mock();
+    const { configure, useExports } = useSettings(loadExports, { braces: { default: true }, warnings: { default: false } }, writeSettings);
+
+    expect(configure({ warnings: true })).toEqual(ok(undefined));
+    expect(loadExports).not.toHaveBeenCalled();
+
+    expect(await useExports()).toBe('exports');
+    await useExports();
+    expect(writeSettings.mock.calls).toEqual([['exports', { braces: true, warnings: true }]]);
+
+    configure({ braces: false });
+    configure({ warnings: false });
+    await Promise.all([useExports(), useExports()]);
+    expect(writeSettings.mock.calls.slice(1)).toEqual([['exports', { braces: false, warnings: false }]]);
+});
+
+test('useSettings writes the defaults with the first call because the runtime can still have other values', async () => {
+    const writeSettings = mock();
+    const { useExports } = useSettings(async () => 'exports', { braces: { default: true } }, writeSettings);
+
+    await useExports();
+
+    expect(writeSettings.mock.calls).toEqual([['exports', { braces: true }]]);
+});
+
+test("useSettings writes the values that change while the runtime loads and keeps them when the runtime doesn't load", async () => {
+    const writeSettings = mock();
+    const loads = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
+    let loadCount = 0;
+    const { configure, useExports } = useSettings(() => loads[loadCount++].promise, { braces: { default: true } }, writeSettings);
+
+    const failed = useExports();
+    configure({ braces: false });
+    loads[0].reject(new Error('no runtime'));
+    await expect(failed).rejects.toThrow('no runtime');
+    expect(writeSettings).not.toHaveBeenCalled();
+
+    const loaded = useExports();
+    configure({ braces: true });
+    configure({ braces: false });
+    loads[1].resolve('exports');
+    await loaded;
+    expect(writeSettings.mock.calls).toEqual([['exports', { braces: false }]]);
+});
+
+test('useSettings writes the settings again with the next call when writing them failed', async () => {
+    const crash = new Error('Out of bounds memory access');
+    const writeSettings = mock().mockImplementationOnce(() => {
+        throw crash;
+    });
+    const { useExports } = useSettings(async () => 'exports', { braces: { default: true } }, writeSettings);
+
+    await expect(useExports()).rejects.toBe(crash);
+    expect(await useExports()).toBe('exports');
+    await useExports();
+    expect(writeSettings.mock.calls).toEqual([['exports', { braces: true }], ['exports', { braces: true }]]);
 });

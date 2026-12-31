@@ -6,5 +6,15 @@
   "views": [{ "id": "gml", "title": "GML", "extension": ".gml", "language": "gml" }],
   "showsParentOnTabs": true,
   "formats": "GameMaker games",
-  "memoryLimitBytes": 1073741824
+  "memoryLimitBytes": 1073741824,
+  "settings": {
+    "id": "gamemaker",
+    "title": "GameMaker",
+    "properties": {
+      "braceOnSameLine": { "type": "boolean", "default": false, "description": "Put { on the same line." },
+      "removeSingleLineBraces": { "type": "boolean", "default": false, "description": "Leave out { } around single lines." },
+      "enumDeclarations": { "type": "boolean", "default": true, "description": "Declare the enums that a script uses." },
+      "warnings": { "type": "boolean", "default": true, "description": "Write the decompiler's warnings as comments." }
+    }
+  }
 }

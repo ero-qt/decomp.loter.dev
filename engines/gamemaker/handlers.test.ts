@@ -2,9 +2,10 @@ import { formatTarget } from '#contract/document';
 import { failed, ok } from '#contract/reply';
 import { readRows } from '#contract/rows';
 import { expect, test } from 'bun:test';
+import { changeSettings } from '../shared/testing';
 import { fixture, games } from './fixture';
 import { createGameMakerHandlers } from './handlers';
-import { breakFirstCode, loadTestRuntime } from './testing';
+import { breakFirstCode, loadTestRuntime, settings } from './testing';
 
 await loadTestRuntime();
 
@@ -12,9 +13,9 @@ const signal = new AbortController().signal;
 
 type Handlers = ReturnType<typeof createGameMakerHandlers>;
 
-// finds the key of the first row with the name in the game with the id 1
-async function findKey(handlers: Handlers, name: string): Promise<number> {
-    return readRows((await handlers.list(1, signal)).value!).find(row => row.name === name)!.key;
+// finds the key of the first row with the name in an open game
+async function findKey(handlers: Handlers, name: string, fileId = 1): Promise<number> {
+    return readRows((await handlers.list(fileId, signal)).value!).find(row => row.name === name)!.key;
 }
 
 test("gamemaker engine keeps each open game's rows apart and refuses a closed game", async () => {
@@ -127,4 +128,38 @@ test("gamemaker engine refuses a game when its runtime doesn't load and loads th
         failed("The GameMaker engine couldn't load its runtime: Failed to fetch dynamically imported module."),
     );
     expect(await handlers.open(2, 'data.win', games.studio2, signal)).toEqual(ok(undefined));
+});
+
+test("changed settings don't load the runtime, apply to the first game and end with the handlers that got them", async () => {
+    let loadCount = 0;
+    const createHandlers = () => createGameMakerHandlers(() => {
+        loadCount++;
+
+        return loadTestRuntime();
+    });
+    const readStep = async (handlers: Handlers) => {
+        await handlers.open(1, 'data.win', games.studio1, signal);
+
+        return (await handlers.read(1, await findKey(handlers, 'Step'), 'gml', signal)).value!.text;
+    };
+
+    const changed = createHandlers();
+    expect(await changed.configure?.(changeSettings(settings, 'braceOnSameLine'), signal)).toEqual(ok(undefined));
+    expect(loadCount).toBe(0);
+
+    expect(await readStep(changed)).toContain('if (keyboard_check(vk_left)) {\n');
+    expect(await readStep(createHandlers())).toContain('if (keyboard_check(vk_left))\n{\n');
+});
+
+test('changed settings apply to each open game and to a game that opens after the change', async () => {
+    const handlers = createGameMakerHandlers(loadTestRuntime);
+    await handlers.open(1, 'data.win', games.studio1, signal);
+    await handlers.open(2, 'data.win', games.studio2, signal);
+    await handlers.configure?.(changeSettings(settings, 'braceOnSameLine'), signal);
+    await handlers.open(3, 'data.win', games.studio20, signal);
+
+    for (const fileId of [1, 2, 3]) {
+        const document = await handlers.read(fileId, await findKey(handlers, 'Step', fileId), 'gml', signal);
+        expect(document.value!.text).toContain('if (keyboard_check(vk_left)) {\n');
+    }
 });

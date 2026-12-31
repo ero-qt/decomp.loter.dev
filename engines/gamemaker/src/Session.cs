@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Underanalyzer.Decompiler;
 
 namespace Decomp.GameMaker;
 
@@ -9,10 +10,22 @@ namespace Decomp.GameMaker;
 internal sealed class Session
 {
     private readonly Dictionary<int, Game> _games = [];
+    private readonly DecompileSettings _settings = new();
 
     public Session()
     {
         GameSpecificFiles.Write();
+    }
+
+    /// <summary>
+    ///     Changes the settings for the GML of every game.
+    /// </summary>
+    public void Configure(bool braceOnSameLine, bool removeSingleLineBraces, bool enumDeclarations, bool warnings)
+    {
+        _settings.OpenBlockBraceOnSameLine = braceOnSameLine;
+        _settings.RemoveSingleLineBlockBraces = removeSingleLineBraces;
+        _settings.CreateEnumDeclarations = enumDeclarations;
+        _settings.PrintWarnings = warnings;
     }
 
     /// <summary>
@@ -66,7 +79,7 @@ internal sealed class Session
     /// <exception cref="BadImageFormatException">The code entry has bytecode that the engine can't read.</exception>
     public string Read(int fileId, int index)
     {
-        return FindGame(fileId).Decompile(index);
+        return FindGame(fileId).Decompile(index, _settings);
     }
 
     /// <summary>

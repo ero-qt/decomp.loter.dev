@@ -4,11 +4,12 @@ import type { Description, Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows, type Row } from '#contract/rows';
 import { expect, mock, test } from 'bun:test';
+import { changeSettings } from '../shared/testing';
 import { describeRow } from './describe';
 import { games } from './fixture';
 import { createGameMakerHandlers } from './handlers';
 import type { GameMakerExports } from './runtime';
-import { createGame, findPath, loadTestRuntime, useGameMakerEngine } from './testing';
+import { createGame, findPath, loadTestRuntime, settingNames, settings, useGameMakerEngine } from './testing';
 
 const connect = useGameMakerEngine();
 
@@ -48,6 +49,23 @@ test("gamemaker engine describes a function with the function's declaration and 
         ['function text_width(arg0)', 'scr_text'],
         ['function text_center(arg0)', 'scr_text'],
     ]);
+});
+
+test('gamemaker engine describes a function with the same declaration with each setting changed', async () => {
+    const engine = connect();
+    const { rows, describe } = await openGame(engine, games.studio2022);
+    const functions = rows.filter(({ kind }) => kind === 'function');
+
+    for (const changed of [[], ...settingNames.map(name => [name]), settingNames]) {
+        await engine.configure(changeSettings(settings, ...changed));
+
+        const described = await Promise.all(functions.map(describe));
+        expect([changed, described.map(description => description?.text)]).toEqual([changed, [
+            'function flash(arg0)',
+            'function Menu(arg0, arg1 = { ... }) constructor',
+            'function close_menu(arg0)',
+        ]]);
+    }
 });
 
 test('gamemaker engine describes a script of GameMaker: Studio 1 with its name', async () => {

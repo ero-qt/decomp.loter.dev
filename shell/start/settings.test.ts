@@ -1,6 +1,6 @@
 import type { Engine } from '#contract/engine';
 import { fakeManifest } from '#contract/fake';
-import type { SettingsSection } from '#contract/manifest';
+import { engineIndexPath, type SettingsSection } from '#contract/manifest';
 import { defaultMemberOrder, type MemberOrder } from '#contract/rows';
 import type { WorkerRequest } from '#contract/serve';
 import { expect, spyOn, test } from 'bun:test';
@@ -11,6 +11,7 @@ import { closeDialog, openCircle, readLines, readTabs, readUntil, waitForTabs, w
 import {
     countEngineCalls,
     findOpenFilesButton,
+    findSiteFile,
     readStoredUserFile,
     runCommand,
     startWorkbench,
@@ -200,6 +201,21 @@ test("Settings editor lists the member order settings, then the engines' setting
             'Decompiler › C#: Yield Return',
             'Decompiler › C#: Async Await',
         ],
+    };
+    expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
+}, testTimeoutMs);
+
+test("Settings editor lists the options of the site's languages in the order of the site's engines", async () => {
+    const { page } = await openWorkbench();
+    // leaves out the fake engine, which the test server adds to the site's engines
+    const engineIds: string[] = await findSiteFile(`/${engineIndexPath}`).json();
+    await startWithEngines(page, Object.fromEntries(engineIds.map(id => [id, null])));
+    await openEngineSettings(page);
+
+    const expected = {
+        sections: ['Extensions (15)', 'Decompiler (15)', 'C# (7)', 'GameMaker (4)', 'Java (2)'],
+        // the settings that the editor draws without scrolling
+        titles: ['Decompiler: Member Order', 'Decompiler: Sort Members', 'Decompiler › C#: Async Await'],
     };
     expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
 }, testTimeoutMs);

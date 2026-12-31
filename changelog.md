@@ -6,10 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
 ### Added
 
 - The order of fields, methods and other members in the Symbols view and in the C# of .NET and Unity files can be changed in the settings, which the new gear button of the Symbols view opens. You can drag the 6 groups, like fields and methods, into another order. The members of each group are sorted from A to Z or as in the file. This also applies to functions outside a class, like in Lua or C files.
-- The settings have options for the C# of .NET files, like writing async methods and lambdas as the compiler's classes or always writing this. before members. There are also options for Java, like the line length, and for GameMaker, like the place of each {.
+- The settings have options for the C# of .NET files, like writing async methods and lambdas as the compiler's classes or always writing `this.` before members. There are also options for Java, like the line length, and for GameMaker, like the place of each `{`.
 
 ### Changed
 
@@ -288,7 +290,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 - A native engine that opens ELF, PE and Mach-O programs and libraries with Rizin and Ghidra's decompiler and shows their functions and classes as C. It also reads a PE file's PDB file for names and types and finds the classes of stripped files through their RTTI.
 - A privacy notice about what stays in your browser and what the server keeps.
 
-[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.3...HEAD
+[Unreleased]: https://github.com/ero-qt/decomp.loter.dev/compare/1.9.0...HEAD
+[1.9.0]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.3...1.9.0
 [1.8.3]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.2...1.8.3
 [1.8.2]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.1...1.8.2
 [1.8.1]: https://github.com/ero-qt/decomp.loter.dev/compare/1.8.0...1.8.1

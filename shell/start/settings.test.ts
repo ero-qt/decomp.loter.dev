@@ -38,6 +38,14 @@ const lineSettings: SettingsSection = {
     properties: { lineLength: { type: 'integer', default: 160, description: 'The line length.' } },
 };
 
+const versionSettings: SettingsSection = {
+    id: 'versions',
+    title: 'Versions',
+    properties: {
+        languageVersion: { type: 'string', default: 'C# 9', enum: ['C# 8', 'C# 9', 'C# 10'], description: 'The version of C#.' },
+    },
+};
+
 // serves an engine that writes the values of its settings into the document of the class `Settings`
 function serveSettingsEngine() {
     let settings = '';
@@ -107,6 +115,21 @@ function createConfiguration(stored: Record<string, unknown>) {
     return { configuration, reportChange: () => listeners.forEach(listen => listen()) };
 }
 
+// configures an engine that has the settings and returns the values that the engine got
+function configureWithStored(settings: SettingsSection, stored: Record<string, unknown>) {
+    const calls: Record<string, unknown>[] = [];
+    const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push(values) };
+
+    configureEngines(
+        [{ manifest: { ...fakeManifest, settings }, engine: engine as Engine }],
+        createConfiguration(stored).configuration,
+        { files: [], refreshFiles: () => undefined },
+        { readFilesAgain: () => undefined },
+    );
+
+    return calls;
+}
+
 // opens the Settings editor with only the decompiler's settings
 async function openEngineSettings(page: Page) {
     await openSettings(page);
@@ -122,18 +145,34 @@ async function readSettings(page: Page, editor = page.getByRole('dialog', { name
     };
 }
 
+// opens the document with the values that the engine of `serveSettingsEngine` got
+async function openSettingsDocument(page: Page, fileName: string) {
+    await dropFiles(page, { [fileName]: '' });
+    await expandRows(page, fileName);
+    await findRow(page, 'Settings').click();
+}
+
+async function expectSettings(page: Page, values: Record<string, unknown>) {
+    const lines = [`Settings ${JSON.stringify(values)}`, ''];
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+}
+
 // opens the document of an engine that writes the values of its integer setting and waits for the default
 async function openLineSettingsDocument(page: Page) {
     await startWithEngines(page, { lines: { extensions: ['.lines'], settings: lineSettings, serve: serveSettingsEngine } });
-    await dropFiles(page, { 'text.lines': '' });
-    await expandRows(page, 'text.lines');
-    await findRow(page, 'Settings').click();
+    await openSettingsDocument(page, 'text.lines');
     await expectLineLength(page, 160);
 }
 
 async function expectLineLength(page: Page, lineLength: number) {
-    const lines = [`Settings {"lineLength":${lineLength}}`, ''];
-    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    await expectSettings(page, { lineLength });
+}
+
+// opens the document of an engine that writes the value of its string setting and waits for the default
+async function openVersionSettingsDocument(page: Page) {
+    await startWithEngines(page, { versions: { extensions: ['.versions'], settings: versionSettings, serve: serveSettingsEngine } });
+    await openSettingsDocument(page, 'text.versions');
+    await expectSettings(page, { languageVersion: 'C# 9' });
 }
 
 // opens the Settings editor with a query that only finds the font size
@@ -368,6 +407,44 @@ test.each(['80.5', '"80"'])("an integer setting changed to %s in settings.json c
     await expectLineLength(page, 160);
 }, testTimeoutMs);
 
+test('a value picked from the dropdown of a string setting reaches the engine and stays after a reload', async () => {
+    const { page } = await openWorkbench();
+    // makes room for the whole setting because the Settings editor otherwise scrolls to it, which closes the dropdown
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await openVersionSettingsDocument(page);
+
+    await openEngineSettings(page);
+    await page.locator('.setting-item').filter({ hasText: 'Decompiler › Versions: Language Version' }).getByRole('combobox').click();
+    const options = page.locator('.select-box-dropdown-list-container .option-text');
+    const values = ['C# 8', 'C# 9', 'C# 10'];
+    expect(await readUntil(() => options.allTextContents(), values)).toEqual(values);
+    await options.filter({ hasText: 'C# 10' }).click();
+    // only reloads after the workbench stored the value because the editor writes it after a short delay
+    const storedText = '"decompiler.versions.languageVersion": "C# 10"';
+    await readUntil(async () => (await readStoredUserFile(page, '/User/settings.json'))?.includes(storedText) ?? false, true);
+    await closeDialog(page);
+    await expectSettings(page, { languageVersion: 'C# 10' });
+
+    await page.reload();
+    await findOpenFilesButton(page).waitFor();
+    await openSettingsDocument(page, 'text.versions');
+
+    await expectSettings(page, { languageVersion: 'C# 10' });
+}, testTimeoutMs);
+
+test("a string setting changed in settings.json to a value that isn't in the list counts as the setting's default", async () => {
+    const { page } = await openWorkbench();
+    await openVersionSettingsDocument(page);
+    await writeSettings(page, '"decompiler.versions.languageVersion": "C# 10"');
+    await closeDialog(page);
+    await expectSettings(page, { languageVersion: 'C# 10' });
+
+    await writeSettings(page, '"decompiler.versions.languageVersion": "C# 7"');
+    await closeDialog(page);
+
+    await expectSettings(page, { languageVersion: 'C# 9' });
+}, testTimeoutMs);
+
 test('a setting with # in its key, changed in settings.json, applies to a file that opens beside an open file', async () => {
     const { page } = await openWorkbench();
     const settings: SettingsSection = { ...fakeManifest.settings!, id: 'c#', title: 'C#' };
@@ -534,6 +611,18 @@ test('an engine gets its changed settings before its files refresh, with the def
 });
 
 test.each([
+    ['C# 8', 'C# 8'],
+    ['C# 7', 'C# 9'],
+    ['c# 8', 'C# 9'],
+    [8, 'C# 9'],
+    [['C# 8'], 'C# 9'],
+    [null, 'C# 9'],
+    [undefined, 'C# 9'],
+])('an engine with a string setting gets the stored value %p as %p', (value, expected) => {
+    expect(configureWithStored(versionSettings, { 'decompiler.versions.languageVersion': value })).toEqual([{ languageVersion: expected }]);
+});
+
+test.each([
     ['80', 160],
     [80.5, 160],
     [NaN, 160],
@@ -546,18 +635,24 @@ test.each([
     [99999999999, 99999999999],
     [1e21, 1e21],
 ])('an engine with an integer setting gets the stored value %p as %p', (value, expected) => {
-    const { configuration } = createConfiguration({ 'decompiler.lines.lineLength': value });
+    expect(configureWithStored(lineSettings, { 'decompiler.lines.lineLength': value })).toEqual([{ lineLength: expected }]);
+});
+
+test("a string setting changed from its default to a value that isn't in the list doesn't configure the engine again", () => {
+    const stored: Record<string, unknown> = { 'decompiler.versions.languageVersion': 'C# 9' };
+    const { configuration, reportChange } = createConfiguration(stored);
     const calls: Record<string, unknown>[] = [];
     const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push(values) };
+    const openFiles = { files: [], refreshFiles: () => undefined };
+    const siteEngine = { manifest: { ...fakeManifest, settings: versionSettings }, engine: engine as Engine };
+    configureEngines([siteEngine], configuration, openFiles, { readFilesAgain: () => undefined });
 
-    configureEngines(
-        [{ manifest: { ...fakeManifest, settings: lineSettings }, engine: engine as Engine }],
-        configuration,
-        { files: [], refreshFiles: () => undefined },
-        { readFilesAgain: () => undefined },
-    );
+    stored['decompiler.versions.languageVersion'] = 'C# 7';
+    reportChange();
+    stored['decompiler.versions.languageVersion'] = 'C# 8';
+    reportChange();
 
-    expect(calls).toEqual([{ lineLength: expected }]);
+    expect(calls).toEqual([{ languageVersion: 'C# 9' }, { languageVersion: 'C# 8' }]);
 });
 
 test("a changed member order only reads an engine's open documents again and a changed setting of the engine refreshes its files", () => {

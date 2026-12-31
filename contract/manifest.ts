@@ -10,12 +10,10 @@ export interface View {
 }
 
 /** A setting of an engine, in the form of a property of VS Code's configuration schema. */
-export interface Setting {
-    type: 'boolean';
-    default: boolean;
+export type Setting = {
     /** The sentence below the setting's title. */
     description: string;
-}
+} & ({ type: 'boolean'; default: boolean } | { type: 'integer'; default: number });
 
 /** The settings of an engine, which the page shows as 1 section of the Settings editor. */
 export interface SettingsSection {
@@ -239,21 +237,31 @@ function refuseSameInViews(views: View[], key: 'id' | 'extension') {
     }
 }
 
+/** Returns whether a value has a setting's type. An `integer` can be any whole number, also a very large one. */
+export function isSettingValue(type: Setting['type'], value: unknown): boolean {
+    return type === 'integer' ? Number.isInteger(value) : typeof value === type;
+}
+
 function readSetting(value: unknown, name: string): Setting {
     const setting = readObject(value, `setting '${name}'`);
     refuseUnknownKeys(setting, settingKeys, `setting '${name}'`);
-    if (setting.type !== 'boolean') {
-        throw new Error(`the type of setting '${name}' isn't 'boolean'`);
+    const { type } = setting;
+    if (type !== 'boolean' && type !== 'integer') {
+        throw new Error(`the type of setting '${name}' isn't 'boolean' or 'integer'`);
     }
     if (name === 'memberOrder') {
         throw new Error("setting 'memberOrder' has the same name as the page's member order");
     }
 
+    if (!isSettingValue(type, setting.default)) {
+        throw new Error(`the default of setting '${name}' isn't a ${type === 'integer' ? 'whole number' : 'boolean'}`);
+    }
+
     return {
-        type: setting.type,
-        default: readBoolean(setting.default, `the default of setting '${name}'`),
+        type,
+        default: setting.default,
         description: readString(setting.description, `the description of setting '${name}'`),
-    };
+    } as Setting;
 }
 
 function readSettingsSection(value: unknown): SettingsSection {

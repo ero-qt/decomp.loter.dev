@@ -247,6 +247,21 @@ test("createEngine doesn't find a symbol outside the open files for an engine wi
     expect(await handlers.resolve('|other', signal)).toEqual(ok(null));
 });
 
+test('createEngine passes the settings to the part that takes them and only has `configure` with that part', async () => {
+    const calls: unknown[] = [];
+    const handlers = createTextHandlers([], {
+        configure(values) {
+            calls.push(values);
+
+            return ok(undefined);
+        },
+    });
+
+    expect(await handlers.configure?.({ shout: true }, signal)).toEqual(ok(undefined));
+    expect(calls).toEqual([{ shout: true }]);
+    expect(createTextHandlers()).not.toHaveProperty('configure');
+});
+
 test("createEngine throws for a text that isn't a target after it refuses an unknown view", async () => {
     const handlers = await openFiles();
 

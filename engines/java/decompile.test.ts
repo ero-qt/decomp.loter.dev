@@ -6,10 +6,12 @@ import { findDocumentRow, readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, mock, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { fixture } from './fixture';
+import { createJavaHandlers } from './handlers';
 import { useJavaEngine } from './testing';
 import * as tokens from './tokens';
 
 const connect = useJavaEngine();
+const defaultSettings = { hideEmptySuper: true, lineLength: 160 };
 setDefaultTimeout(60000);
 
 interface OpenJar {
@@ -36,29 +38,117 @@ function isDeclaration(token: Token | undefined): boolean {
     return token !== undefined && modifiersOf(token.flags).includes('declaration');
 }
 
-test("java engine's documents declare every row of both fixture JARs", async () => {
-    const engine = connect();
-    const missing: string[] = [];
-    for (const file of [fixture.file, fixture.linked.file]) {
-        const { fileId, rows } = await openJar(engine, file);
-        const documents = new Map<number, Token[]>();
-        for (const [index, row] of rows.entries()) {
-            const documentIndex = findDocumentRow(rows, index);
-            if (documentIndex === undefined) {
-                continue;
-            }
-            if (!documents.has(documentIndex)) {
-                documents.set(documentIndex, readTokens(await engine.read(fileId, rows[documentIndex].key, 'java')));
-            }
+// reads the document of every class of an open file and lists the rows that the documents don't declare
+async function readDocuments(engine: Engine, fileId: number) {
+    const rows = readRows(await engine.list(fileId));
+    const documents = new Map<number, Document>();
+    const undeclared: string[] = [];
+    for (const [index, row] of rows.entries()) {
+        const documentIndex = findDocumentRow(rows, index);
+        if (documentIndex === undefined) {
+            continue;
+        }
+        if (!documents.has(documentIndex)) {
+            documents.set(documentIndex, await engine.read(fileId, rows[documentIndex].key, 'java'));
+        }
 
-            const target = formatTarget({ fileId, key: row.key });
-            if (!documents.get(documentIndex)!.some(token => token.target === target && isDeclaration(token))) {
-                missing.push(`${file.name} ${row.name}${row.detail}`);
-            }
+        const target = formatTarget({ fileId, key: row.key });
+        if (!readTokens(documents.get(documentIndex)!).some(token => token.target === target && isDeclaration(token))) {
+            undeclared.push(`${row.name}${row.detail}`);
         }
     }
 
-    expect(missing).toEqual([]);
+    return { rows, documents: [...documents.values()], undeclared };
+}
+
+test("java engine's documents declare every row of both fixture JARs", async () => {
+    const engine = connect();
+    for (const file of [fixture.file, fixture.linked.file]) {
+        expect((await readDocuments(engine, await engine.open(file.name, file))).undeclared).toEqual([]);
+    }
+});
+
+test.each([
+    [{ hideEmptySuper: false }, '    public Main() {\n    }\n', '    public Main() {\n        super();\n    }\n'],
+    [{ lineLength: 40 }, 'return shape.area() > 10.0 ? "large" : "small";\n', 'return shape.area() > 10.0\n            ? "large"\n'],
+])('java engine writes the Java of the open files with %j, still declares every row and writes the defaults after a change back', async (
+    changed,
+    defaultText,
+    changedText,
+) => {
+    const engine = connect();
+    const main = await openJar(engine, fixture.file);
+    const shapes = await openJar(engine, fixture.linked.file);
+    const fileIds = [main.fileId, shapes.fileId];
+    const readAll = () => Promise.all(fileIds.map(fileId => readDocuments(engine, fileId)));
+    const before = await readAll();
+    const { text } = await main.read('drawing.Main');
+    expect(text).toContain(defaultText);
+    expect(text).not.toContain(changedText);
+
+    await engine.configure({ ...defaultSettings, ...changed });
+
+    const after = await readAll();
+    expect((await main.read('drawing.Main')).text).toContain(changedText);
+    expect(after.map(({ undeclared }) => undeclared)).toEqual([[], []]);
+    expect(after.map(({ rows }) => rows)).toEqual(before.map(({ rows }) => rows));
+
+    await engine.configure(defaultSettings);
+
+    expect(await readAll()).toEqual(before);
+});
+
+test('java engine only moves the line breaks and still declares every row for any whole number as the line length', async () => {
+    const engine = connect();
+    const { fileId } = await openJar(engine, fixture.file);
+    const readWithLength = async (lineLength: number) => {
+        await engine.configure({ ...defaultSettings, lineLength });
+        const { documents, undeclared } = await readDocuments(engine, fileId);
+        const code = documents.map(({ text }) => text.replaceAll(/\s/g, ''));
+        const words = documents.map(document => readTokens(document).map(({ start, length, kind, flags, target }) => {
+            return [document.text.slice(start, start + length), kind, flags, target];
+        }));
+
+        return { code, words, locals: documents.map(({ locals }) => locals), undeclared };
+    };
+    const expected = await readWithLength(160);
+    expect(expected.undeclared).toEqual([]);
+
+    for (const lineLength of [1, 0, -5, 2 ** 31 - 1, 2 ** 31, 99999999999, 1e21]) {
+        expect(await readWithLength(lineLength)).toEqual(expected);
+    }
+});
+
+test('java engine writes the same bytecode after each setting changes', async () => {
+    const engine = connect();
+    const { fileId, rows } = await openJar(engine, fixture.file);
+    const { key } = findRow(rows, 'drawing.Main', fixture.file.name);
+    const [java, bytecode] = [await engine.read(fileId, key, 'java'), await engine.read(fileId, key, 'bytecode')];
+
+    await engine.configure({ hideEmptySuper: false, lineLength: 40 });
+
+    expect(await engine.read(fileId, key, 'java')).not.toEqual(java);
+    expect(await engine.read(fileId, key, 'bytecode')).toEqual(bytecode);
+});
+
+test('changed settings apply to the first Java document and end with the handlers that got them', async () => {
+    const { signal } = new AbortController();
+    const readMain = async (handlers: ReturnType<typeof createJavaHandlers>) => {
+        await handlers.open(1, fixture.file.name, fixture.file, signal);
+        const { key } = findRow(readRows((await handlers.list(1, signal)).value!), 'drawing.Main', fixture.file.name);
+
+        return (await handlers.read(1, key, 'java', signal)).value!.text;
+    };
+    const changed = createJavaHandlers();
+    await changed.configure?.({ hideEmptySuper: false, lineLength: 40 }, signal);
+
+    const changedText = await readMain(changed);
+    const defaultText = await readMain(createJavaHandlers());
+
+    expect(changedText).toContain('super();');
+    expect(changedText).toContain('return shape.area() > 10.0\n');
+    expect(defaultText).not.toContain('super();');
+    expect(defaultText).toContain('return shape.area() > 10.0 ? "large" : "small";\n');
 });
 
 test('java engine writes records, sealed interfaces, pattern switches and anonymous classes', async () => {

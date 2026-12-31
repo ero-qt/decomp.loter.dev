@@ -1,5 +1,5 @@
 import type { SettingValues } from '#contract/engine';
-import type { Manifest, SettingsSection } from '#contract/manifest';
+import { isSettingValue, type Manifest, type SettingsSection } from '#contract/manifest';
 import { defaultMemberOrder, memberGroups, type MemberOrder } from '#contract/rows';
 import type { workspace } from 'vscode';
 import type { RowDocuments } from '../documents/documents';
@@ -71,7 +71,7 @@ function readValues(section: SettingsSection, configuration: Configuration): Rec
 
         // takes the default from the manifest because a value in `settings.json` can be of another type and because the
         // workbench doesn't have the defaults yet when the page starts
-        return [name, typeof value === setting.type ? value : setting.default];
+        return [name, isSettingValue(setting.type, value) ? value : setting.default];
     }));
 }
 

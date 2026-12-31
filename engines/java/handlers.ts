@@ -5,7 +5,7 @@ import { loadOnce, loadPart } from '../shared/loading';
 import { toHex } from '../shared/magic';
 import { createRefusals } from '../shared/refusals';
 import { findClassEntry } from '../shared/zip';
-import { writeJava } from './decompile';
+import { type JavaSettings, writeJava } from './decompile';
 import { describeOutside, describeRow, resolveOutside } from './describe';
 import { type JavaFile, readFile } from './files';
 import manifest from './manifest.json' with { type: 'json' };
@@ -32,6 +32,9 @@ const loadBytecode = loadOnce(() => loadPart(() => import('./bytecode'), 'its di
 
 const refusals = createRefusals('Java');
 
+const { hideEmptySuper, lineLength } = manifest.settings.properties;
+const defaultSettings: JavaSettings = { hideEmptySuper: hideEmptySuper.default, lineLength: lineLength.default };
+
 // checks the major version because a fat Mach-O file starts like a class file but has a small count of architectures
 // where a class file has its major version
 function claimsClass(file: Blob, start: Uint8Array): boolean {
@@ -43,6 +46,7 @@ function claimsClass(file: Blob, start: Uint8Array): boolean {
 /** Returns the Java engine's handlers, which keep the open files in memory. */
 export function createJavaHandlers(): EngineHandlers {
     const files = new Map<number, OpenFile>();
+    let settings = defaultSettings;
 
     return createEngine({
         refusals,
@@ -78,9 +82,14 @@ export function createJavaHandlers(): EngineHandlers {
                 throw error;
             }
         },
+        configure(values) {
+            settings = { ...settings, ...values };
+
+            return ok(undefined);
+        },
         async read({ fileId, file, row: { key } }, view, signal) {
             if (view !== 'bytecode') {
-                return writeJava(files, fileId, file.rowKeys[key], signal);
+                return writeJava(files, fileId, file.rowKeys[key], settings, signal);
             }
 
             const { writeBytecode } = await loadBytecode();

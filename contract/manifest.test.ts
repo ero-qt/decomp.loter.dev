@@ -12,7 +12,8 @@ const manifest = {
 };
 
 const asyncAwait: Setting = { type: 'boolean', default: true, description: 'Decompile async methods.' };
-const settings = { id: 'c#', title: 'C#', properties: { asyncAwait } };
+const lineLength: Setting = { type: 'integer', default: 160, description: 'The line length.' };
+const settings = { id: 'c#', title: 'C#', properties: { asyncAwait, lineLength } };
 
 test('readManifest returns a manifest that follows the rules', () => {
     expect(readManifest(manifest)).toEqual(manifest);
@@ -82,6 +83,21 @@ test("readManifest returns an engine's settings and refuses a setting whose defa
     expect(readManifest({ ...manifest, settings }).settings).toEqual(settings);
     expect(readManifest(manifest).settings).toBeUndefined();
     expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("the default of setting 'asyncAwait' isn't a boolean");
+    for (const value of [1.5, Number.NaN, Infinity, '160', true]) {
+        const properties = { lineLength: { ...lineLength, default: value } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+            "the default of setting 'lineLength' isn't a whole number",
+        );
+    }
+});
+
+test('readManifest returns an integer setting with any whole number as its default', () => {
+    for (const value of [0, -5, 2 ** 31, 2 ** 53, 1e21]) {
+        const properties = { lineLength: { ...lineLength, default: value } };
+
+        expect(readManifest({ ...manifest, settings: { ...settings, properties } }).settings?.properties).toEqual(properties);
+    }
 });
 
 test("readManifest keeps the settings' names, defaults and order", () => {
@@ -91,6 +107,7 @@ test("readManifest keeps the settings' names, defaults and order", () => {
         "properties": {
             "usings": { "type": "boolean", "default": false, "description": "Write usings." },
             "__proto__": { "type": "boolean", "default": true, "description": "Write prototypes." },
+            "lineLength": { "type": "integer", "default": 0, "description": "The line length." },
             "asyncAwait": { "type": "boolean", "default": false, "description": "" }
         }
     }`;
@@ -110,6 +127,13 @@ test("readManifest refuses a setting without a default and puts the setting's na
 
         expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("the default of setting 'usings' isn't a boolean");
     }
+    for (const value of [undefined, null]) {
+        const properties = { asyncAwait, width: { ...lineLength, default: value } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+            "the default of setting 'width' isn't a whole number",
+        );
+    }
 });
 
 test("readManifest refuses a setting with the name of the page's member order", () => {
@@ -120,12 +144,12 @@ test("readManifest refuses a setting with the name of the page's member order", 
     );
 });
 
-test("readManifest refuses a setting whose type isn't boolean", () => {
-    for (const type of ['string', undefined]) {
+test("readManifest refuses a setting whose type isn't boolean or integer", () => {
+    for (const type of ['string', 'number', undefined]) {
         const properties = { asyncAwait: { ...asyncAwait, type } };
 
         expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
-            "the type of setting 'asyncAwait' isn't 'boolean'",
+            "the type of setting 'asyncAwait' isn't 'boolean' or 'integer'",
         );
     }
 });

@@ -2,6 +2,7 @@ import type { Engine } from '#contract/engine';
 import { fakeManifest } from '#contract/fake';
 import type { SettingsSection } from '#contract/manifest';
 import { defaultMemberOrder, type MemberOrder } from '#contract/rows';
+import type { WorkerRequest } from '#contract/serve';
 import { expect, spyOn, test } from 'bun:test';
 import type { Page } from 'playwright';
 import type { workspace } from 'vscode';
@@ -30,6 +31,40 @@ const csharpSettings: SettingsSection = {
     },
 };
 
+const lineSettings: SettingsSection = {
+    id: 'lines',
+    title: 'Lines',
+    properties: { lineLength: { type: 'integer', default: 160, description: 'The line length.' } },
+};
+
+// serves an engine that writes the values of its settings into the document of the class `Settings`
+function serveSettingsEngine() {
+    let settings = '';
+
+    onmessage = function ({ data }: MessageEvent<WorkerRequest>) {
+        // ignores a cancel message because the engine finishes each call
+        if ('cancel' in data) {
+            return;
+        }
+        if (data.method === 'configure') {
+            settings = JSON.stringify(data.args[0]);
+        }
+
+        // method -> the method's value
+        const values: Record<string, unknown> = {
+            claims: true,
+            // the class `Settings` with the modifier `document`
+            list: { values: new Int32Array([1, 32, -1, 1, 0]), names: ['Settings'], details: [''], note: '', missingFiles: [] },
+            // the token `Settings` with the kind `class` and the modifier `declaration`
+            read: { text: `Settings ${settings}\n`, tokens: new Int32Array([0, 8, 1, 16, 0]), targets: ['1:1'], locals: [] },
+            listStrings: [],
+        };
+        postMessage({ reply: { value: values[data.method] } });
+    };
+
+    postMessage({ ready: true });
+}
+
 // the member order settings and the fake engine's setting
 const decompilerSettings = {
     sections: ['Extensions (3)', 'Decompiler (3)', 'Fake (1)'],
@@ -44,6 +79,14 @@ function findFontSizeSetting(page: Page) {
 
 function findFontSizeInput(page: Page) {
     return findFontSizeSetting(page).locator('input').first();
+}
+
+// opens the workbench with only the fake engine because the Settings editor also shows the settings of other engines
+async function openWithFakeEngine() {
+    const opened = await openWorkbench();
+    await startWithEngines(opened.page, { fake: null });
+
+    return opened;
 }
 
 async function openSettings(page: Page) {
@@ -76,6 +119,20 @@ async function readSettings(page: Page, editor = page.getByRole('dialog', { name
         sections: await editor.locator('.settings-toc-container .monaco-list-row').allTextContents(),
         titles: await editor.locator('.setting-item-title').allTextContents(),
     };
+}
+
+// opens the document of an engine that writes the values of its integer setting and waits for the default
+async function openLineSettingsDocument(page: Page) {
+    await startWithEngines(page, { lines: { extensions: ['.lines'], settings: lineSettings, serve: serveSettingsEngine } });
+    await dropFiles(page, { 'text.lines': '' });
+    await expandRows(page, 'text.lines');
+    await findRow(page, 'Settings').click();
+    await expectLineLength(page, 160);
+}
+
+async function expectLineLength(page: Page, lineLength: number) {
+    const lines = [`Settings {"lineLength":${lineLength}}`, ''];
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
 }
 
 // opens the Settings editor with a query that only finds the font size
@@ -160,7 +217,7 @@ test('Settings editor only lists the member order settings when no engine has se
 }, testTimeoutMs);
 
 test("gear button of the Symbols view opens the Settings editor with only the decompiler's settings", async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
 
     await clickGearButton(page);
 
@@ -168,7 +225,7 @@ test("gear button of the Symbols view opens the Settings editor with only the de
 }, testTimeoutMs);
 
 test("gear button shows the decompiler's settings after the Settings editor closed with another query", async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     await openFontSizeSettings(page);
     await closeDialog(page);
 
@@ -178,7 +235,7 @@ test("gear button shows the decompiler's settings after the Settings editor clos
 }, testTimeoutMs);
 
 test("Preferences: Open Decompiler Settings shows the decompiler's settings beside a tab of the Settings editor with another query", async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     await openFontSizeSettings(page);
     await page.getByRole('button', { name: 'Open Modal Editor in Main Window' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -189,7 +246,7 @@ test("Preferences: Open Decompiler Settings shows the decompiler's settings besi
 }, testTimeoutMs);
 
 test("gear button shows the decompiler's settings in the open tab of the Settings editor with another query", async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     // hides the status bar too because the test then sees when the workbench applied the settings
     await writeSettings(page, '"workbench.editor.useModal": "off", "workbench.statusBar.visible": false');
     await page.locator('[id="workbench.parts.statusbar"]').waitFor({ state: 'hidden' });
@@ -226,7 +283,7 @@ test('gear button stands between the search button and Collapse All, also with a
 }, testTimeoutMs);
 
 test('a changed setting applies to a file that opens after it', async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     await turnOnShout(page);
     await page.keyboard.press('Escape');
     await openCircle(page, drawing, 'Area');
@@ -236,7 +293,7 @@ test('a changed setting applies to a file that opens after it', async () => {
 }, testTimeoutMs);
 
 test('a changed setting writes the open document again and keeps the expanded rows', async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     await openCircle(page, drawing, 'Area');
     const lines = ['public class Circle', '    public method Area', ''];
     expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
@@ -254,7 +311,7 @@ test('a changed setting writes the open document again and keeps the expanded ro
 }, testTimeoutMs);
 
 test('a setting stays after a reload and applies to the first file', async () => {
-    const { page } = await openWorkbench();
+    const { page } = await openWithFakeEngine();
     await turnOnShout(page);
     await page.reload();
     await findOpenFilesButton(page).waitFor();
@@ -262,6 +319,37 @@ test('a setting stays after a reload and applies to the first file', async () =>
 
     const expected = ['public class CIRCLE', '    public method AREA', ''];
     expect(await readUntil(() => readLines(page), expected)).toEqual(expected);
+}, testTimeoutMs);
+
+test('a number typed into the Settings editor reaches the engine of an integer setting', async () => {
+    const { page } = await openWorkbench();
+    await openLineSettingsDocument(page);
+
+    await openEngineSettings(page);
+    const input = page.locator('.setting-item').filter({ hasText: 'Decompiler › Lines: Line Length' }).getByRole('spinbutton');
+    expect(await input.inputValue()).toBe('160');
+    // types without a delay because the engine has to get the whole number when the keys come faster than its calls
+    await input.fill('');
+    await input.pressSequentially('8012');
+    // only closes the editor after the workbench stored the number because the editor writes it after a short delay
+    const isStored = async () => (await readStoredUserFile(page, '/User/settings.json'))?.includes('"decompiler.lines.lineLength": 8012') ?? false;
+    await readUntil(isStored, true);
+    await closeDialog(page);
+
+    await expectLineLength(page, 8012);
+}, testTimeoutMs);
+
+test.each(['80.5', '"80"'])("an integer setting changed to %s in settings.json counts as the setting's default", async value => {
+    const { page } = await openWorkbench();
+    await openLineSettingsDocument(page);
+    await writeSettings(page, '"decompiler.lines.lineLength": 80');
+    await closeDialog(page);
+    await expectLineLength(page, 80);
+
+    await writeSettings(page, `"decompiler.lines.lineLength": ${value}`);
+    await closeDialog(page);
+
+    await expectLineLength(page, 160);
 }, testTimeoutMs);
 
 test('a setting with # in its key, changed in settings.json, applies to a file that opens beside an open file', async () => {
@@ -427,6 +515,33 @@ test('an engine gets its changed settings before its files refresh, with the def
     reportChange();
 
     expect(calls).toEqual([['csharp', { yieldReturn: true, asyncAwait: false }], ['csharp', 'refresh']]);
+});
+
+test.each([
+    ['80', 160],
+    [80.5, 160],
+    [NaN, 160],
+    [Infinity, 160],
+    [true, 160],
+    [null, 160],
+    [[80], 160],
+    [0, 0],
+    [-5, -5],
+    [99999999999, 99999999999],
+    [1e21, 1e21],
+])('an engine with an integer setting gets the stored value %p as %p', (value, expected) => {
+    const { configuration } = createConfiguration({ 'decompiler.lines.lineLength': value });
+    const calls: Record<string, unknown>[] = [];
+    const engine: Pick<Engine, 'configure'> = { configure: async values => void calls.push(values) };
+
+    configureEngines(
+        [{ manifest: { ...fakeManifest, settings: lineSettings }, engine: engine as Engine }],
+        configuration,
+        { files: [], refreshFiles: () => undefined },
+        { readFilesAgain: () => undefined },
+    );
+
+    expect(calls).toEqual([{ lineLength: expected }]);
 });
 
 test("a changed member order only reads an engine's open documents again and a changed setting of the engine refreshes its files", () => {

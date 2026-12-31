@@ -30,13 +30,18 @@ export async function readFixture(name: string): Promise<File> {
 /**
  * Compiles C# text into an assembly at a path below the tests' folder without `.dll`, like `old/Facade`, with the
  * assemblies at more such paths as references. The assembly's name is the path's last part. A debug build leaves the IL
- * unoptimized.
+ * unoptimized. The features are those of `CompileOptions`.
  */
-export async function compileAssembly(path: string, text: string, references: string[] = [], { isDebug = false } = {}): Promise<File> {
+export async function compileAssembly(
+    path: string,
+    text: string,
+    references: string[] = [],
+    { isDebug = false, features = [] as string[] } = {},
+): Promise<File> {
     const dotnet = requireTool(['dotnet'], 'the .NET SDK 11', 'compile assemblies with it');
 
     const referencePaths = references.map(reference => join(testFolder, `${reference}.dll`));
-    const options = { references: referencePaths, isOptimized: !isDebug };
+    const options = { references: referencePaths, isOptimized: !isDebug, features };
     const assembly = await compileText(dotnet, join(testFolder, dirname(path)), basename(path), text, options);
 
     return new File([await Bun.file(assembly).bytes()], `${basename(path)}.dll`);

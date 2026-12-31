@@ -37,11 +37,12 @@ internal sealed partial class Session
     // needs it
     private readonly Dictionary<int, DecompilerTypeSystem> _typeSystems = [];
 
-    // file id -> the rows of the file, listed on the first call that needs them and dropped with the type systems
+    // file id -> the rows of the file, listed on the first call that needs them and dropped with the type systems or by
+    // a setting that changes which types and members C# declares
     private readonly Dictionary<int, Rows> _rows = [];
 
-    // file id -> the missing files of the file, found on the first call that needs them and dropped with the type
-    // systems, because a hover over each symbol outside the open files looks them up
+    // file id -> the missing files of the file, found on the first call that needs them and dropped when the open files
+    // change, because a hover over each symbol outside the open files looks them up
     private readonly Dictionary<int, FoundMissingFiles> _missingFiles = [];
 
     // file id -> whether the scans of the file's method bodies and strings stop at their limits, which only the file's
@@ -49,6 +50,45 @@ internal sealed partial class Session
     private readonly Dictionary<int, (bool IsScanCut, bool AreStringsCut)> _cuts = [];
 
     private readonly Cancellation _cancellation = new();
+
+    /// <summary>
+    ///     Changes the settings and drops the state of the open files that was built with other values.
+    /// </summary>
+    public void Configure(
+        bool asyncAwait,
+        bool yieldReturn,
+        bool anonymousMethods,
+        bool queryExpressions,
+        bool alwaysUseBraces,
+        bool alwaysQualifyMemberReferences,
+        bool alwaysShowEnumMemberValues)
+    {
+        bool changesTypeSystems = asyncAwait != _settings.AsyncAwait;
+        bool changesRows = changesTypeSystems
+            || yieldReturn != _settings.YieldReturn
+            || anonymousMethods != _settings.AnonymousMethods;
+
+        _settings.AsyncAwait = asyncAwait;
+        _settings.AsyncEnumerator = asyncAwait;
+        _settings.YieldReturn = yieldReturn;
+        _settings.AnonymousMethods = anonymousMethods;
+        _settings.QueryExpressions = queryExpressions;
+        _settings.AlwaysUseBraces = alwaysUseBraces;
+        _settings.AlwaysQualifyMemberReferences = alwaysQualifyMemberReferences;
+        _settings.AlwaysShowEnumMemberValues = alwaysShowEnumMemberValues;
+
+        // keeps the type systems for the other settings because the type system of a large assembly takes seconds to
+        // build
+        if (changesTypeSystems)
+        {
+            _typeSystems.Clear();
+        }
+
+        if (changesRows)
+        {
+            _rows.Clear();
+        }
+    }
 
     /// <summary>
     ///     Reads an assembly and keeps it under the file id.

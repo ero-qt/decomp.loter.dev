@@ -23,6 +23,29 @@ public static partial class Exports
         _session.Reset();
     }
 
+    /// <summary>
+    ///     Changes the C# of the calls after this one by the values of the settings in the engine's manifest.
+    /// </summary>
+    [JSExport]
+    public static void Configure(
+        bool asyncAwait,
+        bool yieldReturn,
+        bool anonymousMethods,
+        bool queryExpressions,
+        bool alwaysUseBraces,
+        bool alwaysQualifyMemberReferences,
+        bool alwaysShowEnumMemberValues)
+    {
+        _session.Configure(
+            asyncAwait,
+            yieldReturn,
+            anonymousMethods,
+            queryExpressions,
+            alwaysUseBraces,
+            alwaysQualifyMemberReferences,
+            alwaysShowEnumMemberValues);
+    }
+
     [JSExport]
     public static string Open(int fileId, string name, byte[] bytes)
     {

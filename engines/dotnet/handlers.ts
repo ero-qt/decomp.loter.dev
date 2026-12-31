@@ -23,14 +23,42 @@ type ListingReply = Omit<Listing, 'values'> & { values: string };
 // the document as the C# export writes it, with the tokens in base64
 type DocumentReply = Omit<Document, 'tokens'> & { tokens: string };
 
+type Settings = Record<keyof typeof manifest.settings.properties, boolean>;
+
+const defaultSettings = Object.fromEntries(
+    Object.entries(manifest.settings.properties).map(([name, setting]) => [name, setting.default]),
+) as Settings;
+
 /**
  * Returns the .NET engine's handlers, which load the runtime with the first call that needs it, because `claims` then
- * only reads the file's headers. The handlers start with an empty runtime and the default member order because
- * `dotnet.js` loads once in a process.
+ * only reads the file's headers. The handlers start with an empty runtime and the default settings because `dotnet.js`
+ * loads once in a process.
  */
 export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>): EngineHandlers {
-    const useExports = loadExportsOnce(loadRuntime, '.NET');
+    const loadExports = loadExportsOnce(loadRuntime, '.NET');
+    let settings = defaultSettings;
+    // the settings that the runtime got last
+    let usedSettings: Settings | undefined;
     setMemberOrder(defaultMemberOrder);
+
+    // gives the runtime changed settings right before the next call because `configure` doesn't load the runtime
+    async function useExports(): Promise<DotnetExports> {
+        const exports = await loadExports();
+        if (usedSettings !== settings) {
+            usedSettings = settings;
+            exports.Configure(
+                settings.asyncAwait,
+                settings.yieldReturn,
+                settings.anonymousMethods,
+                settings.queryExpressions,
+                settings.alwaysUseBraces,
+                settings.alwaysQualifyMemberReferences,
+                settings.alwaysShowEnumMemberValues,
+            );
+        }
+
+        return exports;
+    }
 
     // cancels the export's call once the signal aborts, which the call sees at its next check, and throws the abort's
     // error for a call that stopped after the abort
@@ -67,10 +95,12 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
         provide() {
             return refusals.otherFile();
         },
-        configure({ memberOrder }) {
+        configure({ memberOrder, ...values }) {
             if (memberOrder) {
                 setMemberOrder(memberOrder);
             }
+
+            settings = { ...settings, ...values };
 
             return ok(undefined);
         },

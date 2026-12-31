@@ -5,8 +5,9 @@ import { EngineError } from '#contract/reply';
 import { defaultMemberOrder, findDocumentRow, type MemberOrder, readRows, type Row } from '#contract/rows';
 import { modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { listMemberOrders, type TypeMembers } from '../shared/testing';
+import { changeSettings, listMemberOrders, type TypeMembers } from '../shared/testing';
 import { createDotnetHandlers } from './handlers';
+import manifest from './manifest.json' with { type: 'json' };
 import { compileAssembly, findMetadataStream, loadTestRuntime, patchBytes, readFixture, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
@@ -63,36 +64,59 @@ test('C# of Painter declares the type and each of its rows', async () => {
     expect(undeclared).toEqual([]);
 });
 
-test("C# of every type of both fixture files declares each of its rows that the view csharp doesn't hide", async () => {
-    const engine = connect();
-    const missing: string[] = [];
-    for (const name of ['Drawing.dll', 'Shapes.dll']) {
-        const { fileId, rows } = await openAssembly(engine, name);
-        const documents = new Map<number, Document>();
-        for (const [index, row] of rows.entries()) {
-            const documentIndex = findDocumentRow(rows, index);
-            if (documentIndex === undefined || row.hiddenViews & 1) {
-                continue;
-            }
-            if (!documents.has(documentIndex)) {
-                documents.set(documentIndex, await engine.read(fileId, rows[documentIndex].key, 'csharp'));
-            }
-            if (!findDeclaration(documents.get(documentIndex)!, formatTarget({ fileId, key: row.key }))) {
-                missing.push(`${name} ${row.name}`);
-            }
+// reads the C# of every type of a file that has its own document in the view csharp
+async function readDocuments(engine: Engine, file: File) {
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+    const documents = new Map<Row, Document>();
+    for (const [index, row] of rows.entries()) {
+        if (findDocumentRow(rows, index) === index && !(row.hiddenViews & 1)) {
+            documents.set(row, await engine.read(fileId, row.key, 'csharp'));
         }
     }
 
-    expect(missing).toEqual([]);
+    return { fileId, rows, documents };
+}
+
+// lists the rows that the view csharp shows and whose C# doesn't declare them, and the rows that the view csharp hides
+// although a line of the C# declares them
+async function listWrongRows(engine: Engine, file: File) {
+    const { fileId, rows, documents } = await readDocuments(engine, file);
+    const rowsByTarget = new Map(rows.map(row => [formatTarget({ fileId, key: row.key }), row]));
+
+    const undeclared = rows.filter((row, index) => {
+        const documentIndex = findDocumentRow(rows, index);
+
+        return documentIndex !== undefined
+            && !(row.hiddenViews & 1)
+            && !findDeclaration(documents.get(rows[documentIndex])!, formatTarget({ fileId, key: row.key }));
+    });
+    // finds the declarations by their accessibility because a hidden row's token doesn't have the declaration modifier
+    const hidden = [...documents.values()].flatMap(document => readTokens(document).flatMap(({ target, start, length }) => {
+        const row = rowsByTarget.get(target ?? '');
+        const before = document.text.slice(document.text.lastIndexOf('\n', start) + 1, start);
+        const isDeclared = /^\t*(?:public|private|protected|internal) (?:[^=(:]|::)*$/.test(before)
+            && /^(?:[;(<\n]| [=:{])/.test(document.text.slice(start + length));
+
+        return row && isDeclared && row.hiddenViews & 1 ? [row] : [];
+    }));
+
+    return { undeclared: undeclared.map(row => row.name), hidden: hidden.map(row => row.name) };
+}
+
+test("C# of every type of both fixture files declares each of its rows that the view csharp doesn't hide", async () => {
+    const engine = connect();
+    for (const name of ['Drawing.dll', 'Shapes.dll']) {
+        const { undeclared } = await listWrongRows(engine, await readFixture(name));
+        expect(undeclared).toEqual([]);
+    }
 });
 
 // lists the members of each type of a file whose C# the engine writes, with `order` for the Symbols view
 async function listOrders(engine: Engine, file: File, order = defaultMemberOrder): Promise<TypeMembers[]> {
-    const fileId = await engine.open(file.name, file);
-    const rows = readRows(await engine.list(fileId));
-    const documentRows = rows.filter((row, index) => findDocumentRow(rows, index) === index && !(row.hiddenViews & 1));
+    const { fileId, rows, documents } = await readDocuments(engine, file);
 
-    return listMemberOrders(rows, fileId, documentRows, key => engine.read(fileId, key, 'csharp'), order);
+    return listMemberOrders(rows, fileId, [...documents.keys()], key => engine.read(fileId, key, 'csharp'), order);
 }
 
 const methodsFirst: MemberOrder['groups'] = ['methods', 'fields', 'constructors', 'properties', 'events', 'nested types'];
@@ -325,6 +349,293 @@ public class Added : IRun
         'Area', 'get_Item', 'set_Item', 'Zone', 'Able', 'Runs_Go', 'IRun.Go', 'Zoom',
     ]);
     expect(text).toMatch(/parameterized property 'Item'\.\n\tpublic int get_Item/);
+});
+
+// members with the kinds of code that the compiler writes types and methods for
+const generatedMembers = `
+    private int _count;
+    public async Task<int> WaitAsync() { await Task.Yield(); return _count; }
+    public IEnumerable<int> Steps() { yield return _count; }
+    public Func<int, int> Double() => value => value * 2;
+    public Func<int, int> Add(int added) => value => value + added;
+    public Func<int> Read() => () => _count;
+    public async Task<int> AddAsync(int added) { Func<int> add = () => _count + added; await Task.Yield(); return add() + added; }
+    public IEnumerable<int> AddSteps(int added) { Func<int> add = () => _count + added; yield return add(); yield return added; }
+    public override async Task<int> RunAsync() { await Task.Yield(); return await base.RunAsync(); }
+    public override IEnumerable<int> Run() { foreach (int value in base.Run()) yield return value; }
+    public Func<Task<int>> Later() => async () => { await Task.Yield(); return 1; };
+`;
+const generatedText = `
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+public class Base { public virtual Task<int> RunAsync() => null; public virtual IEnumerable<int> Run() => null; }
+public class Plain : Base {${generatedMembers}}
+public class Generic<T> : Base {${generatedMembers} public Func<T> Give(T item) => () => item; }
+public class Local : Base
+{${generatedMembers}
+    public int Sum(int first)
+    {
+        return AddFirst(1) + AddBoth(2, 3);
+        int AddFirst(int value) => value + first;
+        static int AddBoth(int left, int right) => left + right;
+    }
+    public async Task<int> SumAsync(int first)
+    {
+        await Task.Yield();
+        return AddFirst(1);
+        int AddFirst(int value) => value * first + value;
+    }
+    public Task<int> WaitLocalAsync(int first)
+    {
+        return AddAsync(1);
+        async Task<int> AddAsync(int value) { await Task.Yield(); return value + first; }
+    }
+    public IEnumerable<int> LocalSteps(int first)
+    {
+        return Count();
+        IEnumerable<int> Count() { yield return first; }
+    }
+    public Func<Task<int>> SumLater(int first)
+    {
+        return async () => { await Task.Yield(); return AddFirst(1) + _count; };
+        int AddFirst(int value) => value + first;
+    }
+    public Func<IEnumerable<int>> StepsLater(int first)
+    {
+        return () =>
+        {
+            return Count(1);
+            IEnumerable<int> Count(int value) { yield return value + first; }
+        };
+    }
+    public async Task<int> SumTwiceAsync(int first)
+    {
+        await Task.Yield();
+        Func<int, int> add = AddTwice;
+        return add(first);
+        static int AddTwice(int value) => AddOnce(AddOnce(value));
+        static int AddOnce(int value) => value + ReadCount();
+        [DllImport("native")] static extern int ReadCount();
+    }
+    public async Task<List<int>> AddAllAsync(List<int> items)
+    {
+        await Task.Yield();
+        return items.ConvertAll(item => AddOne(item));
+        static int AddOne(int value) => value + 1;
+    }
+    public async Task<int> AddNestedAsync(int added)
+    {
+        Func<int, Func<int>> add = value => () => value + added;
+        await Task.Yield();
+        return add(1)();
+    }
+    public async Task<int> WaitNestedAsync(int first)
+    {
+        return await AddAsync(first);
+        async Task<int> AddAsync(int value)
+        {
+            await Task.Yield();
+            return AddAll(value) + first;
+            int AddAll(int last) => last + first + value;
+        }
+    }
+    public Task<int> WaitBoth(int first)
+    {
+        Func<int> read = () => first;
+        return AddAsync(read());
+        async Task<int> AddAsync(int value) { await Task.Yield(); return value + first; }
+    }
+}
+public class Lambdas
+{
+    public Lambdas(int first)
+    {
+        Func<Task<int>> add = async () => { await Task.Yield(); return AddFirst(1); };
+        add();
+        int AddFirst(int value) => value + first;
+    }
+    public Func<Task<int>> WaitLater(int first)
+    {
+        return () => WaitAsync(first);
+        static async Task<int> WaitAsync(int value) { await Task.Yield(); return value; }
+    }
+    public Func<Task<int>> AddLater() => async () =>
+    {
+        await Task.Yield();
+        return AddOne(1);
+        static int AddOne(int value) => value + 1;
+    };
+    public IEnumerable<Func<int>> ListLater(int count)
+    {
+        for (int index = 0; index < count; index++)
+        {
+            int copy = index;
+            yield return () => copy + count;
+        }
+    }
+}
+public class Constant
+{
+    public async Task<int> ReadAsync() { await Task.Yield(); return ReadOne(); static int ReadOne() => 1; }
+}
+public class Recursive
+{
+    public async Task<int> WaitAsync(int first)
+    {
+        return await WaitFirst(first);
+        async Task<int> WaitFirst(int value) { await Task.Yield(); return await WaitSecond(value); }
+        async Task<int> WaitSecond(int value) { await Task.Yield(); return value > first ? await WaitFirst(value) : first; }
+    }
+}
+public record Card(int Suit) { public Func<int> Read() => () => Suit; }
+public class Items
+{
+    public Items Where(Func<int, bool> filter) => this;
+    public Items Select(Func<int, int> change) => this;
+}
+public class Small
+{
+    public int Limit;
+    public int Cap(int value) { if (value > Limit) return Limit; return value; }
+    public Items Find(Items items) => from item in items where item > 2 select item * 2;
+}
+public enum Mode { Off, Slow, Fast }`;
+
+const settings = manifest.settings.properties;
+type SettingName = keyof typeof settings;
+
+test.each<[string, SettingName, string, string, string]>([
+    ["an async method's state machine when async methods are off", 'asyncAwait', 'Plain', 'await global::', 'private struct <WaitAsync>d__1 '],
+    ["an iterator's class when enumerators are off", 'yieldReturn', 'Plain', 'yield return _count;', 'private sealed class <Steps>d__2 '],
+    ["a lambda's class when anonymous methods are off", 'anonymousMethods', 'Plain', '(int value) => value * 2', 'private sealed class <>c\n'],
+    ['method calls in place of a query when query expressions are off', 'queryExpressions', 'Small', 'from item in items', 'items.Where('],
+    ['an if without braces when braces are off', 'alwaysUseBraces', 'Small', '(value > Limit)\n\t\t{', '(value > Limit)\n\t\t\treturn Limit;'],
+    ['this. before members when it is always on', 'alwaysQualifyMemberReferences', 'Small', 'return Limit;', 'return this.Limit;'],
+    ['the values of an enum that counts from 0 when they are always on', 'alwaysShowEnumMemberValues', 'Mode', '\tSlow,', '\tSlow = 1,'],
+])('C# writes %s', async (_, name, path, defaultText, changedText) => {
+    const engine = connect();
+    const file = await compileAssembly('Generated', generatedText);
+    const fileId = await engine.open(file.name, file);
+    const { key } = findRow(readRows(await engine.list(fileId)), path, file.name);
+    const readText = async () => (await engine.read(fileId, key, 'csharp')).text;
+    const [csharp, il] = [await readText(), await engine.read(fileId, key, 'il')];
+    expect(csharp).toContain(defaultText);
+    expect(csharp).not.toContain(changedText);
+
+    await engine.configure(changeSettings(settings, name));
+
+    const changed = await readText();
+    expect(changed).not.toContain(defaultText);
+    expect(changed).toContain(changedText);
+    expect(await engine.read(fileId, key, 'il')).toEqual(il);
+});
+
+const generatedSettings: SettingName[] = ['asyncAwait', 'yieldReturn', 'anonymousMethods'];
+
+test.each([
+    ...generatedSettings.map(name => [name, [name]] as const),
+    ['every setting for generated types', generatedSettings] as const,
+])('C# declares exactly the rows that the view csharp shows, in their order, when %s is off', async (_, names) => {
+    const files = [
+        await readFixture('Shapes.dll'),
+        await readFixture('Drawing.dll'),
+        await compileAssembly('Generated', generatedText),
+        await compileAssembly('debug/Generated', generatedText, [], { isDebug: true }),
+    ];
+    const engine = connect();
+    // has a few hidden rows with the defaults too, like a record's `ToString`, because `System.Runtime.dll` isn't open
+    const defaultRows = new Map<File, Awaited<ReturnType<typeof listWrongRows>>>();
+    for (const file of files) {
+        defaultRows.set(file, await listWrongRows(engine, file));
+    }
+    await engine.configure(changeSettings(settings, ...names));
+
+    for (const file of files) {
+        expect(await listWrongRows(engine, file)).toEqual({ undeclared: [], hidden: defaultRows.get(file)!.hidden });
+
+        const orders = await listOrders(engine, file);
+        expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+    }
+}, 60000);
+
+test('C# of an async iterator declares its state machine and the rows of its state machine when async methods are off', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Stream', `
+using System.Collections.Generic;
+using System.Threading.Tasks;
+public class Stream { public async IAsyncEnumerable<int> CountAsync() { await Task.Yield(); yield return 1; } }`);
+    await engine.configure(changeSettings(settings, 'asyncAwait'));
+
+    expect(await listWrongRows(engine, file)).toEqual({ undeclared: [], hidden: [] });
+
+    const { rows } = await readDocuments(engine, file);
+    expect(rows.filter(row => row.hiddenViews === 0).map(row => row.name)).toContain('<CountAsync>d__0');
+});
+
+test('C# and rows are the same as before a change once each setting has its default again', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Generated', generatedText);
+    const fileId = await engine.open(file.name, file);
+    const listing = await engine.list(fileId);
+    const { key } = findRow(readRows(listing), 'Plain', file.name);
+    const document = await engine.read(fileId, key, 'csharp');
+
+    for (const name of generatedSettings) {
+        await engine.configure(changeSettings(settings, name));
+        const changed = await engine.list(fileId);
+        expect(readRows(changed).map(row => row.key)).toEqual(readRows(listing).map(row => row.key));
+        expect(changed.values).not.toEqual(listing.values);
+        expect(await engine.read(fileId, key, 'csharp')).not.toEqual(document);
+
+        await engine.configure(changeSettings(settings));
+        expect(await engine.list(fileId)).toEqual(listing);
+        expect(await engine.read(fileId, key, 'csharp')).toEqual(document);
+    }
+});
+
+test('C# of a method with runtime async only has the attribute for it while async methods are off', async () => {
+    const engine = connect();
+    const text = 'using System.Threading.Tasks; public class Waiter { public async Task WaitAsync() { await Task.Yield(); } }';
+    const file = await compileAssembly('RuntimeAsync', text, [], { features: ['runtime-async=on'] });
+    const fileId = await engine.open(file.name, file);
+    const { key } = findRow(readRows(await engine.list(fileId)), 'Waiter', file.name);
+    const attribute = '[MethodImpl(';
+    const document = await engine.read(fileId, key, 'csharp');
+    expect(document.text).not.toContain(attribute);
+
+    await engine.configure(changeSettings(settings, 'asyncAwait'));
+    expect((await engine.read(fileId, key, 'csharp')).text).toContain(attribute);
+
+    await engine.configure(changeSettings(settings));
+    expect(await engine.read(fileId, key, 'csharp')).toEqual(document);
+});
+
+test("changed settings don't load the runtime, apply to the first file and end with the handlers that got them", async () => {
+    const file = await compileAssembly('Generated', generatedText);
+    const signal = new AbortController().signal;
+    let loadCount = 0;
+    const createHandlers = () => createDotnetHandlers(() => {
+        loadCount++;
+
+        return loadTestRuntime();
+    });
+    const readPlain = async (handlers: ReturnType<typeof createHandlers>) => {
+        await handlers.open(1, file.name, file, signal);
+        const { key } = findRow(readRows((await handlers.list(1, signal)).value!), 'Plain', file.name);
+
+        return (await handlers.read(1, key, 'csharp', signal)).value!.text;
+    };
+
+    const changed = createHandlers();
+    await changed.configure!(changeSettings(settings, 'yieldReturn'), signal);
+    expect(loadCount).toBe(0);
+    const changedText = await readPlain(changed);
+    const defaultText = await readPlain(createHandlers());
+
+    expect(changedText).toContain('class <Steps>d__2 ');
+    expect(defaultText).toContain('yield return _count;');
 });
 
 test("C# of Painter declares no row that the view csharp hides, like the field of the event Painted", async () => {

@@ -13,7 +13,16 @@ export interface View {
 export type Setting = {
     /** The sentence below the setting's title. */
     description: string;
-} & ({ type: 'boolean'; default: boolean } | { type: 'integer'; default: number });
+} & (
+    | { type: 'boolean'; default: boolean }
+    | { type: 'integer'; default: number }
+    | {
+        type: 'string';
+        default: string;
+        /** The values that the setting can have, which the Settings editor shows in a dropdown. */
+        enum: string[];
+    }
+);
 
 /** The settings of an engine, which the page shows as 1 section of the Settings editor. */
 export interface SettingsSection {
@@ -194,6 +203,8 @@ const viewKeys = ['id', 'title', 'extension', 'language'] as const satisfies rea
 
 const settingKeys = ['type', 'default', 'description'] as const satisfies readonly (keyof Setting)[];
 
+const stringSettingKeys = [...settingKeys, 'enum'] as const satisfies readonly (keyof Extract<Setting, { type: 'string' }>)[];
+
 const settingsSectionKeys = ['id', 'title', 'properties'] as const satisfies readonly (keyof SettingsSection)[];
 
 const manifestKeys = [
@@ -237,31 +248,47 @@ function refuseSameInViews(views: View[], key: 'id' | 'extension') {
     }
 }
 
-/** Returns whether a value has a setting's type. An `integer` can be any whole number, also a very large one. */
-export function isSettingValue(type: Setting['type'], value: unknown): boolean {
-    return type === 'integer' ? Number.isInteger(value) : typeof value === type;
+/** Returns whether a setting can have the value. An `integer` can be any whole number, also a very large one. */
+export function isSettingValue(setting: Setting, value: unknown): boolean {
+    if (setting.type === 'string') {
+        return setting.enum.includes(value as string);
+    }
+
+    return setting.type === 'integer' ? Number.isInteger(value) : typeof value === 'boolean';
+}
+
+function refuseWrongEnum(value: unknown, name: string) {
+    const values = readList(value, `the enum of setting '${name}'`).map((item, index) => readString(item, `value ${index} of setting '${name}'`));
+    if (values.length === 0) {
+        throw new Error(`setting '${name}' doesn't have a value`);
+    }
+
+    const twice = values.find((item, index) => values.indexOf(item) !== index);
+    if (twice !== undefined) {
+        throw new Error(`setting '${name}' has the value '${twice}' twice`);
+    }
 }
 
 function readSetting(value: unknown, name: string): Setting {
     const setting = readObject(value, `setting '${name}'`);
-    refuseUnknownKeys(setting, settingKeys, `setting '${name}'`);
     const { type } = setting;
-    if (type !== 'boolean' && type !== 'integer') {
-        throw new Error(`the type of setting '${name}' isn't 'boolean' or 'integer'`);
+    refuseUnknownKeys(setting, type === 'string' ? stringSettingKeys : settingKeys, `setting '${name}'`);
+    if (type !== 'boolean' && type !== 'integer' && type !== 'string') {
+        throw new Error(`the type of setting '${name}' isn't 'boolean', 'integer' or 'string'`);
     }
     if (name === 'memberOrder') {
         throw new Error("setting 'memberOrder' has the same name as the page's member order");
     }
 
-    if (!isSettingValue(type, setting.default)) {
-        throw new Error(`the default of setting '${name}' isn't a ${type === 'integer' ? 'whole number' : 'boolean'}`);
+    if (type === 'string') {
+        refuseWrongEnum(setting.enum, name);
+    }
+    if (!isSettingValue(setting as Setting, setting.default)) {
+        const expected = { boolean: 'a boolean', integer: 'a whole number', string: 'one of its values' }[type];
+        throw new Error(`the default of setting '${name}' isn't ${expected}`);
     }
 
-    return {
-        type,
-        default: setting.default,
-        description: readString(setting.description, `the description of setting '${name}'`),
-    } as Setting;
+    return { ...setting, description: readString(setting.description, `the description of setting '${name}'`) } as Setting;
 }
 
 function readSettingsSection(value: unknown): SettingsSection {

@@ -8,7 +8,7 @@ import { expect, test } from 'bun:test';
 import { changeSettings, listMemberOrders, type TypeMembers } from '../shared/testing';
 import { createDotnetHandlers } from './handlers';
 import manifest from './manifest.json' with { type: 'json' };
-import { compileAssembly, findMetadataStream, loadTestRuntime, patchBytes, readFixture, useDotnetEngine } from './testing';
+import { compileAssembly, findMetadataStream, loadTestRuntime, patchBytes, readFixture, readReferences, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
 await loadTestRuntime();
@@ -64,24 +64,33 @@ test('C# of Painter declares the type and each of its rows', async () => {
     expect(undeclared).toEqual([]);
 });
 
-// reads the C# of every type of a file that has its own document in the view csharp
-async function readDocuments(engine: Engine, file: File) {
-    const fileId = await engine.open(file.name, file);
+interface FileDocuments {
+    fileId: number;
+    rows: Row[];
+    /** The key of each row with its own document -> the C# of the row's type. */
+    documents: Map<number, Document>;
+}
+
+// reads the C# of every type of an open file that has its own document in the view csharp
+async function readDocuments(engine: Engine, fileId: number): Promise<FileDocuments> {
     const rows = readRows(await engine.list(fileId));
-    const documents = new Map<Row, Document>();
+    const documents = new Map<number, Document>();
     for (const [index, row] of rows.entries()) {
         if (findDocumentRow(rows, index) === index && !(row.hiddenViews & 1)) {
-            documents.set(row, await engine.read(fileId, row.key, 'csharp'));
+            documents.set(row.key, await engine.read(fileId, row.key, 'csharp'));
         }
     }
 
     return { fileId, rows, documents };
 }
 
+async function openDocuments(engine: Engine, file: File): Promise<FileDocuments> {
+    return readDocuments(engine, await engine.open(file.name, file));
+}
+
 // lists the rows that the view csharp shows and whose C# doesn't declare them, and the rows that the view csharp hides
 // although a line of the C# declares them
-async function listWrongRows(engine: Engine, file: File) {
-    const { fileId, rows, documents } = await readDocuments(engine, file);
+function listWrongRows({ fileId, rows, documents }: FileDocuments) {
     const rowsByTarget = new Map(rows.map(row => [formatTarget({ fileId, key: row.key }), row]));
 
     const undeclared = rows.filter((row, index) => {
@@ -89,7 +98,7 @@ async function listWrongRows(engine: Engine, file: File) {
 
         return documentIndex !== undefined
             && !(row.hiddenViews & 1)
-            && !findDeclaration(documents.get(rows[documentIndex])!, formatTarget({ fileId, key: row.key }));
+            && !findDeclaration(documents.get(rows[documentIndex].key)!, formatTarget({ fileId, key: row.key }));
     });
     // finds the declarations by their accessibility because a hidden row's token doesn't have the declaration modifier
     const hidden = [...documents.values()].flatMap(document => readTokens(document).flatMap(({ target, start, length }) => {
@@ -107,23 +116,37 @@ async function listWrongRows(engine: Engine, file: File) {
 test("C# of every type of both fixture files declares each of its rows that the view csharp doesn't hide", async () => {
     const engine = connect();
     for (const name of ['Drawing.dll', 'Shapes.dll']) {
-        const { undeclared } = await listWrongRows(engine, await readFixture(name));
+        const { undeclared } = listWrongRows(await openDocuments(engine, await readFixture(name)));
         expect(undeclared).toEqual([]);
     }
 });
 
 // lists the members of each type of a file whose C# the engine writes, with `order` for the Symbols view
-async function listOrders(engine: Engine, file: File, order = defaultMemberOrder): Promise<TypeMembers[]> {
-    const { fileId, rows, documents } = await readDocuments(engine, file);
+async function listOrders({ fileId, rows, documents }: FileDocuments, order = defaultMemberOrder): Promise<TypeMembers[]> {
+    return listMemberOrders(rows, fileId, rows.filter(row => documents.has(row.key)), async key => documents.get(key)!, order);
+}
 
-    return listMemberOrders(rows, fileId, [...documents.keys()], key => engine.read(fileId, key, 'csharp'), order);
+function openFiles(engine: Engine, files: File[]): Promise<number[]> {
+    return Promise.all(files.map(file => engine.open(file.name, file)));
+}
+
+// checks that the C# of a file declares exactly the rows that the view csharp shows, in their order, apart from the
+// names in `hidden`, and puts the label into the text of a failure
+async function expectDeclaredRows(fileDocuments: FileDocuments, label: string, hidden: string[] = []) {
+    const orders = await listOrders(fileDocuments);
+
+    expect([label, listWrongRows(fileDocuments)]).toEqual([label, { undeclared: [], hidden }]);
+    expect([label, orders.map(({ declared }) => declared)]).toEqual([label, orders.map(({ shown }) => shown)]);
 }
 
 const methodsFirst: MemberOrder['groups'] = ['methods', 'fields', 'constructors', 'properties', 'events', 'nested types'];
 
 test('C# of every type of both fixture files declares the members in the order of the Symbols view', async () => {
     const engine = connect();
-    const orders = [...await listOrders(engine, await readFixture('Drawing.dll')), ...await listOrders(engine, await readFixture('Shapes.dll'))];
+    const orders = [
+        ...await listOrders(await openDocuments(engine, await readFixture('Drawing.dll'))),
+        ...await listOrders(await openDocuments(engine, await readFixture('Shapes.dll'))),
+    ];
 
     expect(orders.map(order => order.type)).toContain('Painter');
     expect(orders.map(order => order.declared)).toEqual(orders.map(order => order.shown));
@@ -174,7 +197,7 @@ public class Mixed : ITool, IDisposable
 `;
 
 test('C# of a class with every kind of member sorts them by kind and by name, and the members of its nested types', async () => {
-    const orders = await listOrders(connect(), await compileAssembly('Mixed', mixedMembers));
+    const orders = await listOrders(await openDocuments(connect(), await compileAssembly('Mixed', mixedMembers)));
     const declaredOf = (type: string) => orders.find(order => order.type === type)?.declared;
 
     expect(declaredOf('Mixed')).toEqual([
@@ -203,7 +226,7 @@ test("C# lists a type's methods before its fields after the order changes", asyn
 
     const { text } = await engine.read(fileId, key, 'csharp');
     expect(text.indexOf(' Zoom()')).toBeLessThan(text.indexOf(' _name;'));
-    const orders = await listOrders(engine, file, order);
+    const orders = await listOrders(await openDocuments(engine, file), order);
     expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
     expect(await engine.read(fileId, key, 'il')).toEqual(il);
 
@@ -222,7 +245,7 @@ test('C# keeps the changed order after a configure without a member order', asyn
 
     await engine.configure({});
 
-    const orders = await listOrders(engine, file, order);
+    const orders = await listOrders(await openDocuments(engine, file), order);
     expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
 });
 
@@ -261,7 +284,7 @@ test('C# of every type of both fixture files and of a class with every kind of m
         await engine.configure({ memberOrder: order });
 
         for (const file of files) {
-            const orders = await listOrders(engine, file, order);
+            const orders = await listOrders(await openDocuments(engine, file), order);
 
             expect(orders.length).toBeGreaterThan(0);
             expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
@@ -282,7 +305,7 @@ test('C# of a record keeps the order of its rows when a property without a field
     const order: MemberOrder = { groups: defaultMemberOrder.groups, sort: 'file' };
     await engine.configure({ memberOrder: order });
 
-    const [card] = await listOrders(engine, file, order);
+    const [card] = await listOrders(await openDocuments(engine, file), order);
 
     expect(card.declared).toContain('Area');
     expect(card.declared).toEqual(card.shown);
@@ -313,7 +336,7 @@ test('C# sorts names with letters outside ASCII like the Symbols view', async ()
         'Maß', 'Masa', 'Æon', 'Ago', 'Œa', 'Od', 'șa', 'sb', 'ạa', 'ab', 'ıa', 'ib',
     ];
     const text = `public class Letters { ${names.map(name => `public int ${name};`).join(' ')} }`;
-    const [order] = await listOrders(connect(), await compileAssembly('Letters', text));
+    const [order] = await listOrders(await openDocuments(connect(), await compileAssembly('Letters', text)));
 
     expect(order.declared).toEqual([
         'ạa', 'ab', 'Æon', 'Ago', 'État', 'état1', 'etat2', 'ib', 'ıa', 'Łata', 'Lufa', 'Masa', 'Maß',
@@ -502,6 +525,9 @@ public class Small
     public Items Find(Items items) => from item in items where item > 2 select item * 2;
 }
 public enum Mode { Off, Slow, Fast }`;
+// compiles the text once for all tests because each compile takes seconds
+const generatedFile = await compileAssembly('Generated', generatedText);
+const generatedDebugFile = await compileAssembly('debug/Generated', generatedText, [], { isDebug: true });
 
 const settings = manifest.settings.properties;
 type SettingName = keyof typeof settings;
@@ -516,9 +542,8 @@ test.each<[string, SettingName, string, string, string]>([
     ['the values of an enum that counts from 0 when they are always on', 'alwaysShowEnumMemberValues', 'Mode', '\tSlow,', '\tSlow = 1,'],
 ])('C# writes %s', async (_, name, path, defaultText, changedText) => {
     const engine = connect();
-    const file = await compileAssembly('Generated', generatedText);
-    const fileId = await engine.open(file.name, file);
-    const { key } = findRow(readRows(await engine.list(fileId)), path, file.name);
+    const fileId = await engine.open(generatedFile.name, generatedFile);
+    const { key } = findRow(readRows(await engine.list(fileId)), path, generatedFile.name);
     const readText = async () => (await engine.read(fileId, key, 'csharp')).text;
     const [csharp, il] = [await readText(), await engine.read(fileId, key, 'il')];
     expect(csharp).toContain(defaultText);
@@ -537,26 +562,24 @@ const generatedSettings: SettingName[] = ['asyncAwait', 'yieldReturn', 'anonymou
 test.each([
     ...generatedSettings.map(name => [name, [name]] as const),
     ['every setting for generated types', generatedSettings] as const,
-])('C# declares exactly the rows that the view csharp shows, in their order, when %s is off', async (_, names) => {
+])('C# declares exactly the rows that the view csharp shows, in their order, when %s is off', async (name, names) => {
     const files = [
         await readFixture('Shapes.dll'),
         await readFixture('Drawing.dll'),
-        await compileAssembly('Generated', generatedText),
-        await compileAssembly('debug/Generated', generatedText, [], { isDebug: true }),
+        generatedFile,
+        generatedDebugFile,
     ];
     const engine = connect();
     // has a few hidden rows with the defaults too, like a record's `ToString`, because `System.Runtime.dll` isn't open
-    const defaultRows = new Map<File, Awaited<ReturnType<typeof listWrongRows>>>();
+    const defaultHidden = new Map<number, string[]>();
     for (const file of files) {
-        defaultRows.set(file, await listWrongRows(engine, file));
+        const fileDocuments = await openDocuments(engine, file);
+        defaultHidden.set(fileDocuments.fileId, listWrongRows(fileDocuments).hidden);
     }
     await engine.configure(changeSettings(settings, ...names));
 
-    for (const file of files) {
-        expect(await listWrongRows(engine, file)).toEqual({ undeclared: [], hidden: defaultRows.get(file)!.hidden });
-
-        const orders = await listOrders(engine, file);
-        expect(orders.map(({ declared }) => declared)).toEqual(orders.map(({ shown }) => shown));
+    for (const [fileId, hidden] of defaultHidden) {
+        await expectDeclaredRows(await readDocuments(engine, fileId), name, hidden);
     }
 }, 60000);
 
@@ -568,18 +591,17 @@ using System.Threading.Tasks;
 public class Stream { public async IAsyncEnumerable<int> CountAsync() { await Task.Yield(); yield return 1; } }`);
     await engine.configure(changeSettings(settings, 'asyncAwait'));
 
-    expect(await listWrongRows(engine, file)).toEqual({ undeclared: [], hidden: [] });
+    const fileDocuments = await openDocuments(engine, file);
 
-    const { rows } = await readDocuments(engine, file);
-    expect(rows.filter(row => row.hiddenViews === 0).map(row => row.name)).toContain('<CountAsync>d__0');
+    expect(listWrongRows(fileDocuments)).toEqual({ undeclared: [], hidden: [] });
+    expect(fileDocuments.rows.filter(row => row.hiddenViews === 0).map(row => row.name)).toContain('<CountAsync>d__0');
 });
 
 test('C# and rows are the same as before a change once each setting has its default again', async () => {
     const engine = connect();
-    const file = await compileAssembly('Generated', generatedText);
-    const fileId = await engine.open(file.name, file);
+    const fileId = await engine.open(generatedFile.name, generatedFile);
     const listing = await engine.list(fileId);
-    const { key } = findRow(readRows(listing), 'Plain', file.name);
+    const { key } = findRow(readRows(listing), 'Plain', generatedFile.name);
     const document = await engine.read(fileId, key, 'csharp');
 
     for (const name of generatedSettings) {
@@ -612,8 +634,446 @@ test('C# of a method with runtime async only has the attribute for it while asyn
     expect(await engine.read(fileId, key, 'csharp')).toEqual(document);
 });
 
+// a class with a member for each version of C# from 2 up whose syntax the version added
+const versionText = `
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+public class Versions
+{
+    public IEnumerable<int> Steps() { yield return 1; }
+    public int Auto { get; set; }
+    public dynamic Any() => 1;
+    public async Task<int> WaitAsync() { await Task.Yield(); return 1; }
+    public int Ready { get; }
+    public int Sum(int first) { return Add(1); int Add(int value) => value + first; }
+    public T? Read<T>() => default;
+    private protected int Hidden() => 1;
+    public void Clear<T>() where T : unmanaged { }
+    public string? Name() => null;
+    public int Size { get; init; }
+    public record struct Point(int X);
+    public required int Width;
+    public void Look(ref readonly int value) { }
+    public void Add(params ReadOnlySpan<int> values) { }
+    public int Half { get => field / 2; set => field = value; }
+}
+public record Card(int Suit);`;
+const versionFile = await compileAssembly('Versions', versionText);
+
+// the version of C# -> the text that only the version and the versions after it write for `versionText`
+const versionSyntax = new Map([
+    ['C# 14', 'field / 2'],
+    ['C# 13', 'params '],
+    ['C# 12', 'ref readonly int value'],
+    ['C# 11', 'required int Width'],
+    ['C# 10', 'record struct Point'],
+    ['C# 9', 'init;'],
+    ['C# 8', 'string? Name()'],
+    ['C# 7.3', 'where T : unmanaged'],
+    ['C# 7.2', 'private protected int Hidden()'],
+    ['C# 7.1', 'return default;'],
+    ['C# 7', 'int Add(int value)'],
+    ['C# 6', 'int Ready { get; }'],
+    ['C# 5', 'await '],
+    ['C# 4', 'public dynamic Any()'],
+    ['C# 3', 'int Auto { get; set; }'],
+    ['C# 2', 'yield return 1;'],
+]);
+
+// types with the features whose generated types and members an older version declares
+const featureText = `
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+public record Person(string Name, int Age);
+public record struct Spot(int Left, int Top);
+public class Sized(int size) { public int Read() => size; }
+public class Feed
+{
+    private int _step;
+    public async IAsyncEnumerable<int> CountAsync(int first) { await Task.Yield(); yield return first + _step; }
+    public IAsyncEnumerable<int> CountLocalAsync(int first)
+    {
+        return CountAsync();
+        async IAsyncEnumerable<int> CountAsync() { await Task.Yield(); yield return first; }
+    }
+}
+public class Locals<T>
+{
+    private int _count;
+    public int Total
+    {
+        get
+        {
+            return Add(1);
+            int Add(int value) => value + _count;
+        }
+    }
+    public event Action Changed
+    {
+        add
+        {
+            Run();
+            void Run() => value();
+        }
+        remove { }
+    }
+    public int AddStatic(int first)
+    {
+        return Add(first, 1);
+        static int Add(int left, int right) => left + right;
+    }
+    public int AddCaptured(int first)
+    {
+        return Add(1);
+        int Add(int value) => value + first + _count;
+    }
+    public Func<int> AddScopes(int first)
+    {
+        if (first > 0)
+        {
+            int last = first * 2;
+            first = AddBoth(1);
+            int AddBoth(int value) => value + last + first;
+        }
+        return () => first;
+    }
+    public int AddRecursive(int first)
+    {
+        return Add(first);
+        int Add(int value) => value > first ? value : Add(value + 1);
+    }
+    public int AddNested(int first)
+    {
+        return Add(1);
+        int Add(int value)
+        {
+            return AddBoth(2);
+            int AddBoth(int last) => last + value + first;
+        }
+    }
+    public IEnumerable<int> Steps(int first)
+    {
+        yield return Add(1);
+        yield return first;
+        int Add(int value) => value + first;
+    }
+    public IEnumerable<int> LocalSteps(int first)
+    {
+        return Count();
+        IEnumerable<int> Count() { yield return first; }
+    }
+    public Func<int, int> PassCaptured(int first)
+    {
+        return Add;
+        int Add(int value) => value + first;
+    }
+    public Func<int, int> PassStatic()
+    {
+        return AddTwice;
+        static int AddTwice(int value) => AddOnce(AddOnce(value));
+        static int AddOnce(int value) => value + 1;
+    }
+    public Func<T, T> PassGeneric(T first)
+    {
+        return Pick;
+        T Pick(T value) => value ?? first;
+    }
+    public Func<int> AddLater(int first)
+    {
+        return () => Add(1);
+        int Add(int value) => value + first;
+    }
+}`;
+
+const featureFile = await compileAssembly('Features', featureText);
+const featureDebugFile = await compileAssembly('debug/Features', featureText, [], { isDebug: true });
+
+// compiles a `dynamic` call on its own because the decompiler needs the types of .NET for it from C# 4 on, unlike for
+// the types of `featureText`, which only need them from C# 8 on
+const dynamicFile = await compileAssembly('Dynamic', 'public class Caller { public int Call(dynamic value) => value.Read(1) + value.Size; }');
+
+// the .NET assemblies whose types the decompiler needs to write records, async iterators and `dynamic` calls without
+// the compiler's members
+const referenceFiles = await readReferences(['System.Runtime.dll', 'System.Linq.Expressions.dll', 'Microsoft.CSharp.dll']);
+
+const versions = settings.languageVersion.enum;
+const firstWithoutReferences = versions.indexOf('C# 7.3');
+
+// only opens .NET for the versions that need it because its rows take seconds to list under each version
+test.each([
+    ['C# 8 and newer versions', versions.slice(0, firstWithoutReferences), [dynamicFile], referenceFiles],
+    ['C# 7.3 and older versions', versions.slice(firstWithoutReferences), [], []],
+])('C# of every type declares exactly the rows that the view csharp shows under %s', async (_, languageVersions, moreFiles, references) => {
+    const engine = connect();
+    const files = [await readFixture('Shapes.dll'), await readFixture('Drawing.dll'), generatedFile, featureFile, ...moreFiles];
+    const fileIds = await openFiles(engine, files);
+    await openFiles(engine, references);
+
+    for (const languageVersion of languageVersions) {
+        await engine.configure({ languageVersion });
+
+        for (const fileId of fileIds) {
+            await expectDeclaredRows(await readDocuments(engine, fileId), languageVersion);
+        }
+    }
+}, 240000);
+
+test('C# of a debug build declares exactly the rows that the view csharp shows under C# 6 and 4', async () => {
+    const engine = connect();
+    const fileIds = await openFiles(engine, [generatedDebugFile, featureDebugFile]);
+
+    for (const languageVersion of ['C# 6', 'C# 4']) {
+        await engine.configure({ languageVersion });
+
+        for (const fileId of fileIds) {
+            await expectDeclaredRows(await readDocuments(engine, fileId), languageVersion);
+        }
+    }
+}, 60000);
+
+// leaves C# 4 out for async methods because C# 4 doesn't have them
+test.each<[SettingName, string[]]>([
+    ['asyncAwait', ['C# 7.3', 'C# 6']],
+    ['yieldReturn', ['C# 7.3', 'C# 6', 'C# 4']],
+    ['anonymousMethods', ['C# 7.3', 'C# 6', 'C# 4']],
+])('C# declares exactly the rows that the view csharp shows when %s is off under older versions', async (name, languageVersions) => {
+    const engine = connect();
+    const fileIds = await openFiles(engine, [generatedFile, featureFile]);
+
+    for (const languageVersion of languageVersions) {
+        await engine.configure({ languageVersion, [name]: false });
+
+        for (const fileId of fileIds) {
+            await expectDeclaredRows(await readDocuments(engine, fileId), languageVersion);
+        }
+    }
+}, 120000);
+
+// lists the members of a type that the view csharp shows, in the order of the file
+function listShownMembers(rows: Row[], path: string, fileName: string): string[] {
+    const type = rows.indexOf(findRow(rows, path, fileName));
+
+    return rows.filter(row => row.parent === type && !(row.hiddenViews & 1)).map(row => row.name);
+}
+
+test.each([
+    ['the call sites of a dynamic call', 'C# 3', 'C# 4', ['C# 2', 'C# 1'], dynamicFile, 'Caller.<>o__0', ['<>p__0', '<>p__1', '<>p__2', '<>p__3']],
+    ['the state machine of an async iterator', 'C# 7.3', 'C# 8', [], featureFile, 'Feed.<CountAsync>d__1', [
+        '<>1__state',
+        '<>t__builder',
+        '<>v__promiseOfValueOrEnd',
+        '<>2__current',
+        '<>w__disposeMode',
+        '<>l__initialThreadId',
+        'first',
+        '<>3__first',
+        '<>4__this',
+        '<>u__1',
+        '<CountAsync>d__1(int)',
+        'MoveNext()',
+        'SetStateMachine(IAsyncStateMachine)',
+        'IAsyncEnumerable<int>.GetAsyncEnumerator(CancellationToken)',
+        'IAsyncEnumerator<int>.MoveNextAsync()',
+        'IValueTaskSource<bool>.GetResult(short)',
+        'IValueTaskSource<bool>.GetStatus(short)',
+        'IValueTaskSource<bool>.OnCompleted(Action<object>, object, short, ValueTaskSourceOnCompletedFlags)',
+        'IValueTaskSource.GetResult(short)',
+        'IValueTaskSource.GetStatus(short)',
+        'IValueTaskSource.OnCompleted(Action<object>, object, short, ValueTaskSourceOnCompletedFlags)',
+        'IAsyncDisposable.DisposeAsync()',
+        'IAsyncEnumerator<int>.Current',
+    ]],
+])('C# only declares %s up to %s', async (_, olderVersion, newerVersion, oldestVersions, file, path, members) => {
+    const engine = connect();
+    const fileId = await engine.open(file.name, file);
+
+    for (const languageVersion of [olderVersion, ...oldestVersions]) {
+        await engine.configure({ languageVersion });
+        const olderDocuments = await readDocuments(engine, fileId);
+        await expectDeclaredRows(olderDocuments, languageVersion);
+        expect(listShownMembers(olderDocuments.rows, path, file.name)).toEqual(members);
+    }
+
+    await engine.configure({ languageVersion: newerVersion });
+    expect(listShownMembers(readRows(await engine.list(fileId)), path, file.name)).toEqual([]);
+}, 60000);
+
+test('C# of a record declares its Deconstruct method, which has a row in the view csharp', async () => {
+    const fileDocuments = await openDocuments(connect(), generatedFile);
+
+    expect(findRow(fileDocuments.rows, 'Card.Deconstruct(int)', generatedFile.name).hiddenViews).toBe(0);
+    expect(listWrongRows(fileDocuments).undeclared).toEqual([]);
+});
+
+test('C# of a class declares the members with the CompilerGenerated attribute, which have rows in the view csharp', async () => {
+    const file = await compileAssembly('Marked', `
+using System.Runtime.CompilerServices;
+public class Marked
+{
+    [CompilerGenerated] public int Size;
+    [CompilerGenerated] public int Width { get; set; }
+    [CompilerGenerated] public void Draw() { }
+}`);
+    const fileDocuments = await openDocuments(connect(), file);
+
+    await expectDeclaredRows(fileDocuments, 'Latest');
+    for (const path of ['Marked.Size', 'Marked.Width', 'Marked.Draw()']) {
+        expect([path, findRow(fileDocuments.rows, path, file.name).hiddenViews]).toEqual([path, 0]);
+    }
+});
+
+// opens the assembly of `versionText` and returns functions that read the C# of a type and everything that a version
+// of C# can change
+async function openVersions(engine: Engine) {
+    const fileId = await engine.open(versionFile.name, versionFile);
+    const rows = readRows(await engine.list(fileId));
+    const keyOf = (path: string) => findRow(rows, path, versionFile.name).key;
+    const read = async (path: string, view = 'csharp') => engine.read(fileId, keyOf(path), view);
+
+    return {
+        read,
+        readIl: () => read('Versions', 'il'),
+        readAll: async () => ({
+            listing: await engine.list(fileId),
+            document: await read('Versions'),
+            hover: await engine.describe(formatTarget({ fileId, key: keyOf('Versions.Name()') }), 'csharp'),
+        }),
+    };
+}
+
+test('C# of a record is a class with an Equals method and a copy constructor under C# 8', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+    const copyConstructor = 'protected Card(Card original)';
+    const { text } = await read('Card');
+    expect(text).toContain('public record Card\n');
+    expect(text).not.toContain(copyConstructor);
+
+    await engine.configure({ languageVersion: 'C# 8' });
+
+    const changed = (await read('Card')).text;
+    expect(changed).toContain('public class Card');
+    expect(changed).toContain('public virtual bool Equals(Card? other)');
+    expect(changed).toContain(copyConstructor);
+});
+
+test('C# of every version in the settings only has the syntax that the version and the versions before it added', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+
+    for (const [index, languageVersion] of versions.entries()) {
+        await engine.configure({ languageVersion });
+        const { text } = await read('Versions');
+        const written = versions.filter(version => versionSyntax.has(version) && text.includes(versionSyntax.get(version)!));
+
+        expect([languageVersion, written]).toEqual([languageVersion, versions.slice(index).filter(version => versionSyntax.has(version))]);
+    }
+}, 60000);
+
+test('async methods stay state machines under C# 4 while the option for async methods is on', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+
+    for (const [languageVersion, asyncAwait, hasAwait] of [
+        ['C# 4', true, false],
+        ['C# 5', true, true],
+        ['C# 5', false, false],
+        ['Latest', false, false],
+        ['Latest', true, true],
+    ]) {
+        await engine.configure({ languageVersion, asyncAwait });
+        const { text } = await read('Versions');
+
+        expect([languageVersion, asyncAwait, text.includes('await ')]).toEqual([languageVersion, asyncAwait, hasAwait]);
+        expect(text.includes('struct <WaitAsync>d__')).toBe(!hasAwait);
+    }
+}, 60000);
+
+test("C#, rows, a hover and IL of a version don't depend on the version before it and are the same for Latest, C# 15 and C# 14", async () => {
+    const engine = connect();
+    const { readAll, readIl } = await openVersions(engine);
+    const il = await readIl();
+    const afterNewer = new Map<string, Awaited<ReturnType<typeof readAll>>>();
+    for (const languageVersion of versions) {
+        await engine.configure({ languageVersion });
+        afterNewer.set(languageVersion, await readAll());
+        expect(await readIl()).toEqual(il);
+    }
+
+    const latest = afterNewer.get('Latest')!;
+    for (const languageVersion of ['C# 15', 'C# 14']) {
+        expect([languageVersion, afterNewer.get(languageVersion)!]).toEqual([languageVersion, latest]);
+    }
+
+    const oldest = afterNewer.get('C# 1')!;
+    expect(oldest.listing).not.toEqual(latest.listing);
+    expect(oldest.document).not.toEqual(latest.document);
+    expect(oldest.hover).not.toEqual(latest.hover);
+
+    for (const languageVersion of versions.toReversed()) {
+        await engine.configure({ languageVersion });
+        expect([languageVersion, await readAll()]).toEqual([languageVersion, afterNewer.get(languageVersion)!]);
+    }
+}, 60000);
+
+test.each<[SettingName, string, string, string, string]>([
+    ['asyncAwait', 'C# 4', 'C# 5', 'Plain', 'struct <WaitAsync>d__1 '],
+    ['yieldReturn', 'C# 1', 'C# 2', 'Plain', 'class <Steps>d__2 '],
+    ['anonymousMethods', 'C# 1', 'C# 2', 'Plain', 'class <>c\n'],
+    ['queryExpressions', 'C# 2', 'C# 3', 'Small', 'items.Where('],
+])('%s only changes the C# and the rows of versions after %s', async (name, olderVersion, newerVersion, path, loweredText) => {
+    const engine = connect();
+    const fileId = await engine.open(generatedFile.name, generatedFile);
+    const { key } = findRow(readRows(await engine.list(fileId)), path, generatedFile.name);
+    const readWith = async (languageVersion: string, isOn: boolean) => {
+        await engine.configure({ languageVersion, [name]: isOn });
+
+        return { listing: await engine.list(fileId), document: await engine.read(fileId, key, 'csharp') };
+    };
+
+    const older = await readWith(olderVersion, true);
+    expect(older.document.text).toContain(loweredText);
+    expect(await readWith(olderVersion, false)).toEqual(older);
+
+    // keeps the option off under the newer version although it didn't change anything under the older version
+    expect((await readWith(newerVersion, false)).document.text).toContain(loweredText);
+    expect((await readWith(newerVersion, true)).document.text).not.toContain(loweredText);
+}, 60000);
+
+test('code in C# 1 still follows the options for braces, this. and enum values', async () => {
+    const engine = connect();
+    const fileId = await engine.open(generatedFile.name, generatedFile);
+    const rows = readRows(await engine.list(fileId));
+    const readText = async (path: string) => (await engine.read(fileId, findRow(rows, path, generatedFile.name).key, 'csharp')).text;
+    const changed = changeSettings(settings, 'alwaysUseBraces', 'alwaysQualifyMemberReferences', 'alwaysShowEnumMemberValues');
+
+    await engine.configure({ ...changed, languageVersion: 'C# 1' });
+    expect(await readText('Small')).toContain('(value > this.Limit)\n\t\t\treturn this.Limit;');
+    expect(await readText('Mode')).toContain('\tSlow = 1,');
+
+    await engine.configure({ ...changeSettings(settings), languageVersion: 'C# 1' });
+    expect(await readText('Small')).toContain('(value > Limit)\n\t\t{\n\t\t\treturn Limit;');
+    expect(await readText('Mode')).toContain('\tSlow,');
+}, 60000);
+
+test("a version that the engine doesn't know counts as Latest", async () => {
+    const engine = connect();
+    const { readAll } = await openVersions(engine);
+    const latest = await readAll();
+
+    await engine.configure({ languageVersion: 'C# 1' });
+    expect(await readAll()).not.toEqual(latest);
+
+    for (const languageVersion of ['C# 16', 'C# 7.4', 'C# 6.5', 'c# 8', '8', '']) {
+        await engine.configure({ languageVersion });
+        expect([languageVersion, await readAll()]).toEqual([languageVersion, latest]);
+    }
+}, 60000);
+
 test("changed settings don't load the runtime, apply to the first file and end with the handlers that got them", async () => {
-    const file = await compileAssembly('Generated', generatedText);
     const signal = new AbortController().signal;
     let loadCount = 0;
     const createHandlers = () => createDotnetHandlers(() => {
@@ -622,8 +1082,8 @@ test("changed settings don't load the runtime, apply to the first file and end w
         return loadTestRuntime();
     });
     const readPlain = async (handlers: ReturnType<typeof createHandlers>) => {
-        await handlers.open(1, file.name, file, signal);
-        const { key } = findRow(readRows((await handlers.list(1, signal)).value!), 'Plain', file.name);
+        await handlers.open(1, generatedFile.name, generatedFile, signal);
+        const { key } = findRow(readRows((await handlers.list(1, signal)).value!), 'Plain', generatedFile.name);
 
         return (await handlers.read(1, key, 'csharp', signal)).value!.text;
     };

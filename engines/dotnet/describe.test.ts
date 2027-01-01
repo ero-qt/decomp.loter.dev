@@ -4,7 +4,7 @@ import type { Engine } from '#contract/engine';
 import { EngineError } from '#contract/reply';
 import { readRows, type Row } from '#contract/rows';
 import { expect, test } from 'bun:test';
-import { loadTestRuntime, readFixture, useDotnetEngine } from './testing';
+import { compileAssembly, loadTestRuntime, readFixture, useDotnetEngine } from './testing';
 
 const connect = useDotnetEngine();
 await loadTestRuntime();
@@ -18,7 +18,10 @@ interface OpenAssembly {
 }
 
 async function openAssembly(engine: Engine, name: string): Promise<OpenAssembly> {
-    const file = await readFixture(name);
+    return openFile(engine, await readFixture(name));
+}
+
+async function openFile(engine: Engine, file: File): Promise<OpenAssembly> {
     const fileId = await engine.open(file.name, file);
     const rows = readRows(await engine.list(fileId));
 
@@ -64,6 +67,41 @@ test('dotnet engine describes a row with its C# signature, its container, its to
         facts: [],
         missingFile: null,
     });
+});
+
+test('hover of a record says class under C# 8', async () => {
+    const engine = connect();
+    const { targetOf } = await openFile(engine, await compileAssembly('Records', 'public record Card(int Suit); public record struct Point(int X);'));
+    const readHovers = () => Promise.all(['Card', 'Point'].map(async path => (await engine.describe(targetOf(path), 'csharp'))?.text));
+
+    for (const [languageVersion, ...hovers] of [
+        ['C# 8', 'public class Card', 'public struct Point'],
+        ['C# 9', 'public record Card', 'public struct Point'],
+        ['C# 10', 'public record Card', 'public record struct Point'],
+        ['Latest', 'public record Card', 'public record struct Point'],
+    ]) {
+        await engine.configure({ languageVersion });
+        expect([languageVersion, ...await readHovers()]).toEqual([languageVersion, ...hovers]);
+    }
+});
+
+test('hover of a private protected member says protected under C# 7.1 like its declaration', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Hidden', 'public class Base { private protected int Hidden() => 1; }');
+    const { fileId, rows, targetOf } = await openFile(engine, file);
+    const { key } = findRow(rows, 'Base', file.name);
+
+    for (const [languageVersion, declaration] of [
+        ['C# 7.1', 'protected int Hidden()'],
+        ['C# 7.2', 'private protected int Hidden()'],
+        ['Latest', 'private protected int Hidden()'],
+    ]) {
+        await engine.configure({ languageVersion });
+        const hover = await engine.describe(targetOf('Base.Hidden()'), 'csharp');
+
+        expect([languageVersion, hover?.text]).toEqual([languageVersion, declaration]);
+        expect((await engine.read(fileId, key, 'csharp')).text).toContain(`\n\t${declaration}\n`);
+    }
 });
 
 test('dotnet engine describes a reference with its full name and version and a resource with its name, size and visibility', async () => {

@@ -12,7 +12,7 @@ namespace Decomp.Dotnet;
 
 /// <summary>
 ///     Finds the compiler's nested types and methods that C# only declares because other C# uses them by their names,
-///     like the closure and the local function of a state machine when async methods are off.
+///     like a local function below C# 7 or the closure of a state machine when async methods are off.
 /// </summary>
 internal sealed class GeneratedReferences
 {
@@ -63,14 +63,17 @@ internal sealed class GeneratedReferences
     /// </summary>
     public static HashSet<EntityHandle> Find(PEFile file, ITypeDefinition type, DecompilerSettings settings)
     {
-        if (settings is { AsyncAwait: true, YieldReturn: true, AnonymousMethods: true })
-        {
-            return [];
-        }
-
         // catches every exception because the decompiler throws many types for broken metadata
         try
         {
+            // only searches the types with an async iterator in C# 7 to 7.3 because searching every type slows the
+            // listing of a large file down
+            if (settings is { AsyncAwait: true, YieldReturn: true, AnonymousMethods: true, LocalFunctions: true }
+                && (settings.AsyncEnumerator || !HasAsyncIterator(file, type)))
+            {
+                return [];
+            }
+
             GeneratedReferences references = new(file, type, settings);
             references.AddReferences();
 
@@ -80,6 +83,14 @@ internal sealed class GeneratedReferences
         {
             return [];
         }
+    }
+
+    // checks for the state machine of an async iterator in a type and in the closures of its local functions
+    private static bool HasAsyncIterator(PEFile file, ITypeDefinition type)
+    {
+        return type.NestedTypes.Any(nestedType => DeclarationRules.IsClosure(nestedType)
+            ? HasAsyncIterator(file, nestedType)
+            : DeclarationRules.IsAsyncIterator(file, nestedType));
     }
 
     private static IEnumerable<IType> ListFieldTypes(ITypeDefinition type)
@@ -111,6 +122,18 @@ internal sealed class GeneratedReferences
 
         AddDeclaredTypes(_type);
 
+        // starts from every method and accessor of a type with local functions below C# 7 because C# then calls the
+        // local functions by their names
+        IEnumerable<IMethod> closureMethods = _type.NestedTypes.Where(DeclarationRules.IsClosure).SelectMany(closure => closure.Methods);
+        if (!_settings.LocalFunctions && _type.Methods.Concat(closureMethods).Any(DeclarationRules.IsLocalFunction))
+        {
+            IEnumerable<IMethod> methods = _type.Methods.Where(method => !DeclarationRules.IsLocalFunction(method));
+            foreach (IMethod method in methods.Concat(_type.GetAccessors(null, GetMemberOptions.IgnoreInheritedMembers)))
+            {
+                AddMethod(new(method, _type, UsesNames: true));
+            }
+        }
+
         // adds the closure around a state machine because the state machine's method has an attribute with both
         foreach (ITypeDefinition closure in _type.NestedTypes.Where(DeclarationRules.IsClosure))
         {
@@ -131,9 +154,14 @@ internal sealed class GeneratedReferences
                 {
                     AddMethod(caller with { Method = called });
                 }
-                else if (caller.IsIn(called.DeclaringTypeDefinition) && _referenced.Add(called.MetadataToken))
+                // includes the local functions in every closure of the type below C# 7 because C# then calls the local
+                // functions by their names
+                else if ((caller.IsIn(called.DeclaringTypeDefinition)
+                        || (!_settings.LocalFunctions && _type.Equals(called.DeclaringTypeDefinition!.DeclaringTypeDefinition)))
+                    && _referenced.Add(called.MetadataToken))
                 {
-                    AddClosures(called.Parameters.Select(parameter => parameter.Type));
+                    // adds the closure around a local function because C# declares the local function in the closure
+                    AddClosures(called.Parameters.Select(parameter => parameter.Type).Append(called.DeclaringType));
                     AddMethod(new(called, called.DeclaringTypeDefinition!, UsesNames: true));
                 }
             }
@@ -163,9 +191,10 @@ internal sealed class GeneratedReferences
         AddDeclaredTypes(type);
         AddClosures(ListFieldTypes(type));
 
-        // the decompiler doesn't declare local functions in the code of a type that it takes for a local function's
-        // closure
-        bool usesNames = LocalFunctionDecompiler.IsLocalFunctionDisplayClass(_file, (TypeDefinitionHandle)type.MetadataToken);
+        // the decompiler doesn't declare local functions below C# 7 or in the code of a type that it takes for a local
+        // function's closure
+        bool usesNames = !_settings.LocalFunctions
+            || LocalFunctionDecompiler.IsLocalFunctionDisplayClass(_file, (TypeDefinitionHandle)type.MetadataToken);
         foreach (IMethod method in type.Methods.Where(method => !DeclarationRules.IsClosure(type) || DeclarationRules.IsLambda(method)))
         {
             AddMethod(new(method, type, usesNames));
@@ -217,7 +246,8 @@ internal sealed class GeneratedReferences
         }
     }
 
-    // checks for a state machine that C# declares as a type because a setting is off
+    // checks for a state machine, or for the class with the call sites of `dynamic` code below C# 4, that C# declares
+    // as a type because a setting is off or the version of C# is too old
     private bool IsStateMachine(ITypeDefinition type)
     {
         return !DeclarationRules.IsClosure(type) && DeclarationRules.IsShownBySetting(_file, type, _settings);
@@ -241,13 +271,17 @@ internal sealed class GeneratedReferences
 
         MetadataModule module = (MetadataModule)method.ParentModule!;
 
-        // leaves out a local function that the method only makes a delegate of because C# then doesn't declare it
+        // leaves out a local function that the method only makes a delegate of because C# then doesn't declare it,
+        // apart from a local function in a closure below C# 7
         return instructions
             .Where(instruction => instruction.OpCode is ILOpCode.Call or ILOpCode.Callvirt or ILOpCode.Ldftn)
             .Select(instruction => (instruction.OpCode, Method: ResolveMethod(module, instruction.Token)))
-            .Where(reference => reference.Method is not null && (reference.OpCode == ILOpCode.Ldftn
-                ? _settings.AnonymousMethods && DeclarationRules.IsLambda(reference.Method)
-                : reference.Method.Name.Contains(">g__", StringComparison.Ordinal)))
+            .Where(reference => reference.Method is { } called && (reference.OpCode == ILOpCode.Ldftn
+                ? (_settings.AnonymousMethods && DeclarationRules.IsLambda(called))
+                    || (!_settings.LocalFunctions
+                        && DeclarationRules.IsLocalFunction(called)
+                        && DeclarationRules.IsClosure(called.DeclaringTypeDefinition!))
+                : DeclarationRules.IsLocalFunction(called)))
             .Select(reference => reference.Method!);
     }
 }

@@ -83,6 +83,20 @@ test('useSettings writes the defaults with the first call because the runtime ca
     expect(writeSettings.mock.calls).toEqual([['exports', { braces: true }]]);
 });
 
+test("useSettings writes a text setting's default and its changed value", async () => {
+    const exports = { Configure: mock((languageVersion: string, asyncAwait: boolean) => {}) };
+    const properties = { languageVersion: { default: 'C# 15' }, asyncAwait: { default: true } };
+    const { configure, useExports } = useSettings(async () => exports, properties, (exports, settings) => {
+        exports.Configure(settings.languageVersion, settings.asyncAwait);
+    });
+
+    await useExports();
+    configure({ languageVersion: 'C# 5' });
+    await useExports();
+
+    expect(exports.Configure.mock.calls).toEqual([['C# 15', true], ['C# 5', true]]);
+});
+
 test("useSettings writes the values that change while the runtime loads and keeps them when the runtime doesn't load", async () => {
     const writeSettings = mock();
     const loads = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];

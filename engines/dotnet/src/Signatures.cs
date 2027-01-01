@@ -40,14 +40,6 @@ internal enum View
 /// </summary>
 internal static class Signatures
 {
-    // writes a type or a member like its declaration, without the body that the standard flags add as `;` or accessors
-    private static readonly CSharpAmbience _signatureAmbience = new()
-    {
-        ConversionFlags = (ConversionFlags.StandardConversionFlags & ~ConversionFlags.ShowBody)
-            | ConversionFlags.SupportRecordClasses
-            | ConversionFlags.SupportRecordStructs,
-    };
-
     private static readonly CSharpAmbience _containerAmbience = new()
     {
         ConversionFlags = ConversionFlags.UseFullyQualifiedEntityNames | ConversionFlags.ShowTypeParameterList,
@@ -58,13 +50,13 @@ internal static class Signatures
     ///     or a field with data, its RVA. Without <paramref name="writesExtern" />, a member without a body doesn't get
     ///     <c>extern</c>, for an engine whose members only lack the body that it doesn't have.
     /// </summary>
-    public static Description Describe(IEntity entity, View view, CSharpFormattingOptions options, bool writesExtern = true)
+    public static Description Describe(IEntity entity, View view, DecompilerSettings settings, bool writesExtern = true)
     {
         string text = (view, entity) switch
         {
             (View.Il, _) => WriteIlHeader(entity),
             (_, IField { DeclaringType.Kind: TypeKind.Enum } field) => WriteEnumMember(field),
-            _ => WriteDeclaration(entity, options, writesExtern),
+            _ => WriteDeclaration(entity, settings, writesExtern),
         };
         EntityHandle handle = entity.MetadataToken;
         int address = entity.ParentModule?.MetadataFile?.Metadata is { } metadata ? ReadRelativeVirtualAddress(metadata, handle) : 0;
@@ -151,12 +143,23 @@ internal static class Signatures
         return string.Create(CultureInfo.InvariantCulture, $"{field.DeclaringType.Name}.{field.Name} = {field.GetConstantValue()}");
     }
 
-    private static string WriteDeclaration(IEntity entity, CSharpFormattingOptions options, bool writesExtern)
+    // writes a type or a member like its declaration, without the body that the standard flags add as `;` or accessors
+    private static string WriteDeclaration(IEntity entity, DecompilerSettings settings, bool writesExtern)
     {
+        CSharpAmbience ambience = new()
+        {
+            ConversionFlags = (ConversionFlags.StandardConversionFlags
+                    & ~(ConversionFlags.ShowBody | ConversionFlags.UsePrivateProtectedAccessibility))
+                | (settings.IntroducePrivateProtectedAccessibility ? ConversionFlags.UsePrivateProtectedAccessibility : ConversionFlags.None)
+                | (settings.RecordClasses ? ConversionFlags.SupportRecordClasses : ConversionFlags.None)
+                | (settings.RecordStructs ? ConversionFlags.SupportRecordStructs : ConversionFlags.None),
+        };
+        CSharpFormattingOptions options = settings.CSharpFormattingOptions;
+
         using StringWriter writer = new(CultureInfo.InvariantCulture);
         NestedTypeTokenWriter tokenWriter = new(new TextWriterTokenWriter(writer), options, writesExtern ? entity : null);
 
-        _signatureAmbience.ConvertSymbol(entity, tokenWriter, options);
+        ambience.ConvertSymbol(entity, tokenWriter, options);
 
         return writer.ToString();
     }

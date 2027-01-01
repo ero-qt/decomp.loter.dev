@@ -32,6 +32,7 @@ export function createDotnetHandlers(loadRuntime: () => Promise<DotnetRuntime>):
     const loadExports = loadExportsOnce(loadRuntime, '.NET');
     const { configure, useExports } = useSettings(loadExports, manifest.settings.properties, (exports, settings) => {
         exports.Configure(
+            settings.languageVersion,
             settings.asyncAwait,
             settings.yieldReturn,
             settings.anonymousMethods,

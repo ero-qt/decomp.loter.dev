@@ -20,13 +20,7 @@ namespace Decomp.Dotnet;
 /// </summary>
 internal sealed partial class Session
 {
-    // writes a record's constructor and properties as members because each row then has a declaration
-    private readonly DecompilerSettings _settings = new()
-    {
-        ThrowOnAssemblyResolveErrors = false,
-        UsePrimaryConstructorSyntax = false,
-        UsePrimaryConstructorSyntaxForNonRecordTypes = false,
-    };
+    private DecompilerSettings _settings = CreateSettings(LanguageVersion.Latest);
 
     private readonly Dictionary<int, PEFile> _files = [];
 
@@ -55,6 +49,7 @@ internal sealed partial class Session
     ///     Changes the settings and drops the state of the open files that was built with other values.
     /// </summary>
     public void Configure(
+        string languageVersion,
         bool asyncAwait,
         bool yieldReturn,
         bool anonymousMethods,
@@ -63,31 +58,36 @@ internal sealed partial class Session
         bool alwaysQualifyMemberReferences,
         bool alwaysShowEnumMemberValues)
     {
-        bool changesTypeSystems = asyncAwait != _settings.AsyncAwait;
-        bool changesRows = changesTypeSystems
-            || yieldReturn != _settings.YieldReturn
-            || anonymousMethods != _settings.AnonymousMethods;
+        DecompilerSettings settings = CreateSettings(ReadLanguageVersion(languageVersion));
 
-        _settings.AsyncAwait = asyncAwait;
-        _settings.AsyncEnumerator = asyncAwait;
-        _settings.YieldReturn = yieldReturn;
-        _settings.AnonymousMethods = anonymousMethods;
-        _settings.QueryExpressions = queryExpressions;
-        _settings.AlwaysUseBraces = alwaysUseBraces;
-        _settings.AlwaysQualifyMemberReferences = alwaysQualifyMemberReferences;
-        _settings.AlwaysShowEnumMemberValues = alwaysShowEnumMemberValues;
+        // only turns features off because the version can lack a feature whose option is on
+        settings.AsyncAwait &= asyncAwait;
+        settings.AsyncEnumerator &= asyncAwait;
+        settings.YieldReturn &= yieldReturn;
+        settings.AnonymousMethods &= anonymousMethods;
+        settings.QueryExpressions &= queryExpressions;
+
+        settings.AlwaysUseBraces = alwaysUseBraces;
+        settings.AlwaysQualifyMemberReferences = alwaysQualifyMemberReferences;
+        settings.AlwaysShowEnumMemberValues = alwaysShowEnumMemberValues;
 
         // keeps the type systems for the other settings because the type system of a large assembly takes seconds to
         // build
-        if (changesTypeSystems)
+        if (DecompilerTypeSystem.GetOptions(settings) != DecompilerTypeSystem.GetOptions(_settings))
         {
             _typeSystems.Clear();
         }
 
-        if (changesRows)
+        // compares the versions that the settings need because `Latest`, C# 15 and C# 14 have the same settings
+        if (settings.GetMinimumRequiredVersion() != _settings.GetMinimumRequiredVersion()
+            || settings.AsyncAwait != _settings.AsyncAwait
+            || settings.YieldReturn != _settings.YieldReturn
+            || settings.AnonymousMethods != _settings.AnonymousMethods)
         {
             _rows.Clear();
         }
+
+        _settings = settings;
     }
 
     /// <summary>
@@ -262,6 +262,34 @@ internal sealed partial class Session
         await _cancellation.CheckAsync();
 
         return (file, fileRows.Names[index]);
+    }
+
+    // creates new settings each time because `SetLanguageVersion` can't turn a feature on again
+    private static DecompilerSettings CreateSettings(LanguageVersion version)
+    {
+        // writes a record's constructor and properties as members because each row then has a declaration
+        return new(version)
+        {
+            ThrowOnAssemblyResolveErrors = false,
+            UsePrimaryConstructorSyntax = false,
+            UsePrimaryConstructorSyntaxForNonRecordTypes = false,
+        };
+    }
+
+    // reads a version into the decompiler's number, which is 6 for `C# 6`, 703 for `C# 7.3` and 800 for `C# 8`, and
+    // returns `Latest` for an unknown version
+    private static LanguageVersion ReadLanguageVersion(string text)
+    {
+        const string Prefix = "C# ";
+        string number = text.Contains('.') ? text : $"{text}.0";
+        if (!text.StartsWith(Prefix, StringComparison.Ordinal) || !Version.TryParse(number[Prefix.Length..], out Version? parsed))
+        {
+            return LanguageVersion.Latest;
+        }
+
+        LanguageVersion version = (LanguageVersion)(parsed is { Major: <= 7, Minor: 0 } ? parsed.Major : parsed.Major * 100 + parsed.Minor);
+
+        return Enum.IsDefined(version) ? version : LanguageVersion.Latest;
     }
 
     private static PEFile ReadFile(string name, byte[] bytes)

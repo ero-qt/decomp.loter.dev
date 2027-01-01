@@ -196,7 +196,7 @@ test("dotnet engine hides the rows that C# doesn't declare in the view csharp", 
     };
 
     expect(children('Shapes.Shape')).toEqual(['Area()', 'Label']);
-    expect(children('Shapes.Size')).toEqual(['Size(int, int)', 'Width', 'Height']);
+    expect(children('Shapes.Size')).toEqual(['Size(int, int)', 'Deconstruct(int, int)', 'Width', 'Height']);
     expect(children('Shapes.ShapeChanged')).toEqual([]);
     expect(children('Shapes.Color')).toEqual(['Red', 'Green', 'Blue']);
 });

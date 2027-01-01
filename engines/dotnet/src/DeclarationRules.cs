@@ -1,5 +1,6 @@
 using ICSharpCode.Decompiler;
 using ICSharpCode.Decompiler.CSharp;
+using ICSharpCode.Decompiler.IL.ControlFlow;
 using ICSharpCode.Decompiler.Metadata;
 using ICSharpCode.Decompiler.TypeSystem;
 using System;
@@ -37,11 +38,21 @@ internal static class DeclarationRules
     /// </summary>
     public static bool IsDeclared(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
     {
-        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, settings) || IsMistakenForClosure(file, type, settings);
+        if (!CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, settings))
+        {
+            return true;
+        }
+
+        // leaves out a type in a closure and a closure without a lambda because C# doesn't declare them
+        bool isInClosure = type.DeclaringTypeDefinition is { } declaringType && IsClosure(declaringType);
+        bool isClosureWithoutLambda = IsClosure(type) && !type.Methods.Any(IsLambda);
+
+        return !isInClosure && !isClosureWithoutLambda && IsShownBySetting(file, type, settings);
     }
 
     /// <summary>
-    ///     Checks whether C# only declares a type because a setting is off, like the class of an iterator.
+    ///     Checks whether C# only declares a type because a setting is off or the version of C# is too old, like the
+    ///     class of an iterator or, below C# 4, the class with the call sites of <c>dynamic</c> code.
     /// </summary>
     public static bool IsShownBySetting(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
     {
@@ -53,7 +64,7 @@ internal static class DeclarationRules
         DecompilerSettings typeSettings = settings.Clone();
         typeSettings.LocalFunctions = false;
 
-        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, typeSettings);
+        return !CSharpDecompiler.MemberIsHidden(file, type.MetadataToken, typeSettings) || IsDeclaredWithoutFeature(file, type, settings);
     }
 
     /// <summary>
@@ -75,6 +86,23 @@ internal static class DeclarationRules
     }
 
     /// <summary>
+    ///     Checks whether a method is a local function, by the name that the C# compiler gives the method, like
+    ///     <c>&lt;Sum&gt;g__Add|0_0</c>.
+    /// </summary>
+    public static bool IsLocalFunction(IMethod method)
+    {
+        return method.Name.Contains(">g__", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Checks whether a type is the state machine that the C# compiler makes for an async iterator.
+    /// </summary>
+    public static bool IsAsyncIterator(MetadataFile file, ITypeDefinition type)
+    {
+        return AsyncAwaitDecompiler.IsCompilerGeneratorAsyncEnumerator((TypeDefinitionHandle)type.MetadataToken, file.Metadata);
+    }
+
+    /// <summary>
     ///     Checks whether C# declares a member of a declared type.
     /// </summary>
     public static bool IsDeclared(MetadataFile file, IMember member, DecompilerSettings settings)
@@ -82,26 +110,49 @@ internal static class DeclarationRules
         return !member.MetadataToken.IsNil
             && !IsWrittenElsewhere(member)
             && !CSharpDecompiler.MemberIsHidden(file, member.MetadataToken, settings)
-            && !IsImplied(file, member)
+            && !IsImplied(file, member, settings)
+            && !IsPrimaryConstructorField(member)
             && !IsFieldInitializer(file, member)
             && !IsDefaultConstructor(file, member);
     }
 
-    // finds a type that C# declares although `MemberIsHidden` takes it for a local function's closure, which leaves out
-    // a closure without a lambda and a type in a closure because C# doesn't declare them
-    private static bool IsMistakenForClosure(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
+    // finds the class with the call sites of a method's `dynamic` code below C# 4 and the state machine of an async
+    // iterator below C# 8, which `MemberIsHidden` hides under every version
+    private static bool IsDeclaredWithoutFeature(MetadataFile file, ITypeDefinition type, DecompilerSettings settings)
     {
-        return IsShownBySetting(file, type, settings)
-            && (!IsClosure(type) || type.Methods.Any(IsLambda))
-            && !(type.DeclaringTypeDefinition is { } declaringType && IsClosure(declaringType));
+        if (!settings.Dynamic && type.Name.StartsWith("<>o__", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return settings is { AsyncAwait: true, AsyncEnumerator: false } && IsAsyncIterator(file, type);
     }
 
-    // finds a member that the compiler writes for other C#, like a record's `PrintMembers` and `<Clone>$`, but not a
-    // lambda's method, which C# declares when anonymous methods are off
-    private static bool IsImplied(MetadataFile file, IMember member)
+    // finds a member that the compiler writes for a record, like `PrintMembers` and `<Clone>$`, but not `Deconstruct`,
+    // which C# declares together with the record's constructor, or the method of a lambda, which C# declares when
+    // anonymous methods are off
+    private static bool IsImplied(MetadataFile file, IMember member, DecompilerSettings settings)
     {
-        return member.HasAttribute(KnownAttribute.CompilerGenerated)
+        bool isWrittenAsRecord = member.DeclaringTypeDefinition switch
+        {
+            { Kind: TypeKind.Class, IsRecord: true } => settings.RecordClasses,
+            { Kind: TypeKind.Struct, IsRecord: true } => settings.RecordStructs,
+            _ => false,
+        };
+
+        return isWrittenAsRecord
+            && member.HasAttribute(KnownAttribute.CompilerGenerated)
+            && member.Name != "Deconstruct"
             && (member.Name == "<Clone>$" || !CSharpDecompiler.MemberIsHidden(file, member.MetadataToken, _defaultSettings));
+    }
+
+    // leaves out the field of a primary constructor's parameter, like `<size>P`, which the decompiler never declares
+    private static bool IsPrimaryConstructorField(IMember member)
+    {
+        return member is IField
+            && member.Name.StartsWith('<')
+            && member.Name.EndsWith(">P", StringComparison.Ordinal)
+            && member.HasAttribute(KnownAttribute.CompilerGenerated);
     }
 
     // leaves out the accessors because their property or event shows, an enum's value field because C# only shows the

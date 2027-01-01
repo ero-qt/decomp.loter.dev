@@ -117,7 +117,7 @@ internal static class StubReader
                 _ => MetadataTokens.TypeDefinitionHandle(typeIndex - opened.Stub.FirstType + 1),
             };
             IEntity entity = opened.TypeSystem.MainModule.ResolveEntity(handle, default);
-            Description description = Signatures.Describe(entity, View.CSharp, _settings.CSharpFormattingOptions, writesExtern: false);
+            Description description = Signatures.Describe(entity, View.CSharp, _settings, writesExtern: false);
 
             return description with { Facts = facts };
         }

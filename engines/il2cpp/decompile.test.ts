@@ -140,7 +140,8 @@ test("il2cpp engine's stubs don't change when the settings of the .NET engine in
     const { signal } = new AbortController();
     const dotnetHandlers = createDotnetHandlers(loadDotnetRuntime);
     const settings = dotnetManifest.settings.properties;
-    await dotnetHandlers.configure!(changeSettings(settings, ...Object.keys(settings) as (keyof typeof settings)[]), signal);
+    const changed = changeSettings(settings, ...Object.keys(settings) as (keyof typeof settings)[]);
+    await dotnetHandlers.configure!({ ...changed, languageVersion: 'C# 1' }, signal);
     // calls the runtime because it gets the settings right before a call
     await dotnetHandlers.open(1, 'Circle.dll', new File([], 'Circle.dll'), signal);
 

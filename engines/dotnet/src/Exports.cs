@@ -28,6 +28,7 @@ public static partial class Exports
     /// </summary>
     [JSExport]
     public static void Configure(
+        string languageVersion,
         bool asyncAwait,
         bool yieldReturn,
         bool anonymousMethods,
@@ -37,6 +38,7 @@ public static partial class Exports
         bool alwaysShowEnumMemberValues)
     {
         _session.Configure(
+            languageVersion,
             asyncAwait,
             yieldReturn,
             anonymousMethods,

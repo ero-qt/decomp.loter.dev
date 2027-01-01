@@ -160,7 +160,7 @@ internal sealed partial class Session
         {
             IEntity entity = GetTypeSystem(fileId, file).MainModule.ResolveEntity(MetadataTokens.EntityHandle(key), default);
 
-            return Signatures.Describe(entity, view, _settings.CSharpFormattingOptions);
+            return Signatures.Describe(entity, view, _settings);
         }
         catch (Exception exception)
         {

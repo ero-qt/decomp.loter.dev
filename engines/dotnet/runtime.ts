@@ -4,6 +4,7 @@ import { type AssemblyExports, type EngineRuntime, loadEngineRuntime } from '../
 export interface DotnetExports {
     Reset(): void;
     Configure(
+        languageVersion: string,
         asyncAwait: boolean,
         yieldReturn: boolean,
         anonymousMethods: boolean,

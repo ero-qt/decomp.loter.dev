@@ -1,4 +1,5 @@
 import type { SettingValues } from '#contract/engine';
+import type { Setting } from '#contract/manifest';
 import { ok } from '#contract/reply';
 import { compareRows, defaultMemberOrder, type MemberOrder } from '#contract/rows';
 import { kinds } from '#contract/symbols';
@@ -120,15 +121,15 @@ export function loadExportsOnce<Exports extends { Reset(): void }>(
  * exports and calls `writeSettings` the first time and when the values changed after its last call, because `configure`
  * doesn't load the runtime. The settings start with the defaults of their properties in the engine's manifest.
  */
-export function useSettings<Exports, Name extends string>(
+export function useSettings<Exports, Settings extends Record<string, Setting['default']>>(
     loadExports: () => Promise<Exports>,
-    properties: Record<Name, { default: boolean }>,
-    writeSettings: (exports: Exports, settings: Record<Name, boolean>) => void,
+    properties: { [Name in keyof Settings]: { default: Settings[Name] } },
+    writeSettings: (exports: Exports, settings: Settings) => void,
 ) {
-    const defaults = Object.entries<{ default: boolean }>(properties).map(([name, setting]) => [name, setting.default]);
-    let settings: Record<Name, boolean> = Object.fromEntries(defaults);
+    const defaults = Object.entries(properties).map(([name, setting]) => [name, setting.default]);
+    let settings: Settings = Object.fromEntries(defaults);
     // the settings that the runtime got last
-    let usedSettings: typeof settings | undefined;
+    let usedSettings: Settings | undefined;
 
     return {
         configure(values: SettingValues) {

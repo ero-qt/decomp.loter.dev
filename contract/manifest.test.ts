@@ -13,6 +13,7 @@ const manifest = {
 
 const asyncAwait: Setting = { type: 'boolean', default: true, description: 'Decompile async methods.' };
 const lineLength: Setting = { type: 'integer', default: 160, description: 'The line length.' };
+const languageVersion: Setting = { type: 'string', default: 'C# 9', enum: ['C# 8', 'C# 9'], description: 'The version of C#.' };
 const settings = { id: 'c#', title: 'C#', properties: { asyncAwait, lineLength } };
 
 test('readManifest returns a manifest that follows the rules', () => {
@@ -100,6 +101,52 @@ test('readManifest returns an integer setting with any whole number as its defau
     }
 });
 
+test("readManifest returns a string setting with its values and refuses a default that isn't one of them", () => {
+    const versionSettings = { ...settings, properties: { asyncAwait, languageVersion } };
+
+    expect(readManifest({ ...manifest, settings: versionSettings }).settings).toEqual(versionSettings);
+    for (const value of ['C# 10', 'c# 9', '', 9, ['C# 9'], null, undefined]) {
+        const properties = { languageVersion: { ...languageVersion, default: value } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+            "the default of setting 'languageVersion' isn't one of its values",
+        );
+    }
+});
+
+test.each([
+    [undefined, "the enum of setting 'languageVersion' isn't a list"],
+    ['C# 9', "the enum of setting 'languageVersion' isn't a list"],
+    [['C# 8', 'C# 9', 10], "value 2 of setting 'languageVersion' isn't a string"],
+    [[], "setting 'languageVersion' doesn't have a value"],
+    [[null], "value 0 of setting 'languageVersion' isn't a string"],
+    [['C# 9', 'C# 8', 'C# 9'], "setting 'languageVersion' has the value 'C# 9' twice"],
+])('readManifest refuses a string setting with the values %j', (values, message) => {
+    const properties = { languageVersion: { ...languageVersion, enum: values } };
+
+    expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(message);
+});
+
+test('readManifest returns a string setting with 1 value and with values that only differ in case or spaces', () => {
+    for (const values of [['C# 9'], [''], ['C# 9', 'c# 9', 'C# 9 ', '']]) {
+        const properties: Record<string, Setting> = {
+            languageVersion: { type: 'string', default: values.at(-1)!, enum: values, description: 'The version of C#.' },
+        };
+
+        expect(readManifest({ ...manifest, settings: { ...settings, properties } }).settings?.properties).toEqual(properties);
+    }
+});
+
+test("readManifest refuses the labels and descriptions of a string setting's values", () => {
+    for (const key of ['enumItemLabels', 'enumDescriptions']) {
+        const properties = { languageVersion: { ...languageVersion, [key]: ['8', '9'] } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
+            `setting 'languageVersion' has the unknown key '${key}'`,
+        );
+    }
+});
+
 test("readManifest keeps the settings' names, defaults and order", () => {
     const json = `{
         "id": "c#",
@@ -108,6 +155,7 @@ test("readManifest keeps the settings' names, defaults and order", () => {
             "usings": { "type": "boolean", "default": false, "description": "Write usings." },
             "__proto__": { "type": "boolean", "default": true, "description": "Write prototypes." },
             "lineLength": { "type": "integer", "default": 0, "description": "The line length." },
+            "version": { "type": "string", "enum": ["C# 9", "C# 8"], "default": "C# 8", "description": "The version." },
             "asyncAwait": { "type": "boolean", "default": false, "description": "" }
         }
     }`;
@@ -144,12 +192,12 @@ test("readManifest refuses a setting with the name of the page's member order", 
     );
 });
 
-test("readManifest refuses a setting whose type isn't boolean or integer", () => {
-    for (const type of ['string', 'number', undefined]) {
+test("readManifest refuses a setting whose type isn't boolean, integer or string", () => {
+    for (const type of ['array', 'number', undefined]) {
         const properties = { asyncAwait: { ...asyncAwait, type } };
 
         expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(
-            "the type of setting 'asyncAwait' isn't 'boolean' or 'integer'",
+            "the type of setting 'asyncAwait' isn't 'boolean', 'integer' or 'string'",
         );
     }
 });
@@ -252,10 +300,13 @@ test('readManifest refuses a value of the wrong type', () => {
 
 test("readManifest refuses a key that a manifest, a view, a settings section or a setting doesn't have", () => {
     const views = [{ ...manifest.views[0], lang: 'csharp' }];
-    const properties = { asyncAwait: { ...asyncAwait, enum: [true] } };
 
     expect(() => readManifest({ ...manifest, hasLinkedFile: true })).toThrow("the manifest has the unknown key 'hasLinkedFile'");
     expect(() => readManifest({ ...manifest, views })).toThrow("view 0 has the unknown key 'lang'");
     expect(() => readManifest({ ...manifest, settings: { ...settings, order: 1 } })).toThrow("the settings section has the unknown key 'order'");
-    expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow("setting 'asyncAwait' has the unknown key 'enum'");
+    for (const [name, setting] of Object.entries(settings.properties)) {
+        const properties = { [name]: { ...setting, enum: [setting.default] } };
+
+        expect(() => readManifest({ ...manifest, settings: { ...settings, properties } })).toThrow(`setting '${name}' has the unknown key 'enum'`);
+    }
 });

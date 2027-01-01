@@ -69,9 +69,9 @@ function readValues(section: SettingsSection, configuration: Configuration): Rec
     return Object.fromEntries(Object.entries(section.properties).map(([name, setting]) => {
         const value = stored.get(name);
 
-        // takes the default from the manifest because a value in `settings.json` can be of another type and because the
+        // takes the default from the manifest because the user can write any value into `settings.json` and because the
         // workbench doesn't have the defaults yet when the page starts
-        return [name, isSettingValue(setting.type, value) ? value : setting.default];
+        return [name, isSettingValue(setting, value) ? value : setting.default];
     }));
 }
 
@@ -113,7 +113,7 @@ export function followMemberOrder(configuration: Configuration, sortMembers: (or
 /**
  * Calls `configure` of each engine with settings or with documents that follow the member order at once and again after
  * each change of the engine's values. Then refreshes the engine's open files, or only reads their open documents again
- * when only the member order changed. A setting whose value isn't of the setting's type gets its default.
+ * when only the member order changed. A setting with a value that it can't have gets its default.
  */
 export function configureEngines(
     engines: SiteEngine[],

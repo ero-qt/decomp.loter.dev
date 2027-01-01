@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findTool, requireTool, useEngine } from '../shared/testing';
 import { frameworkFolder, publishEngine } from './build';
-import { buildFixture, compileText } from './fixture/build';
+import { buildFixture, compileText, findReferences } from './fixture/build';
 import { createDotnetHandlers } from './handlers';
 import { type DotnetRuntime, loadRuntime } from './runtime';
 
@@ -45,6 +45,13 @@ export async function compileAssembly(
     const assembly = await compileText(dotnet, join(testFolder, dirname(path)), basename(path), text, options);
 
     return new File([await Bun.file(assembly).bytes()], `${basename(path)}.dll`);
+}
+
+/** Reads reference assemblies of .NET, like `System.Runtime.dll`, for tests that need the types of .NET. */
+export function readReferences(names: string[]): Promise<File[]> {
+    const dotnet = requireTool(['dotnet'], 'the .NET SDK 11', 'read its reference assemblies');
+
+    return Promise.all(findReferences(dotnet, names).map(async path => new File([await Bun.file(path).bytes()], basename(path))));
 }
 
 async function publishAndLoad(): Promise<DotnetRuntime> {

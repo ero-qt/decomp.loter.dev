@@ -116,6 +116,20 @@ export async function compileText(dotnet: string, output: string, name: string, 
     return assembly;
 }
 
+/** Finds reference assemblies of .NET that `compileText` compiles against, like `System.Runtime.dll`. */
+export function findReferences(dotnet: string, names: string[]): string[] {
+    const { references } = findCompiler(dotnet, runSdk(dotnet, ['--version']));
+
+    return names.map(name => {
+        const reference = references.find(path => basename(path) === name);
+        if (!reference) {
+            throw new Error(`the reference assemblies of .NET don't have ${name}`);
+        }
+
+        return reference;
+    });
+}
+
 // builds each assembly into a folder beside the assemblies and renames each into place, because a test file that reads
 // an assembly then never sees half of it
 function buildAssemblies(dotnet: string, compiler: Compiler, output: string) {

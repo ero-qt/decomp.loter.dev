@@ -3,7 +3,7 @@ import type { Page } from 'playwright';
 import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, readStoredUserFile, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/testing/tree-testing';
-import { readFixture } from './testing';
+import { compileAssembly, readFixture } from './testing';
 
 const openWorkbench = startWorkbench();
 const drawing = await (await readFixture('Drawing.dll')).bytes();
@@ -105,6 +105,41 @@ test('C# 6 picked from the dropdown of the C# version writes the open C# documen
 
     const calls = ['num = <Sum>g__Add|10_0(num, value);'];
     expect(await readUntil(readCalls, calls)).toEqual(calls);
+}, testTimeoutMs * 2);
+
+test("C# 6 picked in the settings lists a local function's method in the Symbols view", async () => {
+    const { page } = await openWorkbench();
+    await openPainter(page);
+    await expandRows(page, 'Painter');
+    const readLocalFunctions = async () => (await readRowTexts(page)).filter(text => text.includes('g__Add'));
+    expect(await readLocalFunctions()).toEqual([]);
+
+    await writeSettings(page, '"decompiler.c#.languageVersion": "C# 6"');
+    await closeDialog(page);
+
+    expect(await readUntil(readLocalFunctions, ['<Sum>g__Add|10_0(int, int)'])).toEqual(['<Sum>g__Add|10_0(int, int)']);
+}, testTimeoutMs * 2);
+
+test('a tab of a type that only an older C# version declares shows that the type is hidden once the version is Latest again', async () => {
+    const { page } = await openWorkbench();
+    const assembly = await compileAssembly('Anonymous', 'public class Plain { public object Make() => new { Size = 1 }; }');
+    await writeSettings(page, '"decompiler.c#.languageVersion": "C# 2"');
+    await closeDialog(page);
+    await dropFiles(page, { 'Anonymous.dll': await assembly.bytes() });
+    await expandRows(page, 'Anonymous.dll');
+
+    const name = '<>f__AnonymousType0<<Size>j__TPar>';
+    await findRow(page, name).click();
+    await waitForTabs(page, 'About', `${name}.cs`);
+    const typeLine = `internal sealed class ${name}`;
+    expect(await readUntil(async () => (await readLines(page)).includes(typeLine), true)).toBe(true);
+
+    await writeSettings(page, '"decompiler.c#.languageVersion": "Latest"');
+    await closeDialog(page);
+
+    const lines = [`${name} is hidden in the view csharp.`];
+    expect(await readUntil(() => readLines(page), lines)).toEqual(lines);
+    expect((await readRowTexts(page)).filter(text => text === name)).toEqual([]);
 }, testTimeoutMs * 2);
 
 test('C# documents follow a setting changed before the first drop and the last of 2 quick changes', async () => {

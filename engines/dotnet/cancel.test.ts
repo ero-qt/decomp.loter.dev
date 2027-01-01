@@ -125,3 +125,19 @@ test('a read that the engine cancels while it lists the rows leaves the next rea
     await expect(cancel(signal => handlers.read(1, target, 'csharp', signal))).rejects.toThrow('aborted');
     expect(unwrap(await handlers.read(1, target, 'csharp', running()))).toEqual(fresh);
 });
+
+test('dotnet engine only lists the rows again for a C# version with other settings', async () => {
+    const { handlers, cancel } = createCancelingHandlers();
+    const assembly = await compileAssembly('Many', writeManyMethods());
+    unwrap(await handlers.open(1, assembly.name, assembly, running()));
+    const listing = unwrap(await timeCall(() => handlers.list(1, running())));
+
+    // cancels each listing because only a listing that reads the types again checks for the cancel
+    for (const languageVersion of ['C# 15', 'C# 14', 'Latest']) {
+        await handlers.configure!({ languageVersion }, running());
+        expect(unwrap(await cancel(signal => handlers.list(1, signal)))).toEqual(listing);
+    }
+
+    await handlers.configure!({ languageVersion: 'C# 13' }, running());
+    await expect(cancel(signal => handlers.list(1, signal))).rejects.toThrow('aborted');
+});

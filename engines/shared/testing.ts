@@ -1,6 +1,7 @@
 import { type Document, formatTarget, readTokens } from '#contract/document';
 import type { Engine } from '#contract/engine';
 import { restoreWorker, useInThreadWorker } from '#contract/in-thread-worker';
+import type { Setting } from '#contract/manifest';
 import { connectEngine, type ConnectOptions } from '#contract/queue';
 import { compareRows, defaultMemberOrder, type Row } from '#contract/rows';
 import type { EngineHandlers } from '#contract/serve';
@@ -22,11 +23,18 @@ export function useEngine(create: () => EngineHandlers, options: ConnectOptions,
     return () => connectEngine('engine.js', options);
 }
 
-/** Lists the defaults of an engine's on/off settings with the other value for the changed settings. */
-export function changeSettings<Name extends string>(properties: Record<Name, { default: boolean }>, ...changed: Name[]): Record<string, boolean> {
+/** Lists the defaults of an engine's settings with the other value for the changed on/off settings. */
+export function changeSettings<Name extends string>(
+    properties: Record<Name, { default: Setting['default'] }>,
+    ...changed: Name[]
+): Record<string, Setting['default']> {
     const names = Object.keys(properties) as Name[];
 
-    return Object.fromEntries(names.map(name => [name, properties[name].default !== changed.includes(name)]));
+    return Object.fromEntries(names.map(name => {
+        const value = properties[name].default;
+
+        return [name, typeof value === 'boolean' ? value !== changed.includes(name) : value];
+    }));
 }
 
 /** Finds a tool by each of `names` in turn, in the folder of the environment variable, else on the PATH. */

@@ -252,9 +252,9 @@ test("Settings editor lists the options of the site's languages in the order of 
     await openEngineSettings(page);
 
     const expected = {
-        sections: ['Extensions (15)', 'Decompiler (15)', 'C# (7)', 'GameMaker (4)', 'Java (2)'],
+        sections: ['Extensions (16)', 'Decompiler (16)', 'C# (8)', 'GameMaker (4)', 'Java (2)'],
         // the settings that the editor draws without scrolling
-        titles: ['Decompiler: Member Order', 'Decompiler: Sort Members', 'Decompiler › C#: Async Await'],
+        titles: ['Decompiler: Member Order', 'Decompiler: Sort Members', 'Decompiler › C#: Language Version'],
     };
     expect(await readUntil(() => readSettings(page), expected)).toEqual(expected);
 }, testTimeoutMs);

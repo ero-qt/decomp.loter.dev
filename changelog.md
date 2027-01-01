@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The C# version of .NET files can be changed in the settings, from C# 1 to C# 15.
+
 ## [1.9.0] - 2026-12-31
 
 ### Added

@@ -612,6 +612,215 @@ test('C# of a method with runtime async only has the attribute for it while asyn
     expect(await engine.read(fileId, key, 'csharp')).toEqual(document);
 });
 
+// a class with a member for each version of C# from 2 up whose syntax the version added
+const versionText = `
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+public class Versions
+{
+    public IEnumerable<int> Steps() { yield return 1; }
+    public int Auto { get; set; }
+    public dynamic Any() => 1;
+    public async Task<int> WaitAsync() { await Task.Yield(); return 1; }
+    public int Ready { get; }
+    public int Sum(int first) { return Add(1); int Add(int value) => value + first; }
+    public T? Read<T>() => default;
+    private protected int Hidden() => 1;
+    public void Clear<T>() where T : unmanaged { }
+    public string? Name() => null;
+    public int Size { get; init; }
+    public record struct Point(int X);
+    public required int Width;
+    public void Look(ref readonly int value) { }
+    public void Add(params ReadOnlySpan<int> values) { }
+    public int Half { get => field / 2; set => field = value; }
+}
+public record Card(int Suit);`;
+
+// the version of C# -> the text that only the version and the versions after it write for `versionText`
+const versionSyntax = new Map([
+    ['C# 14', 'field / 2'],
+    ['C# 13', 'params '],
+    ['C# 12', 'ref readonly int value'],
+    ['C# 11', 'required int Width'],
+    ['C# 10', 'record struct Point'],
+    ['C# 9', 'init;'],
+    ['C# 8', 'string? Name()'],
+    ['C# 7.3', 'where T : unmanaged'],
+    ['C# 7.2', 'private protected int Hidden()'],
+    ['C# 7.1', 'return default;'],
+    ['C# 7', 'int Add(int value)'],
+    ['C# 6', 'int Ready { get; }'],
+    ['C# 5', 'await '],
+    ['C# 4', 'public dynamic Any()'],
+    ['C# 3', 'int Auto { get; set; }'],
+    ['C# 2', 'yield return 1;'],
+]);
+
+// opens the assembly of `versionText` and returns functions that read the C# of a type and everything that a version
+// of C# can change
+async function openVersions(engine: Engine) {
+    const file = await compileAssembly('Versions', versionText);
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+    const keyOf = (path: string) => findRow(rows, path, file.name).key;
+    const read = async (path: string, view = 'csharp') => engine.read(fileId, keyOf(path), view);
+
+    return {
+        read,
+        readIl: () => read('Versions', 'il'),
+        readAll: async () => ({
+            listing: await engine.list(fileId),
+            document: await read('Versions'),
+            hover: await engine.describe(formatTarget({ fileId, key: keyOf('Versions.Name()') }), 'csharp'),
+        }),
+    };
+}
+
+test('C# of a record is a class with an Equals method and a copy constructor under C# 8', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+    const copyConstructor = 'protected Card(Card original)';
+    const { text } = await read('Card');
+    expect(text).toContain('public record Card\n');
+    expect(text).not.toContain(copyConstructor);
+
+    await engine.configure({ languageVersion: 'C# 8' });
+
+    const changed = (await read('Card')).text;
+    expect(changed).toContain('public class Card');
+    expect(changed).toContain('public virtual bool Equals(Card? other)');
+    expect(changed).toContain(copyConstructor);
+});
+
+test('C# of every version in the settings only has the syntax that the version and the versions before it added', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+    const versions = settings.languageVersion.enum;
+
+    for (const [index, languageVersion] of versions.entries()) {
+        await engine.configure({ languageVersion });
+        const { text } = await read('Versions');
+        const written = versions.filter(version => versionSyntax.has(version) && text.includes(versionSyntax.get(version)!));
+
+        expect([languageVersion, written]).toEqual([languageVersion, versions.slice(index).filter(version => versionSyntax.has(version))]);
+    }
+}, 60000);
+
+test('C# is the same as before once the version is Latest again', async () => {
+    const engine = connect();
+    const { readAll, readIl } = await openVersions(engine);
+    const [latest, il] = [await readAll(), await readIl()];
+
+    for (const languageVersion of settings.languageVersion.enum) {
+        await engine.configure({ languageVersion });
+        expect(await readIl()).toEqual(il);
+        if (['Latest', 'C# 15', 'C# 14'].includes(languageVersion)) {
+            expect(await readAll()).toEqual(latest);
+        }
+    }
+    const oldest = await readAll();
+    expect(oldest.listing).not.toEqual(latest.listing);
+    expect(oldest.document).not.toEqual(latest.document);
+    expect(oldest.hover).not.toEqual(latest.hover);
+
+    await engine.configure({ languageVersion: 'Latest' });
+    expect(await readAll()).toEqual(latest);
+}, 60000);
+
+test('async methods stay state machines under C# 4 while the option for async methods is on', async () => {
+    const engine = connect();
+    const { read } = await openVersions(engine);
+
+    for (const [languageVersion, asyncAwait, hasAwait] of [
+        ['C# 4', true, false],
+        ['C# 5', true, true],
+        ['C# 5', false, false],
+        ['Latest', false, false],
+        ['Latest', true, true],
+    ]) {
+        await engine.configure({ languageVersion, asyncAwait });
+        const { text } = await read('Versions');
+
+        expect([languageVersion, asyncAwait, text.includes('await ')]).toEqual([languageVersion, asyncAwait, hasAwait]);
+        expect(text.includes('struct <WaitAsync>d__')).toBe(!hasAwait);
+    }
+}, 60000);
+
+test('C#, rows and a hover of a version are the same after an older version as after a newer one', async () => {
+    const engine = connect();
+    const { readAll } = await openVersions(engine);
+    const versions = settings.languageVersion.enum;
+    const afterNewer = new Map<string, Awaited<ReturnType<typeof readAll>>>();
+    for (const languageVersion of versions) {
+        await engine.configure({ languageVersion });
+        afterNewer.set(languageVersion, await readAll());
+    }
+
+    for (const languageVersion of versions.toReversed()) {
+        await engine.configure({ languageVersion });
+        expect([languageVersion, await readAll()]).toEqual([languageVersion, afterNewer.get(languageVersion)!]);
+    }
+}, 60000);
+
+test.each<[SettingName, string, string, string, string]>([
+    ['asyncAwait', 'C# 4', 'C# 5', 'Plain', 'struct <WaitAsync>d__1 '],
+    ['yieldReturn', 'C# 1', 'C# 2', 'Plain', 'class <Steps>d__2 '],
+    ['anonymousMethods', 'C# 1', 'C# 2', 'Plain', 'class <>c\n'],
+    ['queryExpressions', 'C# 2', 'C# 3', 'Small', 'items.Where('],
+])('%s only changes the C# and the rows of versions after %s', async (name, olderVersion, newerVersion, path, loweredText) => {
+    const engine = connect();
+    const file = await compileAssembly('Generated', generatedText);
+    const fileId = await engine.open(file.name, file);
+    const { key } = findRow(readRows(await engine.list(fileId)), path, file.name);
+    const readWith = async (languageVersion: string, isOn: boolean) => {
+        await engine.configure({ languageVersion, [name]: isOn });
+
+        return { listing: await engine.list(fileId), document: await engine.read(fileId, key, 'csharp') };
+    };
+
+    const older = await readWith(olderVersion, true);
+    expect(older.document.text).toContain(loweredText);
+    expect(await readWith(olderVersion, false)).toEqual(older);
+
+    // keeps the option off under the newer version although it didn't change anything under the older version
+    expect((await readWith(newerVersion, false)).document.text).toContain(loweredText);
+    expect((await readWith(newerVersion, true)).document.text).not.toContain(loweredText);
+}, 60000);
+
+test('code in C# 1 still follows the options for braces, this. and enum values', async () => {
+    const engine = connect();
+    const file = await compileAssembly('Generated', generatedText);
+    const fileId = await engine.open(file.name, file);
+    const rows = readRows(await engine.list(fileId));
+    const readText = async (path: string) => (await engine.read(fileId, findRow(rows, path, file.name).key, 'csharp')).text;
+    const changed = changeSettings(settings, 'alwaysUseBraces', 'alwaysQualifyMemberReferences', 'alwaysShowEnumMemberValues');
+
+    await engine.configure({ ...changed, languageVersion: 'C# 1' });
+    expect(await readText('Small')).toContain('(value > this.Limit)\n\t\t\treturn this.Limit;');
+    expect(await readText('Mode')).toContain('\tSlow = 1,');
+
+    await engine.configure({ ...changeSettings(settings), languageVersion: 'C# 1' });
+    expect(await readText('Small')).toContain('(value > Limit)\n\t\t{\n\t\t\treturn Limit;');
+    expect(await readText('Mode')).toContain('\tSlow,');
+}, 60000);
+
+test("a version that the engine doesn't know counts as Latest", async () => {
+    const engine = connect();
+    const { readAll } = await openVersions(engine);
+    const latest = await readAll();
+
+    await engine.configure({ languageVersion: 'C# 1' });
+    expect(await readAll()).not.toEqual(latest);
+
+    for (const languageVersion of ['C# 16', 'C# 7.4', 'C# 6.5', 'c# 8', '8', '']) {
+        await engine.configure({ languageVersion });
+        expect([languageVersion, await readAll()]).toEqual([languageVersion, latest]);
+    }
+}, 60000);
+
 test("changed settings don't load the runtime, apply to the first file and end with the handlers that got them", async () => {
     const file = await compileAssembly('Generated', generatedText);
     const signal = new AbortController().signal;

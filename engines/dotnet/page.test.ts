@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
-import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
+import { listOtherHostRequests, readStoredUserFile, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
 
@@ -80,6 +80,31 @@ test("async methods turned off in the settings write the open C# document again 
 
     const expected = { rows: ['<WaitAsync>d__12'], lines: ['private struct <WaitAsync>d__12 : IAsyncStateMachine'] };
     expect(await readUntil(readStateMachines, expected)).toEqual(expected);
+}, testTimeoutMs * 2);
+
+test('C# 6 picked from the dropdown of the C# version writes the open C# document again in C# 6', async () => {
+    const { page } = await openWorkbench();
+    // makes room for the whole setting because the Settings editor otherwise scrolls to it, which closes the dropdown
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await openPainter(page);
+    await expandRows(page, 'Painter');
+    await findRow(page, 'Sum(int[])').click();
+    const readCalls = async () => (await readLines(page)).map(line => line.trim()).filter(line => line.startsWith('num = '));
+    expect(await readUntil(readCalls, ['num = Add(num, value);'])).toEqual(['num = Add(num, value);']);
+
+    await page.keyboard.press('Control+,');
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await dialog.waitFor();
+    await page.keyboard.insertText('@id:decompiler.c#.languageVersion');
+    await dialog.getByRole('combobox', { name: 'decompiler.c#.languageVersion' }).click();
+    await page.locator('.select-box-dropdown-list-container .option-text').getByText('C# 6', { exact: true }).click();
+    // only closes the editor after the workbench stored the value because the editor writes it after a short delay
+    const storedText = '"decompiler.c#.languageVersion": "C# 6"';
+    await readUntil(async () => (await readStoredUserFile(page, '/User/settings.json'))?.includes(storedText) ?? false, true);
+    await closeDialog(page);
+
+    const calls = ['num = <Sum>g__Add|10_0(num, value);'];
+    expect(await readUntil(readCalls, calls)).toEqual(calls);
 }, testTimeoutMs * 2);
 
 test('C# documents follow a setting changed before the first drop and the last of 2 quick changes', async () => {

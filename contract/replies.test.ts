@@ -15,7 +15,7 @@ const kept: [method: keyof Engine, value: unknown][] = [
     ['describe', null],
     ['resolve', '1:2'],
     ['resolve', null],
-    ['findReferences', [{ user: '1:2', ranges: null }, { user: '2:3', ranges: new Int32Array([1, 8, 4]) }]],
+    ['findReferences', [{ user: '1:2', ranges: null }, { user: '2:3', ranges: new Int32Array([1, 8, 4, 0]) }]],
     ['listStrings', [{ text: 'a', user: '1:2' }, { text: 'b', user: null }]],
     ['list', { ...listing, missingFiles: [{ ...missingFile, otherNames: ['app_v2.pdb'] }] }],
     ['list', { ...listing, isPartial: true }],
@@ -91,13 +91,13 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
     [
         'ranges in a plain list',
         'findReferences',
-        [{ user: '1:2', ranges: [1, 8, 4] }],
+        [{ user: '1:2', ranges: [1, 8, 4, 0] }],
         "the reply of findReferences isn't a list of row targets, each with ranges or null",
     ],
     [
-        'ranges without a length',
+        'ranges without a count of tabs',
         'findReferences',
-        [{ user: '1:2', ranges: new Int32Array([1, 8]) }],
+        [{ user: '1:2', ranges: new Int32Array([1, 8, 4]) }],
         "the reply of findReferences isn't a list of row targets, each with ranges or null",
     ],
     [
@@ -109,7 +109,7 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
     [
         'a range before the first line',
         'findReferences',
-        [{ user: '1:2', ranges: new Int32Array([-1, 8, 4]) }],
+        [{ user: '1:2', ranges: new Int32Array([-1, 8, 4, 0]) }],
         "the reply of findReferences isn't a list of row targets, each with ranges or null",
     ],
     [

@@ -44,7 +44,7 @@ function isMissingFile(value: unknown): boolean {
 }
 
 function isRanges(value: unknown): boolean {
-    return value instanceof Int32Array && value.length > 0 && value.length % 3 === 0 && value.every(item => item >= 0);
+    return value instanceof Int32Array && value.length > 0 && value.length % 4 === 0 && value.every(item => item >= 0);
 }
 
 function isReference(value: unknown): boolean {

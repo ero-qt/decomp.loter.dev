@@ -22,7 +22,7 @@ import { vscode } from '../start/api';
 import type { SiteEngine } from '../start/engines';
 import { symbolKinds } from '../symbols/rows';
 import { toSignal } from './cancellation';
-import type { RowDocuments } from './documents';
+import { findOpenDocument, type RowDocuments } from './documents';
 import { createPositionFinder } from './lines';
 import { findDeclarations, findToken } from './tokens';
 
@@ -71,11 +71,12 @@ function locateTokens(uri: Uri, { text, tokens }: ReadDocument, targets: string[
     });
 }
 
-function locateRanges(uri: Uri, ranges: Int32Array): Location[] {
+// moves each use along with the tabs at the start of its line, which the document's text has as `indent`
+function locateRanges(uri: Uri, ranges: Int32Array, indent: string): Location[] {
     const locations: Location[] = [];
-    for (let index = 0; index < ranges.length; index += 3) {
-        const [line, character, length] = ranges.subarray(index, index + 3);
-        const start = new vscode.Position(line, character);
+    for (let index = 0; index < ranges.length; index += 4) {
+        const [line, character, length, tabCount] = ranges.subarray(index, index + 4);
+        const start = new vscode.Position(line, character + tabCount * (indent.length - 1));
         locations.push(new vscode.Location(uri, new vscode.Range(start, start.translate(0, length))));
     }
 
@@ -117,8 +118,7 @@ export class SymbolFeatures implements HoverProvider, DefinitionProvider, Refere
             return undefined;
         }
 
-        const { views, unlistedView } = found.siteEngine.manifest;
-        const { language } = views.find(view => view.id === found.viewId) ?? unlistedView!;
+        const language = this.documents.findLanguage(document.uri)!;
         const markdown = new vscode.MarkdownString();
         if ('local' in found.parsed) {
             return new vscode.Hover(appendCode(markdown, found.read.locals[found.parsed.local], language), found.range);
@@ -196,7 +196,13 @@ export class SymbolFeatures implements HoverProvider, DefinitionProvider, Refere
             try {
                 const uri = await this.documents.findDocumentUri(siteEngine, user, viewId);
                 if (uri && ranges) {
-                    references.push(...locateRanges(uri, ranges));
+                    // refreshes a closed tab's text that the workbench keeps, because a place only fits the text with
+                    // the indent of `findIndent`
+                    if (findOpenDocument(uri)) {
+                        await this.documents.readAgainIfFailed(uri, logCrash, signal);
+                    }
+
+                    references.push(...locateRanges(uri, ranges, this.documents.findIndent(uri)));
                 }
                 if (!uri || ranges || readUris.has(uri.toString())) {
                     continue;

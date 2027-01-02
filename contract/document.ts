@@ -16,7 +16,10 @@ export interface Token {
  * target or -1.
  */
 export interface Document {
-    /** The text, with `\n` at the end of each line. */
+    /**
+     * The text, with `\n` at the end of each line. The page replaces each tab at the start of a line with the editor's
+     * indentation.
+     */
     text: string;
     tokens: Int32Array;
     targets: string[];

@@ -35,9 +35,15 @@ mock.module('../start/api', () => ({
                 return { data: this.data };
             }
         },
-        workspace: { onDidCloseTextDocument: () => ({ dispose: () => undefined }) },
+        workspace: {
+            onDidCloseTextDocument: () => ({ dispose: () => undefined }),
+            onDidChangeConfiguration: () => ({ dispose: () => undefined }),
+            getConfiguration: () => ({}),
+        },
         window: {
             tabGroups: { all: [], onDidChangeTabs: () => ({ dispose: () => undefined }) },
+            onDidChangeVisibleTextEditors: () => ({ dispose: () => undefined }),
+            onDidChangeTextEditorOptions: () => ({ dispose: () => undefined }),
             withProgress: (_options: unknown, task: () => Promise<void>) => task(),
         },
     },
@@ -49,7 +55,7 @@ const never: CancellationToken = { isCancellationRequested: false, onCancellatio
 
 test("a token request whose read a search drops before the document's tab shows up gets the tokens on the next request", async () => {
     const reads: ((read: ReadDocument) => void)[] = [];
-    const file = { siteEngine: { manifest: { id: 'test' } }, fileId: 1 } as OpenFile;
+    const file = { siteEngine: { manifest: { id: 'test', views: [] } }, fileId: 1 } as unknown as OpenFile;
     const openFiles = {
         files: [file],
         onDidChange: () => ({ dispose: () => undefined }),
@@ -88,7 +94,7 @@ test("a token request whose read a search drops before the document's tab shows 
 
 test("a token request for the text of a partial read gets canceled once the next read came, whose tokens don't fit the text", async () => {
     const reads: ((read: ReadDocument) => void)[] = [];
-    const file = { siteEngine: { manifest: { id: 'test' } }, fileId: 1 } as OpenFile;
+    const file = { siteEngine: { manifest: { id: 'test', views: [] } }, fileId: 1 } as unknown as OpenFile;
     const openFiles = {
         files: [file],
         onDidChange: () => ({ dispose: () => undefined }),
@@ -122,8 +128,8 @@ test("a token request for the text of a partial read gets canceled once the next
 }, 5000);
 
 test('files read again change each of their open documents and change the tokens once', async () => {
-    const siteEngine = { manifest: { id: 'test' } };
-    const files = [1, 2, 3].map(fileId => ({ siteEngine, fileId }) as OpenFile);
+    const siteEngine = { manifest: { id: 'test', views: [] } };
+    const files = [1, 2, 3].map(fileId => ({ siteEngine, fileId }) as unknown as OpenFile);
     const openFiles = {
         files,
         onDidChange: () => ({ dispose: () => undefined }),
@@ -147,7 +153,7 @@ test('files read again change each of their open documents and change the tokens
 }, 5000);
 
 test("a document's semantic tokens leave out an empty token, which the workbench logs a warning for", async () => {
-    const file = { siteEngine: { manifest: { id: 'test' } }, fileId: 1 } as OpenFile;
+    const file = { siteEngine: { manifest: { id: 'test', views: [] } }, fileId: 1 } as unknown as OpenFile;
     const tokens: ReadDocument['tokens'] = [
         { start: 0, length: 0, kind: 'resource', flags: 0, target: '1:0' },
         { start: 6, length: 6, kind: 'class', flags: 0, target: null },

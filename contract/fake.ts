@@ -260,9 +260,11 @@ export function createFakeHandlers(): EngineHandlers {
         const lines = listDocumentLines(file, root, view);
 
         return new Int32Array(lines.flatMap((line, index) => {
-            const indent = 4 * (line.depth - lines[0].depth);
+            const tabCount = line.depth - lines[0].depth;
 
-            return line.row === user && isUse(line, used) ? [index, indent + 'uses '.length, line.text.split('|')[1].length] : [];
+            return line.row === user && isUse(line, used)
+                ? [index, tabCount + 'uses '.length, line.text.split('|')[1].length, tabCount]
+                : [];
         }));
     }
 
@@ -295,7 +297,7 @@ export function createFakeHandlers(): EngineHandlers {
 
         for (const line of lines) {
             const row = file.rows[line.row];
-            write('    '.repeat(line.depth - lines[0].depth));
+            write('\t'.repeat(line.depth - lines[0].depth));
             if (line.word === '') {
                 const [before, name, after] = writeDeclaration(row, view);
                 write(before);

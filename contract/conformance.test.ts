@@ -52,7 +52,7 @@ function placeOnFirstLine(text: string, ranges: Int32Array): number[] {
     const lineStarts = [0, ...[...text.matchAll(/\n/g)].map(match => match.index + 1)];
 
     return [...ranges].flatMap((value, index) => {
-        return index % 3 === 0 ? [0] : index % 3 === 1 ? [lineStarts[ranges[index - 1]] + value] : [value];
+        return index % 4 === 0 ? [0] : index % 4 === 1 ? [lineStarts[ranges[index - 1]] + value] : [value];
     });
 }
 
@@ -402,11 +402,23 @@ const defects: [defect: string, breakHandlers: BreakHandlers, check: AnyCheck, m
             async findReferences(target, view, signal) {
                 const reply = await findReferences(target, view, signal);
 
-                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([5, 13, 17]) })));
+                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([5, 13, 17, 2]) })));
             },
         }),
         checkReferences,
         "the document of Circle in the view ops doesn't have a use of 2:3 at line 5, character 13 with the length 17",
+    ],
+    [
+        "a place with a tab count that isn't the line's",
+        ({ findReferences }) => ({
+            async findReferences(target, view, signal) {
+                const reply = await findReferences(target, view, signal);
+
+                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([6, 7, 17, 1]) })));
+            },
+        }),
+        checkReferences,
+        'line 6 of the document of Circle in the view ops starts with 2 tabs, not 1',
     ],
     [
         'places with the offset in the document as the character',

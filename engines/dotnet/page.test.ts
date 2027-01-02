@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
+import { closeDialog, findTab, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, readStoredUserFile, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts } from '../../shell/testing/tree-testing';
 import { compileAssembly, readFixture } from './testing';
@@ -46,6 +46,22 @@ test("dropped assembly lists its namespace and types, and a click on a type open
     expect(await readUntil(() => readWordColor(page, '% 2 !=', '2'), '#deb684')).toBe('#deb684');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs * 2);
+
+test('C# opens with 4 spaces for each level, which the status bar shows', async () => {
+    const { page } = await openWorkbench();
+
+    await openPainter(page);
+
+    // selects the line's indentation because the editor draws a tab like spaces
+    const brush = page.locator('.view-line').filter({ hasText: 'public class Brush' });
+    await brush.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+Home');
+    const readStatus = async () => (await page.locator('.statusbar-item').allTextContents()).filter(item => /selected|^Spaces|^Tab Size/.test(item));
+    const expected = ['Spaces: 4', expect.stringMatching(/, Col 1 \(4 selected\)$/)];
+    await readUntil(async () => (await readStatus()).length, 2);
+    expect(await readStatus()).toEqual(expected);
 }, testTimeoutMs * 2);
 
 test('a changed member order in the settings writes the open C# document again with the methods first', async () => {
@@ -200,4 +216,25 @@ test("Show IL to the Side in Painter's menu opens Painter.il beside Painter.cs w
     expect(requests.filter(url => /il\.tmLanguage/.test(url)).length).toBeGreaterThanOrEqual(1);
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs * 2);
+
+test('Tab Size in the settings changes the open IL', async () => {
+    const { page } = await openWorkbench();
+    await openPainter(page);
+    await expandRows(page, 'Painter');
+    await findRow(page, 'Painter').click({ button: 'right' });
+    await pickMenuItem(page, 'Show IL to the Side');
+    await waitForTabs(page, 'About', 'Painter.cs', 'Painter.il');
+    await findTab(page, 'Painter.il').click();
+    const readNestedClass = async () => (await readLines(page)).slice(4, 6);
+    const write = (indent: string) => [
+        `${indent}.class nested public auto ansi beforefieldinit Brush`,
+        `${indent}${indent}extends [System.Runtime]System.Object`,
+    ];
+    expect(await readUntil(readNestedClass, write('    '))).toEqual(write('    '));
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    expect(await readUntil(readNestedClass, write('  '))).toEqual(write('  '));
 }, testTimeoutMs * 2);

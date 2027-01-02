@@ -91,7 +91,7 @@ test('fake engine reads an accessibility of 2 words', async () => {
         flagsOf('private protected', 'document'),
         flagsOf('protected internal', 'static'),
     ]);
-    expect((await engine.read(fileId, 1, 'code')).text).toBe('private protected class Circle\n    protected internal static method Draw\n');
+    expect((await engine.read(fileId, 1, 'code')).text).toBe('private protected class Circle\n\tprotected internal static method Draw\n');
 });
 
 test("fake engine lists a file's note and rows, each row with a key of its own", async () => {
@@ -167,7 +167,7 @@ test('fake document points at the row of a symbol of a `later` line once the lis
 test('fake engine writes the document of the second class of a file', async () => {
     const [engine, fileId] = await openText('fake\nclass First\n method Draw\nclass Second\n method Area');
 
-    expect((await engine.read(fileId, 3, 'code')).text).toBe('class Second\n    method Area\n');
+    expect((await engine.read(fileId, 3, 'code')).text).toBe('class Second\n\tmethod Area\n');
 });
 
 test("fake engine leaves a hidden row's lines out of the view code and refuses a hidden row's document there", async () => {
@@ -175,7 +175,7 @@ test("fake engine leaves a hidden row's lines out of the view code and refuses a
 
     expect(readRows(await engine.list(fileId)).map(row => row.hiddenViews)).toEqual([0, 1, 1]);
     expect((await engine.read(fileId, 1, 'code')).text).toBe('class Box\n');
-    expect((await engine.read(fileId, 1, 'ops')).text).toBe('.class Box\n    .private field backing\n        var value\n');
+    expect((await engine.read(fileId, 1, 'ops')).text).toBe('.class Box\n\t.private field backing\n\t\tvar value\n');
     await expect(engine.read(fileId, 3, 'code')).rejects.toThrow(new EngineError("Secret isn't in the view code."));
 });
 
@@ -209,20 +209,20 @@ test("document of a symbol has a line for each symbol inside that symbol and for
     expect(text).toBe(
         [
             'public sealed class Circle',
-            '    private readonly field radius',
-            '    public constructor Circle',
-            '        uses Drawing.Circle.radius',
-            '    public method Draw',
-            '        var area',
-            '        uses Shapes.Shape.Area',
-            '        string "circle"',
-            '    private enum Color',
-            '        public const enum_member Red = 1',
+            '\tprivate readonly field radius',
+            '\tpublic constructor Circle',
+            '\t\tuses Drawing.Circle.radius',
+            '\tpublic method Draw',
+            '\t\tvar area',
+            '\t\tuses Shapes.Shape.Area',
+            '\t\tstring "circle"',
+            '\tprivate enum Color',
+            '\t\tpublic const enum_member Red = 1',
             '',
         ].join('\n'),
     );
     expect(locals).toEqual(['var area']);
-    expect((await engine.read(drawingId, circleKey, 'ops')).text).toStartWith('.public sealed class Circle\n    .private');
+    expect((await engine.read(drawingId, circleKey, 'ops')).text).toStartWith('.public sealed class Circle\n\t.private');
 });
 
 test('tokens of a document point at rows of the file, at a local and at a symbol outside the open files', async () => {
@@ -317,8 +317,8 @@ test('fake engine finds the users of a symbol in every open file', async () => {
 test("fake engine returns the places of a symbol's uses in the view ops", async () => {
     const [engine] = await openDrawing();
 
-    expect(await engine.findReferences(areaOutside, 'ops')).toEqual([{ user: '1:5', ranges: new Int32Array([6, 13, 17]) }]);
-    expect(await engine.findReferences('1:3', 'ops')).toEqual([{ user: '1:4', ranges: new Int32Array([3, 13, 21]) }]);
+    expect(await engine.findReferences(areaOutside, 'ops')).toEqual([{ user: '1:5', ranges: new Int32Array([6, 7, 17, 2]) }]);
+    expect(await engine.findReferences('1:3', 'ops')).toEqual([{ user: '1:4', ranges: new Int32Array([3, 7, 21, 2]) }]);
 });
 
 test("fake engine refuses to find references in a view that the manifest doesn't have", async () => {
@@ -343,7 +343,7 @@ test('setting shout writes the names in the documents of an open file in capital
     await engine.configure({ shout: true });
     const after = await engine.read(fileId, 1, 'code');
 
-    expect(after.text).toBe('class STRAßE\n    method DRAW\n        var AREA\n        uses SHAPES.SHAPE.AREA\n        string "circle"\n');
+    expect(after.text).toBe('class STRAßE\n\tmethod DRAW\n\t\tvar AREA\n\t\tuses SHAPES.SHAPE.AREA\n\t\tstring "circle"\n');
     expect(after.tokens).toEqual(before.tokens);
     expect(await engine.list(fileId)).toEqual(listing);
     expect((await engine.describe(`${fileId}:1`, 'code'))?.text).toBe('class Straße');

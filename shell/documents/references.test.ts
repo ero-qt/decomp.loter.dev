@@ -2,8 +2,20 @@ import { sampleFiles } from '#contract/fake';
 import type { WorkerRequest } from '#contract/serve';
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { findWord, openCircle, readActiveTab, readReferences, readUntil, readWarnings, waitForTabs } from '../testing/editor-testing';
-import { collectErrors, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../testing/page-testing';
+import {
+    closeDialog,
+    closeTab,
+    findWord,
+    openCircle,
+    readActiveTab,
+    readLines,
+    readReferences,
+    readUntil,
+    readWarnings,
+    waitForTabs,
+    writeSettings,
+} from '../testing/editor-testing';
+import { collectErrors, runCommand, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../testing/page-testing';
 import { dropAndWait, dropFiles, expandRows, findRow, startWithEngines } from '../testing/tree-testing';
 
 const openWorkbench = startWorkbench();
@@ -96,7 +108,7 @@ function serveUsersEngine() {
 
         const name = names.get(fileId) ?? '';
         const users = [...names].flatMap(([id, opened]) => listUserKeys(opened).map(key => `${id}:${key.toString(16)}`));
-        const ranges = name.startsWith('placed') ? new Int32Array([1, 8, 4]) : null;
+        const ranges = name.startsWith('placed') ? new Int32Array([1, 8, 4, 0]) : null;
         const references = users.map(user => ({ user, ranges }));
         // method -> the method's reply
         const replies: Record<string, unknown> = {
@@ -139,6 +151,11 @@ function readCalls(page: Page, engineId = 'users'): Promise<unknown[][]> {
 
 async function countUserReads(page: Page, engineId?: string): Promise<number> {
     return (await readCalls(page, engineId)).filter(([method, , key]) => method === 'read' && key !== 1).length;
+}
+
+// reads the cursor's place and the count of selected characters in the status bar, like `Ln 2, Col 13 (4 selected)`
+async function readSelection(page: Page): Promise<string | undefined> {
+    return (await page.locator('.statusbar-item').allTextContents()).find(item => item.startsWith('Ln '));
 }
 
 test('Shift+F12 on `Area` lists its use in `Circle.code` and its declaration in `Shape.code`', async () => {
@@ -188,10 +205,69 @@ test("Shift+F12 opens a use at the engine's line and character", async () => {
     await rows.filter({ hasText: 'use Used' }).dblclick();
 
     expect(await readUntil(() => readActiveTab(page), 'User2.code')).toBe('User2.code');
-    // reads the status bar's whole cursor item because the workbench selects the use, from character 8 to the cursor at
-    // its end
-    const readSelection = async () => (await page.locator('.statusbar-item').allTextContents()).find(item => item.startsWith('Ln '));
-    expect(await readUntil(readSelection, 'Ln 2, Col 13 (4 selected)')).toBe('Ln 2, Col 13 (4 selected)');
+    // the use is from character 8 to the cursor at its end
+    expect(await readUntil(() => readSelection(page), 'Ln 2, Col 13 (4 selected)')).toBe('Ln 2, Col 13 (4 selected)');
+}, testTimeoutMs);
+
+test('Shift+F12 selects a use at its place with a Tab Size of 2', async () => {
+    const { page } = await openWorkbench();
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    await findWord(page, 'uses Shapes.Shape.Area', 'Shapes.Shape.Area').click();
+    await page.keyboard.press('Shift+F12');
+
+    await page.locator('.reference-zone-widget .ref-tree .monaco-list-row').filter({ hasText: 'uses Shapes.Shape.Area' }).dblclick();
+
+    // the use is from column 10 to the cursor at its end
+    expect(await readUntil(() => readSelection(page), 'Ln 7, Col 27 (17 selected)')).toBe('Ln 7, Col 27 (17 selected)');
+}, testTimeoutMs);
+
+test("Shift+F12 in `Circle.ops` selects a use at the engine's place behind the spaces of 2 tabs", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    const opsGroup = page.locator('.editor-group-container').last();
+    await page.locator('.editor-actions .action-label').getByText('Ops', { exact: true }).click();
+    await opsGroup.locator('.view-line').filter({ hasText: 'uses Shapes.Shape.Area' }).getByText('Shapes.Shape.Area', { exact: true }).click();
+    expect(await readUntil(() => readActiveTab(page), 'Circle.ops')).toBe('Circle.ops');
+    await page.keyboard.press('Shift+F12');
+
+    await page.locator('.reference-zone-widget .ref-tree .monaco-list-row').filter({ hasText: 'uses Shapes.Shape.Area' }).dblclick();
+
+    // the use is from column 14 to the cursor at its end
+    expect(await readUntil(() => readSelection(page), 'Ln 7, Col 31 (17 selected)')).toBe('Ln 7, Col 31 (17 selected)');
+}, testTimeoutMs);
+
+test('Shift+F12 selects a use in `Circle.ops` at its place after a change of Tab Size with its tab closed', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    await runCommand(page, 'Show Ops to the Side');
+    await waitForTabs(page, 'About', 'Circle.code', 'Circle.ops');
+    await page.locator('.view-line').filter({ hasText: '.public method Draw' }).waitFor();
+    await closeTab(page, 'Circle.ops');
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    await expandRows(page, 'shapes.fake', 'Shapes', 'Shape');
+    await findRow(page, 'Area').click();
+    await waitForTabs(page, 'About', 'Shape.code');
+    await runCommand(page, 'Show Ops to the Side');
+    await waitForTabs(page, 'About', 'Shape.code', 'Shape.ops');
+    await page.locator('.view-line').filter({ hasText: '.public abstract method Area' }).getByText('Area', { exact: true }).click();
+    await page.keyboard.press('Shift+F12');
+    const rows = page.locator('.reference-zone-widget .ref-tree .monaco-list-row');
+    await rows.filter({ hasText: 'Circle.ops' }).click();
+    await rows.filter({ hasText: 'uses Shapes.Shape.Area' }).dblclick();
+
+    expect(await readUntil(() => readActiveTab(page), 'Circle.ops')).toBe('Circle.ops');
+    // waits for the new text because the workbench moves a selection in the earlier text along with the change
+    const useLine = '    uses Shapes.Shape.Area';
+    expect(await readUntil(async () => (await readLines(page))[6], useLine)).toBe(useLine);
+    // the use is from column 10 to the cursor at its end
+    expect(await readUntil(() => readSelection(page), 'Ln 7, Col 27 (17 selected)')).toBe('Ln 7, Col 27 (17 selected)');
 }, testTimeoutMs);
 
 test('Shift+F12 lists a use in the ops document of a user whose document the first view hides', async () => {

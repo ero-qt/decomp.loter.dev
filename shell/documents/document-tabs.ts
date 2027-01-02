@@ -1,22 +1,15 @@
 import { formatTarget } from '#contract/document';
 import type { Row } from '#contract/rows';
-import type { TextDocument, Uri } from 'vscode';
+import type { Uri } from 'vscode';
 import type { OpenFile, OpenFiles } from '../files/files';
 import { vscode } from '../start/api';
 import type { SiteEngine } from '../start/engines';
-import type { RowDocuments } from './documents';
+import { fillLimitMs, findOpenDocument, type RowDocuments } from './documents';
 import { listTabs, readTabUri } from './tabs';
 
 // opens a clicked row's tab empty when the document's read takes longer than this, because a longer wait without a
 // tab looks like a click that didn't work
 const emptyDocumentDelayMs = 150;
-// the time that the workbench gets to show a read's text in a tab that opened empty
-const fillLimitMs = 2000;
-
-// finds the document that the workbench has for a URI, which it keeps for a while after the document's tab closes
-function findOpenDocument(uri: Uri): TextDocument | undefined {
-    return vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
-}
 
 /** Opens a row's document in a tab with the cursor at the row's declaration, after a click or beside the active tab. */
 export class DocumentTabs {

@@ -4,7 +4,7 @@ import { failed, ok } from '#contract/reply';
 import { readRows, type Row } from '#contract/rows';
 import { flagsOf, modifiersOf } from '#contract/symbols';
 import { expect, test } from 'bun:test';
-import { type ClassParts, writeClassDocument } from './class-document';
+import { assemblyHeader, cHeader, type ClassParts, writeClassDocument } from './class-document';
 import { loadTestModule, readFixture, useNativeEngine } from './testing';
 
 const connect = useNativeEngine();
@@ -43,7 +43,7 @@ test("Rect's document declares Rect, its methods and its static member", async (
     const file = await openShapes();
     const { text, tokens, locals } = await readClass(file, 'Rect');
 
-    expect(text).toStartWith('struct Rect {\n    int width_;\n');
+    expect(text).toStartWith('struct Rect {\n\tint width_;\n');
     expect(text).toContain('geometry::Rect::area(');
     expect(text).toContain('geometry::Rect::corner(');
     expect(text).toContain('extern undefined4 geometry::Rect::count; // 0x3c68\n');
@@ -61,6 +61,46 @@ test('a nested class has its own document', async () => {
     expect(corner.text).toStartWith('struct Corner {\n');
     expect(listDeclared(corner.tokens)).toEqual(['Corner', 'distance'].map(name => findTarget(file, name)));
 }, 120000);
+
+test.each([
+    ['tabs in the C view', cHeader, 'struct Rect {\n\tunion {\n\t\tint width;\n\t};\n};\n'],
+    [
+        '4 spaces for each level after the `; ` of the assembly view',
+        assemblyHeader,
+        '; struct Rect {\n;     union {\n;         int width;\n;     };\n; };\n',
+    ],
+])("a class's definition has %s", async (_, style, expected) => {
+    const definition = { name: 'Rect', text: 'struct Rect {\n\tunion {\n\t\tint width;\n\t};\n};\n' };
+    const parts: ClassParts = { fileId: 2, key: 0, fullName: 'geometry::Rect', definition, statics: [], methods: [] };
+
+    const document = (await writeClassDocument(parts, () => failed(''), new AbortController().signal, style)).value!;
+
+    expect(document.text).toBe(expected);
+    expect(readTokens(document).map(({ start, length }) => document.text.slice(start, start + length))).toEqual(['Rect']);
+});
+
+test.each([
+    ['C', cHeader],
+    ['assembly', assemblyHeader],
+])("a class's static member and methods keep their tokens below an indented definition in %s", async (_, style) => {
+    const parts: ClassParts = {
+        fileId: 2,
+        key: 0,
+        fullName: 'geometry::Rect',
+        definition: { name: 'Rect', text: 'struct Rect {\n\tunion {\n\t\tint width;\n\n\t\tint side;\n\t};\n};\n' },
+        statics: [{ name: 'count', key: 1, address: 0x3c68n, size: 4 }],
+        methods: [{ key: 2, name: 'area', kind: 'method' }],
+    };
+
+    const document = (await writeClassDocument(parts, () => failed('No code.'), new AbortController().signal, style)).value!;
+
+    expect(readTokens(document).map(({ start, length, target }) => [document.text.slice(start, start + length), target])).toEqual([
+        ['Rect', '2:0'],
+        ['geometry::Rect::count', '2:1'],
+        ['geometry::Rect::area', '2:2'],
+    ]);
+    expect(document.text).toContain('int width;\n\n');
+});
 
 test("a method that can't be decompiled leaves a comment with its error in its class's document", async () => {
     const parts: ClassParts = {

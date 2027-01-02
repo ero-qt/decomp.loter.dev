@@ -155,11 +155,11 @@ test("wasm engine writes a function's document from its header to its end withou
 
     expect(text.split('\n')).toEqual([
         '(func $area (param $width i32) (param $height i32) (result i32)',
-        '  local.get $width',
-        '  local.get $height',
-        '  i32.mul',
-        '  global.get $scale',
-        '  i32.mul',
+        '\tlocal.get $width',
+        '\tlocal.get $height',
+        '\ti32.mul',
+        '\tglobal.get $scale',
+        '\ti32.mul',
         ')',
         '',
     ]);
@@ -375,32 +375,32 @@ test('wasm engine reads a function of a module whose other function has damaged 
 
     expect((await read('Functions.perimeter')).split('\n')).toEqual([
         '(func $perimeter (param $width i32) (param $height i32) (result i32)',
-        '  (local $sum i32)',
-        '  block $label0',
-        '    local.get $width',
-        '    local.get $height',
-        '    i32.add',
-        '    local.set $sum',
-        '    br $label0',
-        '  end $label0',
-        '  local.get $sum',
-        '  local.get $sum',
-        '  i32.add',
+        '\t(local $sum i32)',
+        '\tblock $label0',
+        '\t\tlocal.get $width',
+        '\t\tlocal.get $height',
+        '\t\ti32.add',
+        '\t\tlocal.set $sum',
+        '\t\tbr $label0',
+        '\tend $label0',
+        '\tlocal.get $sum',
+        '\tlocal.get $sum',
+        '\ti32.add',
         ')',
         '',
     ]);
     expect((await read('Functions.describe')).split('\n').slice(0, 11)).toEqual([
         '(func $describe (param $width i32) (param $height i32) (result i32)',
-        '  global.get $count',
-        '  i32.const 1',
-        '  i32.add',
-        '  global.set $count',
-        '  i32.const 0',
-        '  i32.const 9',
-        '  call $log',
-        '  local.get $width',
-        '  local.get $height',
-        '  call $area',
+        '\tglobal.get $count',
+        '\ti32.const 1',
+        '\ti32.add',
+        '\tglobal.set $count',
+        '\ti32.const 0',
+        '\ti32.const 9',
+        '\tcall $log',
+        '\tlocal.get $width',
+        '\tlocal.get $height',
+        '\tcall $area',
     ]);
 });
 
@@ -439,8 +439,8 @@ test("wasm engine names a later function's parameters and the label of a block w
     const lines = (await read('Functions.func200')).split('\n');
 
     expect(await read('Functions.func3')).toBe('(func $func3 (param $func1_1 i32) (param $func1_2 i32)\n)\n');
-    expect(lines[1]).toBe('  block $label0');
-    expect(lines.slice(-7)).toEqual(['    nop', '    block', '      br $label0', '    end', '  end $label0', ')', '']);
+    expect(lines[1]).toBe('\tblock $label0');
+    expect(lines.slice(-7)).toEqual(['\t\tnop', '\t\tblock', '\t\t\tbr $label0', '\t\tend', '\tend $label0', ')', '']);
 });
 
 test('wasm engine stops a long function between 2 chunks of its code', async () => {
@@ -503,7 +503,9 @@ test("wasm engine's function documents and section documents without the Functio
         const data = sections.get('Data') ?? '';
         sections.delete('Data');
         const lines = [...sections.values(), ...functions, data].flatMap(text => text.split('\n').slice(0, -1));
+        // writes the tabs as the module's 2 spaces for each level
+        const moduleLines = lines.map(line => `  ${line.replace(/^\t+/, tabs => '  '.repeat(tabs.length))}`);
 
-        expect(['(module', ...lines.map(line => `  ${line}`), ')', ''].join('\n')).toBe(writeModuleWat(bytes, readModule(bytes)));
+        expect(['(module', ...moduleLines, ')', ''].join('\n')).toBe(writeModuleWat(bytes, readModule(bytes)));
     }
 });

@@ -1,5 +1,5 @@
 import { type Document, readTokens, type Token, writeTokens } from '#contract/document';
-import { type EmbeddedLines, indentLines, moveByLines, placeTokens, sliceBody } from '#contract/embedding';
+import { type EmbeddedLines, indentLines, placeTokens, sliceBody } from '#contract/embedding';
 import { failed, type Reply } from '#contract/reply';
 import type { NativeHandlers } from '../native/handlers';
 import type { NativeNames } from './names-file';
@@ -170,7 +170,7 @@ export function createBodyReader(createNativeHandlers: CreateNativeHandlers, max
 
         const reason = document.error ?? "The native engine's C of the method doesn't have a body.";
 
-        return body ? file.game.link(body) : { text: `    // ${reason}`, tokens: [], locals: [] };
+        return body ? file.game.link(body) : { text: `\t// ${reason}`, tokens: [], locals: [] };
     }
 
     // returns the body at an address, which waits for its decompile in a queue, or the body that the file has, which
@@ -336,28 +336,6 @@ export function createBodyReader(createNativeHandlers: CreateNativeHandlers, max
     };
 }
 
-// writes each run of 4 spaces at a line's start as a tab, like the indentation of the decompiler's C#, with the tokens
-// moved along
-function useTabs({ text, tokens, locals }: EmbeddedLines): EmbeddedLines {
-    const lines = text.split('\n');
-    // the start of each line's text after its indentation, in the text and in the text with tabs
-    const starts: [from: number, to: number][] = [];
-    let from = 0;
-    let to = 0;
-    const tabbed = lines.map(line => {
-        const spaces = /^ */.exec(line)![0].length;
-        const written = '\t'.repeat(Math.floor(spaces / 4)) + line.slice(spaces - (spaces % 4));
-        const indentation = written.length - (line.length - spaces);
-        starts.push([from + spaces, to + indentation]);
-        from += line.length + 1;
-        to += written.length + 1;
-
-        return written;
-    });
-
-    return { text: tabbed.join('\n'), tokens: moveByLines(tokens, starts), locals };
-}
-
 /** The C of a method's code with the start of the line of the `}` of the method's empty body in a document. */
 export interface BodyPlace {
     offset: number;
@@ -391,7 +369,7 @@ export function insertBodies(document: Document, places: BodyPlace[], mapTarget:
     for (const { offset, lines } of [...places].sort((first, second) => first.offset - second.offset)) {
         copyUntil(offset);
 
-        const body = indentLines(useTabs(lines), /^[\t ]*/.exec(document.text.slice(offset))![0]);
+        const body = indentLines(lines, /^[\t ]*/.exec(document.text.slice(offset))![0]);
         written.push(...placeTokens(body, text.length, locals.length, mapTarget));
         locals.push(...body.locals);
         text += `${body.text}\n`;

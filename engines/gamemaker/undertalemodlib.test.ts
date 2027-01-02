@@ -21,14 +21,19 @@ async function open(fileId: number, file: File) {
 
 const list = (fileId: number) => readListing(engine, fileId);
 
-// reads the fixture's GML files of the folders by the names of their code entries
+// reads the fixture's GML files of the folders by the names of their code entries and turns each 4 spaces of
+// indentation into a tab because the engine's GML has tabs
 async function readSources(...folders: string[]): Promise<Record<string, string>> {
     const paths = folders.flatMap(folder => {
         const path = join(import.meta.dir, 'fixture', 'src', folder);
         return readdirSync(path).map(name => join(path, name));
     });
 
-    return Object.fromEntries(await Promise.all(paths.map(async path => [basename(path, '.gml'), await Bun.file(path).text()])));
+    return Object.fromEntries(await Promise.all(paths.map(async path => {
+        const source = await Bun.file(path).text();
+
+        return [basename(path, '.gml'), source.replace(/^(?: {4})+/gm, spaces => '\t'.repeat(spaces.length / 4))];
+    })));
 }
 
 test('a GameMaker: Studio 1.4 game opens with its version, its code entries and the parts that run them', async () => {

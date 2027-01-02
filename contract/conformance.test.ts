@@ -19,6 +19,7 @@ import {
 import {
     type AnyCheck,
     type BreakHandlers,
+    changeDocuments,
     changeListings,
     changeRows,
     changeTarget,
@@ -52,7 +53,7 @@ function placeOnFirstLine(text: string, ranges: Int32Array): number[] {
     const lineStarts = [0, ...[...text.matchAll(/\n/g)].map(match => match.index + 1)];
 
     return [...ranges].flatMap((value, index) => {
-        return index % 3 === 0 ? [0] : index % 3 === 1 ? [lineStarts[ranges[index - 1]] + value] : [value];
+        return index % 4 === 0 ? [0] : index % 4 === 1 ? [lineStarts[ranges[index - 1]] + value] : [value];
     });
 }
 
@@ -402,11 +403,29 @@ const defects: [defect: string, breakHandlers: BreakHandlers, check: AnyCheck, m
             async findReferences(target, view, signal) {
                 const reply = await findReferences(target, view, signal);
 
-                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([5, 13, 17]) })));
+                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([5, 13, 17, 2]) })));
             },
         }),
         checkReferences,
         "the document of Circle in the view ops doesn't have a use of 2:3 at line 5, character 13 with the length 17",
+    ],
+    [
+        "a place with a tab count that isn't the line's",
+        ({ findReferences }) => ({
+            async findReferences(target, view, signal) {
+                const reply = await findReferences(target, view, signal);
+
+                return ok(reply.value!.map(({ user, ranges }) => ({ user, ranges: ranges && new Int32Array([6, 7, 17, 1]) })));
+            },
+        }),
+        checkReferences,
+        'line 6 of the document of Circle in the view ops starts with 2 tabs to replace, not 1',
+    ],
+    [
+        'a place that counts the tabs of a line that starts inside a string',
+        changeDocuments(document => (document.stringLines = [6])),
+        checkReferences,
+        'line 6 of the document of Circle in the view ops starts with 0 tabs to replace, not 2',
     ],
     [
         'places with the offset in the document as the character',
@@ -535,6 +554,21 @@ test("check fails for a manifest with hasLinkedFiles and a fixture that doesn't 
     const misfit = { ...functionsFixture, manifest: fakeManifest };
 
     await expect(checkManifest(connect(), misfit)).rejects.toThrow("the manifest has hasLinkedFiles and the fixture doesn't have a linked file");
+});
+
+test('checkReferences takes a place without tabs on a line that starts inside a string', async () => {
+    useBrokenHandlers(handlers => ({
+        ...changeDocuments(document => (document.stringLines = [6]))(handlers),
+        async findReferences(target, view, signal) {
+            const reply = await handlers.findReferences(target, view, signal);
+            // sets the only place's count of tabs to 0
+            reply.value?.[0].ranges?.fill(0, 3);
+
+            return reply;
+        },
+    }));
+
+    await checkReferences(connect(), fixture);
 });
 
 test('check closes a broken file that opens', async () => {

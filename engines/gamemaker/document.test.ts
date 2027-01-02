@@ -81,8 +81,8 @@ test.each(Object.entries(games))('every document of the %s game declares its row
 const warningGame = await leaveData(games.studio1);
 
 test.each([
-    ['{ on the same line', 'braceOnSameLine', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;', '(vk_left)) {\n    x -= 4;'],
-    ['a single line without { }', 'removeSingleLineBraces', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;\n}', '(vk_left))\n    x -= 4;\nif'],
+    ['{ on the same line', 'braceOnSameLine', games.studio1, 'Step', '(vk_left))\n{\n\tx -= 4;', '(vk_left)) {\n\tx -= 4;'],
+    ['a single line without { }', 'removeSingleLineBraces', games.studio1, 'Step', '(vk_left))\n{\n\tx -= 4;\n}', '(vk_left))\n\tx -= 4;\nif'],
     ['a script without its enum', 'enumDeclarations', games.studio2022, 'scr_menu', '}\n\nenum UnknownEnum\n{\n', 'case UnknownEnum.Value_3:'],
     ["code without the decompiler's warnings", 'warnings', warningGame, 'Moment 30', '/// Decompiler warnings:\n', 'steps = 30;'],
 ] as const)('gamemaker engine writes %s when the setting %s is changed', async (_, name, file, rowName, defaultText, changedText) => {
@@ -96,6 +96,23 @@ test.each([
     const text = await readText();
     expect(text).not.toContain(defaultText);
     expect(text).toContain(changedText);
+});
+
+test.each([
+    ['its own line', [], '\n\tif (arg0.hp > total)\n\t{\n\t\targ0.hp -= total;\n'],
+    ['the same line', ['braceOnSameLine'], '\n\tif (arg0.hp > total) {\n\t\targ0.hp -= total;\n'],
+] as const)('GML has 1 tab for each level and its tokens on their words with { on %s', async (_, changed, expected) => {
+    const { engine, fileId, rows } = await openGame(games.studio2);
+    const script = rows.find(({ name }) => name === 'scr_damage')!;
+    await engine.configure(changeSettings(settings, ...changed));
+
+    const document = await engine.read(fileId, script.key, 'gml');
+
+    expect(document.text).toContain(expected);
+    expect(document.text).not.toMatch(/^\t* /m);
+
+    const words = readTokens(document).map(({ start, length }) => document.text.slice(start, start + length));
+    expect(new Set(words)).toEqual(new Set(['scr_damage', 'arg0', 'arg1', 'total', 'scr_announce', 'i', 'obj_player']));
 });
 
 // lists the names that a document links or declares, each with the rest of its line
@@ -162,6 +179,45 @@ test.each([
         document.text.indexOf('scr_announce'),
         document.text.lastIndexOf('lives_left'),
     ]);
+});
+
+test('gamemaker engine sends the lines that start inside a string of a GameMaker: Studio 1 game', async () => {
+    const bytes = Buffer.from(await games.studio1.bytes());
+    // replaces a string with a string of the same length
+    bytes.write('a\n\tb\n c', bytes.indexOf('welcome\0'));
+    const { engine, fileId, rows } = await openGame(new File([bytes], 'strings.win'));
+    const readDocument = (name: string) => engine.read(fileId, rows.find(row => row.name === name)!.key, 'gml');
+
+    const document = await readDocument('Creation Code');
+
+    expect(document.text).toBe('global.lives_left = 3;\nscr_announce("a\n\tb\n c", global.lives_left);\n');
+    expect(document.stringLines).toEqual([2, 3]);
+    expect((await readDocument('Step')).stringLines).toBeUndefined();
+});
+
+test('writeDocument lists the lines that start inside a string of Studio 1 with the line ends of Windows and with each quote', () => {
+    const [game, key] = createEvent();
+    const source = 'say("a\r\n\tb\\");\r\n\tsay(\'c "\r\td\', "\n");\r\n\t// don\'t\r\n\tsay("e");\r\n';
+    const { text, stringLines } = writeDocument(1, source, { ...game, hasEscapes: false }, key);
+
+    expect(stringLines!.map(line => text.split('\n')[line])).toEqual(['\tb\\");', "\td', \"", '");']);
+});
+
+test('writeDocument lists the lines that start inside a template or verbatim string and not the ones in a field or a comment', () => {
+    const source = `
+say($"a
+	{hp}
+	b", @"c
+	d", @'e
+	f');
+if (hp)
+	say($"{max(
+	hp, 1)}"); /* g
+	h */
+`;
+    const { text, stringLines } = writeDocument(1, source, ...createEvent());
+
+    expect(stringLines!.map(line => text.split('\n')[line])).toEqual(['\t{hp}', '\tb", @"c', `\td", @'e`, "\tf');"]);
 });
 
 test('writeDocument declares a function at the name that a variable, a static or a struct member gives it', () => {

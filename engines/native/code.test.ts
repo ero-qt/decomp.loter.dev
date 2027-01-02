@@ -89,7 +89,7 @@ test('warnings move from the top of the c to a block at its end', () => {
     const code = '// WARNING: Removing unreachable block\n\nvoid f(void)\n{\n    return;\n}\n';
     const marks: Mark[] = [['//', 'comment'], ['WARNING:', 'comment'], ['void', 'datatype']];
 
-    expect(writeCode(code, annotate(code, marks), rows).text).toBe('void f(void)\n{\n    return;\n}\n\n// WARNING: Removing unreachable block\n');
+    expect(writeCode(code, annotate(code, marks), rows).text).toBe('void f(void)\n{\n\treturn;\n}\n\n// WARNING: Removing unreachable block\n');
 });
 
 test('token offsets count utf-16 code units after other characters', () => {
@@ -97,6 +97,76 @@ test('token offsets count utf-16 code units after other characters', () => {
     const marks: Mark[] = [['void', 'datatype'], ['next', 'function_name', { type: 'function_name', name: 'next', offset: '0x1a20' }]];
 
     expect(describeTokens(code, annotate(code, marks))).toEqual(['void struct', 'next method 3:1a20']);
+});
+
+test('code has 1 tab for each level, its other spaces after the tabs and its tokens on their words', () => {
+    const code = 'void f(int left)\n{\n    if (left == 0) {\n        puts("größe",\n          left);\n        next();\n    }\n}\n';
+    const marks: Mark[] = [
+        ['f', 'function_name', { type: 'function_name', name: 'f', offset: '0x1a30' }],
+        ['left', 'function_parameter', { type: 'function_parameter', name: 'left' }],
+        ['left', 'function_parameter', { type: 'function_parameter', name: 'left' }],
+        ['left', 'function_parameter', { type: 'function_parameter', name: 'left' }],
+        ['next', 'function_name', { type: 'function_name', name: 'next', offset: '0x1a20' }],
+    ];
+
+    expect(writeCode(code, annotate(code, marks), rows).text)
+        .toBe('void f(int left)\n{\n\tif (left == 0) {\n\t\tputs("größe",\n\t\t  left);\n\t\tnext();\n\t}\n}\n');
+    expect(describeTokens(code, annotate(code, marks))).toEqual([
+        'f method declaration 3:1a30',
+        'left parameter declaration L:0',
+        'left parameter L:0',
+        'left parameter L:0',
+        'next method 3:1a20',
+    ]);
+});
+
+test('only whole levels of 4 spaces at the start of a line become tabs', () => {
+    const indents = [0, 1, 3, 4, 5, 7, 8, 11, 12];
+    const code = `void f(void)\n{\n${indents.map(count => `${' '.repeat(count)}g(    0);\n`).join('')}    \n}\n`;
+
+    const lines = writeCode(code, [], rows).text.split('\n').slice(2, -3);
+
+    expect(lines).toEqual(['', ' ', '   ', '\t', '\t ', '\t   ', '\t\t', '\t\t   ', '\t\t\t'].map(indent => `${indent}g(    0);`));
+});
+
+test("a goto below other levels points at its label's line between lines with tabs", () => {
+    const code = [
+        'void f(int value)',
+        '{',
+        '    puts("größe😀");',
+        '    do {',
+        '        if (value == 0) {',
+        '            goto loc_1b3e;',
+        '        }',
+        '        next();',
+        'loc_1b3e:',
+        '        value = value + -1;',
+        '    } while (value != 0);',
+        '    return;',
+        '}',
+        '',
+    ].join('\n');
+    const parameter: Mark = ['value', 'function_parameter', { type: 'function_parameter', name: 'value' }];
+    const marks: Mark[] = [
+        parameter,
+        parameter,
+        ['goto', 'keyword'],
+        ['next', 'function_name', { type: 'function_name', name: 'next', offset: '0x1a20' }],
+        parameter,
+        parameter,
+        parameter,
+    ];
+
+    expect(describeTokens(code, annotate(code, marks))).toEqual([
+        'value parameter declaration L:0',
+        'value parameter L:0',
+        'loc_1b3e label L:1',
+        'next method 3:1a20',
+        'loc_1b3e label declaration L:1',
+        'value parameter L:0',
+        'value parameter L:0',
+        'value parameter L:0',
+    ]);
 });
 
 test("a prototype declares its function's name, also when its return type has the name", () => {

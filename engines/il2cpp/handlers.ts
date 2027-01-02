@@ -27,7 +27,7 @@ const refusals = createRefusals('IL2CPP');
 // the assembly with the game's own scripts, whose methods the background decompiles ahead of the framework's
 const gameAssembly = 'Assembly-CSharp.dll';
 // the body of a method whose C a read didn't wait for, which the page reads again, indented like the C's own lines
-const pendingBody = { text: '    // The native engine is still decompiling this method…', tokens: [], locals: [] };
+const pendingBody = { text: '\t// The native engine is still decompiling this method…', tokens: [], locals: [] };
 // the views whose documents the engine writes
 const views = manifest.views.map(view => view.id);
 

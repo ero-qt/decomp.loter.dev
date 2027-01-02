@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
-import { readCursor, readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import {
+    closeDialog,
+    readCursor,
+    readLines,
+    readUntil,
+    readWordColor,
+    waitForTabs,
+    writeSettings,
+} from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs, waitForEngineReplies } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findProgressStrip, findRow, readRowTexts } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
@@ -37,6 +45,24 @@ test("dropped elf file lists its namespace and classes, and a click on a class o
     expect(await readUntil(() => readWordColor(page, 'return ', 'return'), '#d48aad')).toBe('#d48aad');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, nativeTimeoutMs);
+
+test('a Tab Size of 2 in the settings indents the open C with 2 spaces for each level', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes-x64.so': shapes });
+    await expandRows(page, 'shapes-x64.so', 'geometry');
+    await findRow(page, 'Rect').click();
+    await waitForTabs(page, 'About', 'Rect.c');
+    const readRect = async () => (await readLines(page)).filter(line => /int width_;|return \(Corner\)/.test(line));
+    const defaultLines = ['    int width_;', '    return (Corner)*this;'];
+    await readUntil(async () => (await readRect()).length, 2);
+    expect(await readRect()).toEqual(defaultLines);
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const expected = ['  int width_;', '  return (Corner)*this;'];
+    expect(await readUntil(readRect, expected)).toEqual(expected);
 }, nativeTimeoutMs);
 
 test('workbench loads the native worker, the module, the C grammar and the language only after a drop, and the language once', async () => {

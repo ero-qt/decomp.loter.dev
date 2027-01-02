@@ -381,7 +381,7 @@ test.each([
 });
 
 test.each([
-    ['studio1', 'obj_player Alarm 0', 'steps = global.lives_left<room0 Creation Code global.lives_left>;\n    sprite_index = spr_enemy<spr_enemy>;'],
+    ['studio1', 'obj_player Alarm 0', 'steps = global.lives_left<room0 Creation Code global.lives_left>;\n\tsprite_index = spr_enemy<spr_enemy>;'],
     ['studio1', 'obj_player Alarm 0', 'global.marks<|1:global.marks>[1, 2] = steps;'],
     ['studio1', 'scr_damage', 'var total<=L:1> = argument1 * 2;\nif (target<L:0>.hp > total<L:1>)'],
     ['studio1', 'scr_damage', 'instance_create(target<L:0>.x + i<L:2>, target<L:0>.y, obj_player<obj_player>);'],
@@ -389,7 +389,7 @@ test.each([
     ['studio2', 'obj_player Key Press - Space', 'global.jumps<|1:global.jumps> += 1;'],
     ['studio2', 'obj_player Collision with obj_enemy', 'other.take_hit(global.damage<|1:global.damage>);'],
     ['studio2', 'scr_text', 'global.last_text<=scr_text text_center global.last_text> = arg0<L:1>;'],
-    ['studio2', 'scr_scores', 'global.scores<=scr_scores reset_scores global.scores> = names;\n    global.scores<scr_scores reset_scores global.scores>[1] = 0;'],
+    ['studio2', 'scr_scores', 'global.scores<=scr_scores reset_scores global.scores> = names;\n\tglobal.scores<scr_scores reset_scores global.scores>[1] = 0;'],
     ['studio2', 'scr_damage', 'instance_create_depth(arg0<L:0>.x + i<L:3>, arg0<L:0>.y, 0, obj_player<obj_player>);'],
     ['studio2024', 'obj_player Step', 'global.hero<=obj_player Step global.hero> = obj_player<obj_player>;'],
 ] as const)('the GML of a %s game points the variables and the assets of %s at their rows', async (game, path, expected) => {

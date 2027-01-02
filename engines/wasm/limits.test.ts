@@ -2,8 +2,9 @@ import { findRow } from '#contract/checking';
 import { formatTarget, readTokens, type Token } from '#contract/document';
 import { readRows, type Row } from '#contract/rows';
 import { expect, test } from 'bun:test';
-import { writeLeb } from './module';
+import { readModule, writeLeb } from './module';
 import { useWasmEngine, writeModule } from './testing';
+import { writeWat } from './wat';
 
 type Section = [id: number, bytes: number[]];
 
@@ -138,12 +139,78 @@ test("wasm engine declares the types of a recursion group and leaves out the nam
     const types = await read('Types');
     const code = await read('Functions.field0');
 
+    const typeLines = types.text.split('\n');
+    expect(typeLines.filter(line => line.startsWith('\t')).map(line => line.split(' ', 2).join(' '))).toEqual(['\t(type $type0', '\t(type $type1']);
+    expect(types.text).not.toMatch(/^\t* /m);
+
     const typeTokens = readTokens(types);
     const declared = typeTokens.filter(token => token.flags !== 0).map(token => [readWord(types.text, token), token.target]);
     expect(declared).toEqual([['Types', targetOf('Types')], ['$type0', targetOf('Types.type0')], ['$type1', targetOf('Types.type1')]]);
     expect(typeTokens.some(token => readWord(types.text, token).startsWith('$field'))).toBeFalse();
     expect(readTokens(code).filter(token => token.target === targetOf('Functions.field0'))).toHaveLength(1);
     expect(code.locals).toEqual(['(param $var0 (ref $type0))']);
+});
+
+test('wasm engine points the names in nested blocks at their entries and labels', async () => {
+    // loop, if, a call of function 0, else, a branch to the loop
+    const body = [0, 0x03, 0x40, 0x41, 1, 0x04, 0x40, 0x10, 0, 0x05, 0x0c, 1, 0x0b, 0x0b, 0x0b];
+    const { read, targetOf } = await openModule([emptyFunctionType, oneFunction, [10, [1, body.length, ...body]]]);
+    const document = await read('Functions.func0');
+
+    expect(document.text.split('\n')).toEqual([
+        '(func $func0',
+        '\tloop $label0',
+        '\t\ti32.const 1',
+        '\t\tif',
+        '\t\t\tcall $func0',
+        '\t\telse',
+        '\t\t\tbr $label0',
+        '\t\tend',
+        '\tend $label0',
+        ')',
+        '',
+    ]);
+    expect(readTokens(document).map(token => [readWord(document.text, token), token.target, token.flags !== 0])).toEqual([
+        ['$func0', targetOf('Functions.func0'), true],
+        ['$label0', 'L:0', true],
+        ['$func0', targetOf('Functions.func0'), false],
+        ['$label0', 'L:0', false],
+        ['$label0', 'L:0', false],
+    ]);
+    expect(document.locals).toEqual(['loop $label0']);
+});
+
+test('wasm engine writes a function with deep blocks whole when the text is as long as the limit', async () => {
+    const depth = 300;
+    const body = [0, ...new Array<number[]>(depth).fill([0x02, 0x40]).flat(), ...new Array<number>(depth + 1).fill(0x0b)];
+    const bytes = writeModule([emptyFunctionType, oneFunction, [10, [1, ...writeLeb(body.length), ...body]]]);
+    const module = readModule(bytes);
+    const readFunction = (maxLength?: number) => writeWat(bytes, module, module.entries.function[0], async () => {}, maxLength);
+
+    const whole = await readFunction();
+    const lines = whole.split('\n');
+    expect(lines[depth]).toBe(`${'\t'.repeat(depth)}block`);
+    expect(await readFunction(whole.length)).toBe(whole);
+    expect(await readFunction(whole.length - 1)).toBe(`${lines.slice(0, -2).join('\n')}\n;; the rest of the function isn't shown\n`);
+});
+
+test('wasm engine writes the line ends in names and data as escapes, so no line starts inside a string', async () => {
+    const text = 'a\n    b\r\n  c';
+    const { read } = await openModule([
+        emptyFunctionType,
+        [2, [1, ...writeText(text), ...writeText(text), 0, 0]],
+        oneFunction,
+        [7, [1, ...writeText(text), 0, 1]],
+        [10, [1, 2, 0, 0x0b]],
+        [11, [1, 1, ...writeText(text)]],
+    ]);
+
+    for (const section of ['Imports', 'Exports', 'Data']) {
+        const lines = (await read(section)).text.split('\n');
+
+        expect(lines).toHaveLength(3);
+        expect(lines[1]).toMatch(/^\(.*a.*    b.*  c.*\)$/);
+    }
 });
 
 test('wasm engine gives a label another name than a parameter', async () => {

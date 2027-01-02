@@ -1,9 +1,10 @@
-import { writeTokens } from '#contract/document';
+import { readTokens, writeTokens } from '#contract/document';
 import type { EmbeddedLines } from '#contract/embedding';
 import { failed, ok } from '#contract/reply';
 import { expect, test } from 'bun:test';
 import type { NativeHandlers } from '../native/handlers';
-import { type BodyReader, createBodyReader } from './bodies';
+import { type BodyReader, createBodyReader, insertBodies } from './bodies';
+import { noteSharers } from './shared-code';
 
 const game = {
     binaryName: 'GameAssembly.dll',
@@ -56,7 +57,7 @@ test("a body that the native engine refuses says why in a comment, so it doesn't
 
     const { bodies } = await readWhole(reader, [0x10]);
 
-    expect(bodies.get(0x10)?.text).toBe("    // Rizin doesn't find a function at 0x10.");
+    expect(bodies.get(0x10)?.text).toBe("\t// Rizin doesn't find a function at 0x10.");
 });
 
 test("each body of a binary that the native engine refuses says why in a comment", async () => {
@@ -65,7 +66,7 @@ test("each body of a binary that the native engine refuses says why in a comment
 
     const { bodies } = await readWhole(reader, [0x10, 0x20]);
 
-    expect([...bodies.values()].map(body => body?.text)).toEqual(Array(2).fill("    // GameAssembly.dll isn't a readable ELF, PE or Mach-O file."));
+    expect([...bodies.values()].map(body => body?.text)).toEqual(Array(2).fill("\t// GameAssembly.dll isn't a readable ELF, PE or Mach-O file."));
 });
 
 test("a file's close while the native engine still opens its binary closes the binary once it opened, before it opens again", async () => {
@@ -144,4 +145,19 @@ test("the body reader opens the binary with the background's start, also when th
     await Bun.sleep(50);
 
     expect(opens).toBe(1);
+});
+
+test("a noted body keeps the spaces after its levels behind the C#'s tabs and its tokens on their words", () => {
+    const document = writeTokens('class Shape\n{\n\tint Side\n\t{\n\t\tget\n\t\t{\n\t\t}\n\t}\n}\n', [], []);
+    const body = '\tif (first &&\n\t  second)\n\t{\n\t\treturn;\n\t}';
+    const second = { start: body.indexOf('second'), length: 6, kind: 'local' as const, flags: 0, target: 'L:0' };
+    const sharer = { key: 5, typeIndex: 0, name: 'Circle.Area' };
+    const lines = noteSharers({ text: body, tokens: [second], locals: ['bool second'] }, [sharer], 1);
+
+    const written = insertBodies(document, [{ offset: document.text.indexOf('\t\t}\n'), lines }], target => target);
+
+    expect(written.text).toContain(
+        '\t\t{\n\t\t\t// Shares its code with Circle.Area.\n\t\t\tif (first &&\n\t\t\t  second)\n\t\t\t{\n\t\t\t\treturn;\n\t\t\t}\n\t\t}\n\t}\n',
+    );
+    expect(readTokens(written).map(({ start, length }) => written.text.slice(start, start + length))).toEqual(['Circle.Area', 'second']);
 });

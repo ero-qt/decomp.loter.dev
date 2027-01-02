@@ -1,18 +1,22 @@
 import { fakeManifest, sampleFiles } from '#contract/fake';
 import { expect, test } from 'bun:test';
-import type { Locator, Page } from 'playwright';
+import type { JSHandle, Locator, Page } from 'playwright';
 import {
     aboutTab,
+    closeDialog,
     closeTab,
+    copyText,
     findTab,
     openCircle,
     readActiveTab,
     readCursor,
+    readHover,
     readLines,
     readTabs,
     readUntil,
     readWordColor,
     waitForTabs,
+    writeSettings,
 } from '../testing/editor-testing';
 import {
     countEngineCalls,
@@ -52,6 +56,62 @@ function readFocusedInput(page: Page): Promise<{ element: string; isReadOnly: bo
 
         return input ? { element: input.tagName, isReadOnly: input.hasAttribute('readonly') } : undefined;
     });
+}
+
+// picks an item of the status bar's indentation menu and then a size
+async function pickIndentation(page: Page, item: string, size: number) {
+    await page.locator('.statusbar-item').filter({ hasText: /^(Spaces|Tab Size): \d+$/ }).click();
+    for (const label of [item, String(size)]) {
+        await page.locator('.quick-input-list .monaco-list-row .label-name').getByText(label, { exact: true }).click();
+    }
+}
+
+// reads the indentation in the status bar, like `Spaces: 4`
+async function readIndentation(page: Page): Promise<string | undefined> {
+    return (await page.locator('.statusbar-item').allTextContents()).find(item => /^(Spaces|Tab Size): \d+$/.test(item));
+}
+
+// writes the lines of `Circle.code` up to `Draw` with an indentation
+function writeCircleLines(indent: string): string[] {
+    return [
+        'public sealed class Circle',
+        `${indent}private readonly field radius`,
+        `${indent}public constructor Circle`,
+        `${indent}${indent}uses Drawing.Circle.radius`,
+        `${indent}public method Draw`,
+    ];
+}
+
+async function readCircleLines(page: Page): Promise<string[]> {
+    return (await readLines(page)).slice(0, 5);
+}
+
+// collects each text that the editors draw from the call on for the lines with the words
+function collectDrawnLines(page: Page, words: string): Promise<JSHandle<Set<string>>> {
+    return page.evaluateHandle(words => {
+        const drawn = new Set<string>();
+        new MutationObserver(() => {
+            for (const { textContent } of document.querySelectorAll('.view-line')) {
+                const line = textContent.replaceAll('\u00a0', ' ');
+                if (line.includes(words)) {
+                    drawn.add(line);
+                }
+            }
+        }).observe(document.body, { childList: true, subtree: true });
+
+        return drawn;
+    }, words);
+}
+
+// closes `Circle.code` with 2 spaces and sets a Tab Size of 3, while the workbench keeps the closed tab's text
+async function closeCircleAndChangeTabSize(page: Page) {
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+    await closeTab(page, 'Circle.code');
+    await writeSettings(page, '"editor.tabSize": 3');
+    await closeDialog(page);
 }
 
 test('click on `Draw` opens `Circle.code` in the preview tab with the cursor on `Draw`', async () => {
@@ -529,4 +589,274 @@ test("document on a phone doesn't open the keyboard because its input is read-on
 
     const readOnlyInput = { element: 'TEXTAREA', isReadOnly: true };
     expect(await readUntil(() => readFocusedInput(page), readOnlyInput)).toEqual(readOnlyInput);
+}, testTimeoutMs);
+
+test('a pick in the indentation menu changes the open document without another read', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCursor(page), 'Ln 5, Col 19');
+    expect(await readCircleLines(page)).toEqual(writeCircleLines('    '));
+    expect(await readIndentation(page)).toBe('Spaces: 4');
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readIndentation(page)).toBe('Spaces: 2');
+    expect(await readUntil(() => readCursor(page), 'Ln 5, Col 17')).toBe('Ln 5, Col 17');
+    expect(await countEngineCalls(page, 'read')).toBe(1);
+}, testTimeoutMs);
+
+test('a line that starts inside a string keeps its tabs after a pick of 2 spaces', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'letter.fake': 'fake\nclass Letter\n method Write\n  string first\n  inside second\n  var area\n' });
+    await expandRows(page, 'letter.fake');
+    await findRow(page, 'Letter').click();
+    await waitForTabs(page, 'About', 'Letter.code');
+
+    const write = (indent: string) => [
+        'class Letter',
+        `${indent}method Write`,
+        `${indent}${indent}string "first"`,
+        '\t\tinside second',
+        `${indent}${indent}var area`,
+        '',
+    ].join('\n');
+    expect(await readUntil(() => copyText(page), write('    '))).toBe(write('    '));
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+
+    expect(await readUntil(() => copyText(page), write('  '))).toBe(write('  '));
+    expect(await readHover(page, 'var area', 'area')).toEqual(['var area']);
+}, testTimeoutMs);
+
+test('a clicked row, a hover and a color are on the right word after a pick of 2 spaces', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+
+    await findRow(page, 'Color').click();
+
+    expect(await readUntil(() => readCursor(page), 'Ln 9, Col 16')).toBe('Ln 9, Col 16');
+    expect(await readHover(page, 'var area', 'area')).toEqual(['var area']);
+    expect(await readUntil(() => readWordColor(page, 'method Draw', 'Draw'), '#dcd2a5')).toBe('#dcd2a5');
+}, testTimeoutMs);
+
+test("a pick in the indentation menu of a document doesn't change another document", async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    await findTab(page, 'Circle.code').dblclick();
+    await expandRows(page, 'shapes.fake', 'Shapes');
+    await findRow(page, 'Shape').dblclick();
+    await waitForTabs(page, 'About', 'Circle.code', 'Shape.code');
+    const shapeLines = ['public abstract class Shape', '    public abstract method Area', ''];
+    await readUntil(() => readLines(page), shapeLines);
+
+    await findTab(page, 'Circle.code').click();
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+    await findTab(page, 'Shape.code').click();
+
+    expect(await readUntil(() => readLines(page), shapeLines)).toEqual(shapeLines);
+    expect(await readIndentation(page)).toBe('Spaces: 4');
+    await findTab(page, 'Circle.code').click();
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+}, testTimeoutMs);
+
+test('a pick in the indentation menu keeps the scroll position', async () => {
+    const { page } = await openWorkbench();
+    const strings = Array.from({ length: 200 }, (_, index) => ` string ${index}\n`).join('');
+    await dropAndWait(page, { 'long.fake': `fake\nclass Long\n${strings}` });
+    await expandRows(page, 'long.fake');
+    await findRow(page, 'Long').click();
+    await waitForTabs(page, 'About', 'Long.code');
+    await page.locator('.editor-group-container.active .view-line').first().click();
+    await page.keyboard.press('PageDown');
+    // reads a line as its text without the indentation, which the pick changes
+    const readWords = async () => (await readLines(page)).map(line => line.trim());
+    await readUntil(async () => (await readWords()).includes('class Long'), false);
+    const before = await readWords();
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(async () => (await readLines(page)).every(line => /^ {2}\S/.test(line)), true);
+
+    expect(before).not.toContain('class Long');
+    expect(await readWords()).toEqual(before);
+}, testTimeoutMs);
+
+test('a document that the engine reads again keeps the pick in the indentation menu', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await waitForEngineReplies(page, 'read', 2);
+
+    expect(await readHover(page, 'uses Shapes.Shape.Area', 'Shapes.Shape.Area')).toContain('public abstract method Area');
+    expect(await readCircleLines(page)).toEqual(writeCircleLines('  '));
+    expect(await readIndentation(page)).toBe('Spaces: 2');
+}, testTimeoutMs);
+
+test('a document that the engine still writes in parts keeps the pick in the indentation menu', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing.replace('\nneeds', '\npartial 20\nneeds'), 'Draw');
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+
+    expect(await readUntil(async () => (await readLines(page)).includes('more to come'), false)).toBe(false);
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readIndentation(page)).toBe('Spaces: 2');
+}, testTimeoutMs);
+
+test('a document keeps the pick in the indentation menu after a change of its language', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+
+    await runCommand(page, 'Change Language Mode');
+    await page.locator('.quick-input-list .monaco-list-row .label-name').getByText('lua', { exact: true }).click();
+    await page.locator('.statusbar-item').getByText('lua', { exact: true }).waitFor();
+
+    expect(await readUntil(() => readWordColor(page, 'method Draw', 'Draw'), '#dcd2a5')).toBe('#dcd2a5');
+    expect(await readHover(page, 'var area', 'area')).toEqual(['var area']);
+    expect(await readCircleLines(page)).toEqual(writeCircleLines('  '));
+    expect(await countEngineCalls(page, 'read')).toBe(1);
+}, testTimeoutMs);
+
+test("a pick in the indentation menu of a refused document keeps the engine's error text without another read", async () => {
+    const { page } = await openWorkbench();
+    await startTestEngine(page, { 'refusing.test': '' });
+    await findRow(page, 'Listed').click();
+    const errorLines = ["The test engine can't write Listed's document in read 1."];
+    await readUntil(() => readLines(page), errorLines);
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 2')).toBe('Spaces: 2');
+    expect(await readLines(page)).toEqual(errorLines);
+    expect(await countEngineCalls(page, 'read')).toBe(1);
+}, testTimeoutMs);
+
+test('a tab that closes before a change of Tab Size opens again with the new size and the cursor on the clicked row', async () => {
+    const { page } = await openWorkbench();
+    await closeCircleAndChangeTabSize(page);
+
+    await findRow(page, 'Draw').click();
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('   '))).toEqual(writeCircleLines('   '));
+    expect(await readUntil(() => readCursor(page), 'Ln 5, Col 18')).toBe('Ln 5, Col 18');
+    expect(await readIndentation(page)).toBe('Spaces: 3');
+}, testTimeoutMs);
+
+test('a symbol from the symbol picker has the cursor on its name after a change of Tab Size with its tab closed', async () => {
+    const { page } = await openWorkbench();
+    await closeCircleAndChangeTabSize(page);
+
+    await page.keyboard.press('ControlOrMeta+T');
+    await page.keyboard.insertText('Draw');
+    await page.locator('.quick-input-list .monaco-list-row .label-name').getByText('Draw', { exact: true }).click();
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('   '))).toEqual(writeCircleLines('   '));
+    expect(await readUntil(() => readCursor(page), 'Ln 5, Col 18')).toBe('Ln 5, Col 18');
+}, testTimeoutMs);
+
+test('Tab Size in the settings changes every open document', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    await findTab(page, 'Circle.code').dblclick();
+    await pickIndentation(page, 'Indent Using Spaces', 6);
+    await readUntil(() => readCircleLines(page), writeCircleLines('      '));
+    await expandRows(page, 'shapes.fake', 'Shapes');
+    await findRow(page, 'Shape').dblclick();
+    await waitForTabs(page, 'About', 'Circle.code', 'Shape.code');
+    const reads = await countEngineCalls(page, 'read');
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const shapeLines = ['public abstract class Shape', '  public abstract method Area', ''];
+    expect(await readUntil(() => readLines(page), shapeLines)).toEqual(shapeLines);
+    await findTab(page, 'Circle.code').click();
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readIndentation(page)).toBe('Spaces: 2');
+    expect(await countEngineCalls(page, 'read')).toBe(reads);
+}, testTimeoutMs);
+
+test("a language's Tab Size in the settings only changes the open document of that language", async () => {
+    const { page } = await openWorkbench();
+    const [code, ops] = fakeManifest.views;
+    await startWithEngines(page, { fake: { extensions: fakeManifest.extensions, views: [code, { ...ops, language: 'c' }] } });
+    await openCircle(page, drawing, 'Draw');
+    await runCommand(page, 'Show Ops to the Side');
+    await waitForTabs(page, 'About', 'Circle.code', 'Circle.ops');
+    const readOps = async () => (await readLines(page)).filter(line => line.includes('.public method Draw'));
+    await findTab(page, 'Circle.ops').click();
+    expect(await readUntil(readOps, ['    .public method Draw'])).toEqual(['    .public method Draw']);
+
+    await writeSettings(page, `"[${code.language}]": {"editor.tabSize": 2}`);
+    await closeDialog(page);
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 2')).toBe('Spaces: 2');
+    await findTab(page, 'Circle.ops').click();
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 4')).toBe('Spaces: 4');
+    expect(await readOps()).toEqual(['    .public method Draw']);
+}, testTimeoutMs);
+
+test('a hidden document keeps the pick in the indentation menu after a change of Tab Size for another language', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'shapes.fake': shapes });
+    await openCircle(page, drawing, 'Draw');
+    await findTab(page, 'Circle.code').dblclick();
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+    await readUntil(() => readCircleLines(page), writeCircleLines('  '));
+    await expandRows(page, 'shapes.fake', 'Shapes');
+    await findRow(page, 'Shape').dblclick();
+    await waitForTabs(page, 'About', 'Circle.code', 'Shape.code');
+
+    await writeSettings(page, '"[json]": {"editor.tabSize": 8}');
+    await closeDialog(page);
+    const drawnLines = await collectDrawnLines(page, 'private readonly field radius');
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 2')).toBe('Spaces: 2');
+    expect(await drawnLines.evaluate(lines => [...lines])).toEqual(['  private readonly field radius']);
+}, testTimeoutMs);
+
+test.each([
+    '"editor.indentSize": 2',
+    '"[plaintext]": {"editor.tabSize": 2}',
+])('first click on a row puts the cursor on its declaration with %s', async setting => {
+    const { page } = await openWorkbench();
+    await writeSettings(page, setting);
+    await closeDialog(page);
+
+    await openCircle(page, drawing, 'Draw');
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readUntil(() => readCursor(page), 'Ln 5, Col 17')).toBe('Ln 5, Col 17');
+}, testTimeoutMs);
+
+test('Insert Spaces off writes tabs', async () => {
+    const { page } = await openWorkbench();
+    await openCircle(page, drawing, 'Draw');
+    await readUntil(() => readCircleLines(page), writeCircleLines('    '));
+    expect(await copyText(page)).toStartWith(writeCircleLines('    ').join('\n'));
+
+    await writeSettings(page, '"editor.insertSpaces": false');
+    await closeDialog(page);
+
+    expect(await readUntil(() => readIndentation(page), 'Tab Size: 4')).toBe('Tab Size: 4');
+    const text = writeCircleLines('\t').join('\n');
+    expect(await readUntil(async () => (await copyText(page)).startsWith(text), true)).toBe(true);
 }, testTimeoutMs);

@@ -53,7 +53,7 @@ export function indexSharers(game: Game, starts: MemberStarts, findCode: (rva: n
  */
 export function noteSharers(lines: EmbeddedLines, others: Sharer[], fileId: number): EmbeddedLines {
     const tokens: Token[] = [];
-    let note = '    // Shares its code with ';
+    let note = '\t// Shares its code with ';
     others.slice(0, maxListed).forEach(({ key, name }, index) => {
         note += index === 0 ? '' : ', ';
         tokens.push({ start: note.length, length: name.length, kind: 'method', flags: 0, target: formatTarget({ fileId, key }) });

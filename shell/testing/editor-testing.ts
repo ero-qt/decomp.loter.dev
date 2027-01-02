@@ -60,6 +60,16 @@ export function readLines(page: Page): Promise<string[]> {
     });
 }
 
+/** Copies the active editor's text because the editor draws a tab like spaces. */
+export async function copyText(page: Page): Promise<string> {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.locator('.editor-group-container.active .view-line').first().click();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('ControlOrMeta+C');
+
+    return page.evaluate(() => navigator.clipboard.readText());
+}
+
 /** Reads the cursor's line and column in the status bar, like `Ln 5, Col 19`. */
 export async function readCursor(page: Page): Promise<string | undefined> {
     return (await page.locator('.statusbar-item').allTextContents()).find(item => /^Ln \d+, Col \d+$/.test(item));

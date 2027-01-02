@@ -10,6 +10,7 @@ import type {
     Range,
     TextDocument,
     TextDocumentContentProvider,
+    TextEditor,
     Uri,
 } from 'vscode';
 import { type OpenFile, type OpenFiles, type ReadDocument, readErrorText } from '../files/files';
@@ -18,9 +19,18 @@ import { documentScheme } from '../start/config';
 import type { SiteEngine } from '../start/engines';
 import { formatDocumentPath, nameDocument, parseDocumentPath } from './document-paths';
 import { type DocumentRead, DocumentReads, readAgainDelayMs } from './document-reads';
+import { readIndent } from './indentation';
 import { createPositionFinder } from './lines';
 import { listTabs, readTabUri } from './tabs';
 import { findDeclarations, readTokenModifiers } from './tokens';
+
+/** The time that the workbench gets to show a read's text in a document that it has open. */
+export const fillLimitMs = 2000;
+
+/** Finds the document that the workbench has for a URI, which it keeps for a while after the document's tab closes. */
+export function findOpenDocument(uri: Uri): TextDocument | undefined {
+    return vscode.workspace.textDocuments.find(open => open.uri.toString() === uri.toString());
+}
 
 // falls back to the first view for a row that every view hides
 function pickView(views: View[], { hiddenViews }: Row, viewId?: string): View {
@@ -42,7 +52,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         }
 
         return this.openFiles.read(found.file, found.key, found.viewId, signal);
-    });
+    }, uri => this.readSettingsIndent(uri));
     private readonly changedTokens = new vscode.EventEmitter<void>();
     // the URIs of the documents that open empty while their reads run
     private readonly emptyOpens = new Set<string>();
@@ -57,7 +67,14 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
                 this.readFilesAgain([file]);
             }
         });
-        vscode.workspace.onDidCloseTextDocument(document => this.reads.forget(document.uri.toString(), true));
+        vscode.workspace.onDidCloseTextDocument(({ uri, isClosed }) => {
+            // leaves out a document that stays open because the workbench also fires the event for a change of the
+            // document's language
+            if (isClosed) {
+                this.reads.forget(uri.toString(), true);
+                this.reads.dropIndent(uri);
+            }
+        });
         vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
             const shownUris = new Set(listTabs().map(tab => readTabUri(tab)?.toString()));
             for (const uri of closed.map(readTabUri)) {
@@ -66,6 +83,37 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
                 }
             }
         });
+        vscode.window.onDidChangeVisibleTextEditors(editors => this.followIndents(editors));
+        vscode.window.onDidChangeTextEditorOptions(({ textEditor }) => this.followIndents([textEditor]));
+        vscode.workspace.onDidChangeConfiguration(event => {
+            // leaves out the shown documents because their editors' options change too
+            const shownUris = new Set(vscode.window.visibleTextEditors.map(({ document }) => document.uri.toString()));
+            // leaves out a document whose own settings stay, like after a change for another language, because the
+            // workbench then keeps the pick in the indentation menu
+            this.reads.applySettingsIndent(uri => !shownUris.has(uri.toString()) && ['insertSpaces', 'indentSize', 'tabSize'].some(name => {
+                return event.affectsConfiguration(`editor.${name}`, this.scopeSettings(uri));
+            }));
+        });
+    }
+
+    // scopes the settings to the document's language because a user can give a language its own indentation
+    private scopeSettings(uri: Uri): { uri: Uri; languageId: string } {
+        return { uri, languageId: this.findLanguage(uri) ?? '' };
+    }
+
+    private readSettingsIndent(uri: Uri): string {
+        return readIndent(vscode.workspace.getConfiguration('editor', this.scopeSettings(uri)));
+    }
+
+    /** Finds the indent of a document's text, without reading the document. */
+    findIndent(uri: Uri): string {
+        return this.reads.findIndent(uri);
+    }
+
+    private followIndents(editors: readonly TextEditor[]) {
+        for (const { document, options } of editors.filter(editor => editor.document.uri.scheme === documentScheme)) {
+            this.reads.changeIndent(document.uri, readIndent(options));
+        }
     }
 
     /** Finds the open file, the view's id and the document row's key of a document, or `undefined` without an open file. */
@@ -76,6 +124,18 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         });
 
         return file && path && { file, viewId: path.viewId, key: path.key };
+    }
+
+    /** Finds the language of a document's view, or `undefined` for a document without an open file. */
+    findLanguage(uri: Uri): string | undefined {
+        const found = this.findDocument(uri);
+        if (!found) {
+            return undefined;
+        }
+
+        const { views, unlistedView } = found.file.siteEngine!.manifest;
+
+        return (views.find(view => view.id === found.viewId) ?? unlistedView)?.language;
     }
 
     /**
@@ -165,6 +225,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     // change for the text after the read
     // reads the document again after a canceled read because the workbench would show an empty text until the next read
     async provideTextDocumentContent(uri: Uri): Promise<string> {
+        this.reads.keepIndent(uri);
         for (;;) {
             const document = this.reads.start(uri);
             if (this.emptyOpens.delete(uri.toString()) && !document.isSettled) {
@@ -174,7 +235,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
             }
 
             try {
-                return (await document.read).text;
+                return (await this.reads.readIndented(uri, document)).text;
             } catch (error) {
                 if (!(error instanceof CanceledError)) {
                     return readErrorText(error, 'The engine crashed while it wrote the document.');
@@ -205,7 +266,7 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
     async provideDocumentSemanticTokens(document: TextDocument) {
         const builder = new vscode.SemanticTokensBuilder();
         const documentRead = this.reads.start(document.uri);
-        const { text, tokens } = await documentRead.read.catch((error: unknown) => {
+        const { text, tokens } = await this.reads.readIndented(document.uri, documentRead).catch((error: unknown) => {
             if (error instanceof CanceledError && !documentRead.isClosed) {
                 this.changedTokens.fire();
             }
@@ -313,6 +374,23 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         return row && this.findDocumentUri(siteEngine, target, pickView(siteEngine.manifest.views, row, viewId).id);
     }
 
+    // waits until a document with an earlier text, like a closed tab's text with another indentation, has the read's
+    // text, because the workbench would otherwise move a cursor in the earlier text to another column
+    private async untilTextChanged(uri: Uri, text: string) {
+        // leaves out a document that opened empty because its tab waits for the text
+        const isCurrent = () => [undefined, '', text].includes(findOpenDocument(uri)?.getText());
+        if (isCurrent()) {
+            return;
+        }
+
+        const { promise, resolve } = Promise.withResolvers<void>();
+        const listener = vscode.workspace.onDidChangeTextDocument(() => isCurrent() && resolve());
+        const timer = setTimeout(resolve, fillLimitMs);
+        await promise;
+        listener.dispose();
+        clearTimeout(timer);
+    }
+
     /** Finds a row target's row like `locate` in the document with the URI, without reading a failed document again. */
     async locateIn(siteEngine: SiteEngine, target: string, uri: Uri): Promise<{ uri: Uri; position: Position; range: Range } | undefined> {
         const found = await this.findTargetRow(siteEngine, target);
@@ -322,6 +400,10 @@ export class RowDocuments implements TextDocumentContentProvider, DocumentSemant
         }
 
         const document = await this.reads.wait(uri).catch(() => undefined);
+        if (document) {
+            await this.untilTextChanged(uri, document.text);
+        }
+
         const declarations = findDeclarations(document?.tokens ?? []);
         let declaration = declarations.get(target);
         for (let above = row.parent; !declaration && above >= 0; above = found.rows[above].parent) {

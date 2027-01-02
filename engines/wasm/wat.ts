@@ -16,7 +16,6 @@ interface Excerpt {
 
 // the bytes that the disassembler gets at a time, so the worker has turns between them
 const chunkBytes = 64 * 1024;
-const moduleIndent = '  ';
 // the most characters of a document, because a damaged module can make it hundreds of MB long
 const maxTextLength = 10 * 1024 * 1024;
 
@@ -57,8 +56,9 @@ function takeExcerpt(bytes: Uint8Array<ArrayBuffer>, { sections }: WasmModule, i
     return { context: [...context, functionSection, codeStart], content };
 }
 
+// joins the disassembler's lines with a tab for each 2 spaces except the first 2, which are the module's indent
 function joinLines(lines: string[]): string {
-    return lines.map(line => `${line.startsWith(moduleIndent) ? line.slice(moduleIndent.length) : line}\n`).join('');
+    return lines.map(line => `${line.replace(/^(?: {2})+/, spaces => '\t'.repeat(spaces.length / 2 - 1))}\n`).join('');
 }
 
 // cuts a document at the last line end within the limit

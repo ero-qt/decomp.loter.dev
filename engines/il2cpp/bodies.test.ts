@@ -93,7 +93,12 @@ test("a body's call of a function without a method links to the binary's own C o
     const name = document.text.slice(call.start, call.start + call.length);
 
     expect((await handlers.resolve(call.target!, signal)).value).toBe(call.target);
-    expect((await handlers.read(1, key, 'c', signal)).value!.text).toContain(`${name}(`);
+
+    const code = (await handlers.read(1, key, 'c', signal)).value!.text;
+    expect(code).toContain(`${name}(`);
+    expect(code).toMatch(/^\t\S/m);
+    expect(code).not.toMatch(/^\t* /m);
+
     expect((await handlers.read(1, key, 'csharp', signal)).error).toBe("The IL2CPP engine doesn't have the view csharp.");
 }, 300000);
 

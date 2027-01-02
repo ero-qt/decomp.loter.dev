@@ -55,6 +55,22 @@ test('empty super() calls turned on in the settings write the open Java document
     expect(await readUntil(async () => (await readSuperCalls()).length > 0, true)).toBe(true);
 }, testTimeoutMs);
 
+test('a Tab Size of 2 in the settings indents the open Java document with 2 spaces for each level', async () => {
+    const { page } = await openWorkbench();
+    await openMain(page);
+    const readClassify = async () => (await readLines(page)).filter(line => /classify|area/.test(line));
+    const signature = 'public static String classify(Shape shape) {';
+    const statement = 'return shape.area() > 10.0 ? "large" : "small";';
+    const defaultLines = [`    ${signature}`, `        ${statement}`];
+    expect(await readUntil(readClassify, defaultLines)).toEqual(defaultLines);
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const expected = [`  ${signature}`, `    ${statement}`];
+    expect(await readUntil(readClassify, expected)).toEqual(expected);
+}, testTimeoutMs);
+
 test("Java's keywords, strings and numbers have the theme's colors from the Java grammar", async () => {
     const { page, violations } = await openWorkbench();
 

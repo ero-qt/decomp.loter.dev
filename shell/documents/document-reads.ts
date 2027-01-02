@@ -3,6 +3,7 @@ import type { EventEmitter, Uri } from 'vscode';
 import type { ReadDocument } from '../files/files';
 import { vscode } from '../start/api';
 import { symbolsViewId } from '../start/config';
+import { indentDocument } from './indentation';
 
 /**
  * The time to wait before a document changes after its open, because the workbench drops a change of a document that it
@@ -22,7 +23,10 @@ function untilAborted<Value>(promise: Promise<Value>, signal?: AbortSignal): Pro
 
 /** A running or finished read, which all callers for the same document share. */
 export interface DocumentRead {
+    /** The engine's document, which `readIndented` returns with the document's indentation. */
     read: Promise<ReadDocument>;
+    /** The last document that `readIndented` returned, with its indent. */
+    indented?: { indent: string; document: ReadDocument };
     controller: AbortController;
     /** The count of callers that wait for the read and that `forget` doesn't cancel the read for. */
     waiters: number;
@@ -32,20 +36,27 @@ export interface DocumentRead {
     isSettled: boolean;
 }
 
-/** Reads each document once for all its callers and cancels a read without a caller. */
+/**
+ * Reads each document once for all its callers, writes the document with the indentation of its editor and cancels a
+ * read without a caller.
+ */
 export class DocumentReads {
     // document's URI -> the document's read
     private readonly documents = new Map<string, DocumentRead>();
+    // open document's URI -> the indent of the document's text, which stays after the document's tab closes because the
+    // workbench keeps the text and its indentation too
+    private readonly indents = new Map<string, string>();
     private pendingReads = 0;
     private endProgress = () => {};
 
     /**
      * Fires `changedDocument` with a document whose text the workbench has to ask for again. `readDocument` rejects for
-     * a document without an open file.
+     * a document without an open file. `readSettingsIndent` returns the indent of a document that no editor shows.
      */
     constructor(
         private readonly changedDocument: EventEmitter<Uri>,
         private readonly readDocument: (uri: Uri, signal: AbortSignal) => Promise<ReadDocument>,
+        private readonly readSettingsIndent: (uri: Uri) => string,
     ) {}
 
     /** The URIs of the documents with a read, in a copy because a fired change starts a read at once. */
@@ -70,6 +81,53 @@ export class DocumentReads {
         }
 
         return document;
+    }
+
+    /** Finds the indent of a document's editor, or the settings' indent for a document without one. */
+    findIndent(uri: Uri): string {
+        return this.indents.get(uri.toString()) ?? this.readSettingsIndent(uri);
+    }
+
+    /** Keeps the indent of a document that the workbench opens, so a later change of the indent changes its text. */
+    keepIndent(uri: Uri) {
+        this.indents.set(uri.toString(), this.findIndent(uri));
+    }
+
+    /** Drops the indent of a document, so the document's next text has the settings' indent. */
+    dropIndent(uri: Uri) {
+        this.indents.delete(uri.toString());
+    }
+
+    /** Changes the text of an open document to an editor's indent, without another call of the engine. */
+    changeIndent(uri: Uri, indent: string) {
+        if (this.indents.get(uri.toString()) !== indent) {
+            this.indents.set(uri.toString(), indent);
+            this.changedDocument.fire(uri);
+        }
+    }
+
+    /** Changes the open documents that `isChanged` returns `true` for to the settings' indent. */
+    applySettingsIndent(isChanged: (uri: Uri) => boolean) {
+        for (const uri of [...this.indents.keys()].map(key => vscode.Uri.parse(key)).filter(isChanged)) {
+            if (this.documents.has(uri.toString())) {
+                this.changeIndent(uri, this.readSettingsIndent(uri));
+            } else {
+                // only changes the text of a closed tab once the document opens again because the engine would
+                // otherwise write a document that nobody sees
+                this.dropIndent(uri);
+            }
+        }
+    }
+
+    /** Waits for a read and returns its document with the indent of the document's editor or of the settings. */
+    async readIndented(uri: Uri, document: DocumentRead): Promise<ReadDocument> {
+        const read = await document.read;
+        const indent = this.findIndent(uri);
+        if (document.indented?.indent !== indent) {
+            document.indented = { indent, document: indentDocument(read, indent) };
+        }
+
+        return document.indented.document;
     }
 
     // reads a document that the engine wrote in part again, because the engine writes the rest meanwhile, unless the
@@ -145,7 +203,7 @@ export class DocumentReads {
             const document = this.start(uri);
             document.waiters++;
             try {
-                return await untilAborted(document.read, signal);
+                return await untilAborted(this.readIndented(uri, document), signal);
             } catch (error) {
                 if (!(error instanceof CanceledError) || signal?.aborted) {
                     throw error;

@@ -5,6 +5,7 @@ import type { Page } from 'playwright';
 import {
     closeDialog,
     closeTab,
+    findTab,
     findWord,
     openCircle,
     readActiveTab,
@@ -228,7 +229,7 @@ test("Shift+F12 in `Circle.ops` selects a use at the engine's place behind the s
     const { page } = await openWorkbench();
     await dropAndWait(page, { 'shapes.fake': shapes });
     await openCircle(page, drawing, 'Draw');
-    const opsGroup = page.locator('.editor-group-container').last();
+    const opsGroup = page.locator('.editor-group-container').filter({ has: findTab(page, 'Circle.ops') });
     await page.locator('.editor-actions .action-label').getByText('Ops', { exact: true }).click();
     await opsGroup.locator('.view-line').filter({ hasText: 'uses Shapes.Shape.Area' }).getByText('Shapes.Shape.Area', { exact: true }).click();
     expect(await readUntil(() => readActiveTab(page), 'Circle.ops')).toBe('Circle.ops');

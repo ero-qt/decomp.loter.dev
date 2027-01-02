@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readLines, readUntil, readWordColor, waitForTabs } from '../../shell/testing/editor-testing';
+import { closeDialog, readLines, readUntil, readWordColor, waitForTabs, writeSettings } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow } from '../../shell/testing/tree-testing';
 import { readFixture } from './testing';
@@ -25,6 +25,23 @@ test("dropped module lists its sections, and a click on a function opens its WAT
     expect(await readUntil(() => readWordColor(page, 'local.get $width', '$width'), '#b2ddc1')).toBe('#b2ddc1');
     expect(violations).toEqual([]);
     expect(listOtherHostRequests(page, requests)).toEqual([]);
+}, testTimeoutMs);
+
+test('a Tab Size of 2 in the settings indents the open WAT with 2 spaces for each level', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.wasm': shapes });
+    await expandRows(page, 'shapes.wasm', 'Functions');
+    await findRow(page, 'perimeter').click();
+    await waitForTabs(page, 'About', 'perimeter.wat');
+    const readBlock = async () => (await readLines(page)).filter(line => /block|br /.test(line));
+    const defaultLines = ['    block $label0', '        br $label0'];
+    expect(await readUntil(readBlock, defaultLines)).toEqual(defaultLines);
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const expected = ['  block $label0', '    br $label0'];
+    expect(await readUntil(readBlock, expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test('workbench loads the wasm worker, its parser and the WAT grammar only after a drop', async () => {

@@ -40,9 +40,9 @@ test("wasm engine points a function's calls and global uses at their rows and de
     const document = await shapes.read('Functions.describe');
 
     expect(describeLine(document, '(func')[0]).toBe(`$describe function ${shapes.targetOf('Functions.describe')} declaration`);
-    expect(describeLine(document, '  call $area')).toEqual([`$area function ${shapes.targetOf('Functions.area')}`]);
-    expect(describeLine(document, '  call $log')).toEqual([`$log function ${shapes.targetOf('Imports.log')}`]);
-    expect(describeLine(document, '  global.set $count')).toEqual([`$count variable ${shapes.targetOf('Globals.count')}`]);
+    expect(describeLine(document, '\tcall $area')).toEqual([`$area function ${shapes.targetOf('Functions.area')}`]);
+    expect(describeLine(document, '\tcall $log')).toEqual([`$log function ${shapes.targetOf('Imports.log')}`]);
+    expect(describeLine(document, '\tglobal.set $count')).toEqual([`$count variable ${shapes.targetOf('Globals.count')}`]);
 });
 
 test("wasm engine writes a function's parameters, locals and labels as locals that their first use declares", async () => {

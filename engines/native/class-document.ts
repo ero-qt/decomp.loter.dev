@@ -58,7 +58,8 @@ function writeHeader({ fileId, key, fullName, definition, statics }: ClassParts,
     const tokens: Token[] = [];
     let text: string;
     if (definition) {
-        text = definition.text.replace(/^\t+/gm, tabs => '    '.repeat(tabs.length)).replace(/^(?=.)/gm, linePrefix);
+        // writes spaces after the prefix because the page only replaces the tabs at the start of a line
+        text = linePrefix === '' ? definition.text : definition.text.replace(/^\t*(?=.)/gm, tabs => linePrefix + '    '.repeat(tabs.length));
         const start = text.indexOf(`struct ${definition.name}`) + 'struct '.length;
         tokens.push({ start, length: definition.name.length, kind: 'class', flags: declaration, target: formatTarget({ fileId, key }) });
     } else {

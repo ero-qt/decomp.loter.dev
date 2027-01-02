@@ -102,13 +102,13 @@ test('lua engine declares functions with the same name, nested functions and fun
         ['area', 'function ', 'area'],
         ['area', 'function ', 'area'],
         ['outer', 'function ', 'outer'],
-        ['inner', '    function ', 'inner'],
-        ['draw', '        ', 'draw'],
-        ['fill shape', '        ["', 'fill shape'],
-        ['a.b', '        ["', 'a.b'],
-        ['c.', '        ["', 'c.'],
-        ['listener', '        function ', 'listener'],
-        ['area', '        ', 'area'],
+        ['inner', '\tfunction ', 'inner'],
+        ['draw', '\t\t', 'draw'],
+        ['fill shape', '\t\t["', 'fill shape'],
+        ['a.b', '\t\t["', 'a.b'],
+        ['c.', '\t\t["', 'c.'],
+        ['listener', '\t\tfunction ', 'listener'],
+        ['area', '\t\t', 'area'],
     ]);
 });
 
@@ -152,7 +152,7 @@ test('lua engine declares functions after letters that take 2 UTF-16 code units 
 
     expect(await readDeclarations(compileSource('shapes.luac', source))).toEqual([
         ['compiled.lua', '', ''],
-        ['😀', '    ["', '😀'],
+        ['😀', '\t["', '😀'],
         ['area', 'function ', 'area'],
     ]);
 });
@@ -209,6 +209,64 @@ for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
         expect(await readStringLines(compileSource(name, source))).toEqual(['\tindented with a tab', '    with 4 spaces]])']);
     });
 }
+
+for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
+    test(`lua engine writes bytecode like ${name} with 1 tab for each level and its tokens on their words`, async () => {
+        const source = String.raw`
+            function area(width) return width * 2 end
+            function show(name) while name do print("first\n\tsecond\n    third", name) name = area(name) end end
+        `;
+        const file = compileSource(name, source);
+
+        const { text } = (await readScript(file)).document;
+        expect(text).toContain('function area(width)\n\treturn width * 2\nend\n');
+        expect(text).toContain('\n\twhile name do\n\t\tprint([[first\n\tsecond\n    third]],\n\t\t\tname)\n\t\tname = area(name)\n\tend\nend\n');
+        expect(await readNames(file)).toEqual([
+            'area function declares area',
+            'width parameter declares function area(width)',
+            'width parameter uses function area(width)',
+            'show function declares show',
+            'name parameter declares function show(name)',
+            'name parameter uses function show(name)',
+            'name parameter uses function show(name)',
+            'name parameter uses function show(name)',
+            'area function uses area',
+            'name parameter uses function show(name)',
+        ]);
+    });
+}
+
+for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
+    test(`lua engine keeps the lines inside strings with brackets, comments and code in bytecode like ${name}`, async () => {
+        const source = String.raw`
+            x = "[[ 1 line"
+            y = "a ]]\n    end\n\n    ]=]"
+            x["b\n    c"] = 1
+            function before() return "--[[\n    d", function() return 2 end end
+            function after(value) if value then return "\n    e", "f\r\n    g" end end
+        `;
+        const file = compileSource(name, source);
+
+        const { text, stringLines } = (await readScript(file)).document;
+        const lines = text.split('\n');
+
+        expect(stringLines!.map(line => lines[line])).toEqual(['    end', '', '    ]=]]==]', '    c]] ] = 1', '    d]=], function()']);
+        expect(lines.filter((_, line) => !stringLines!.includes(line)).filter(line => line.startsWith(' '))).toEqual([]);
+        expect(text).toContain('function before()\n\treturn [=[--[[\n    d]=], function()\n\t\treturn 2\n\tend\nend\n');
+        expect(await readNames(file)).toEqual([
+            'before function declares before',
+            'after function declares after',
+            'value parameter declares function after(value)',
+            'value parameter uses function after(value)',
+        ]);
+    });
+}
+
+test('lua engine keeps the indentation of plain source', async () => {
+    const source = 'if x then\n    y = 1\n  z = [[a\n    b]]\n\tw = 2\nend\n';
+
+    expect((await readScript(packGame({ 'main.lua': source }))).document.text).toBe(source);
+});
 
 for (const { place, source, lines } of [
     { place: 'a long string with equals signs', source: 'x = [==[a\n\tb ]]\n\tc]==] y = 1\n\tz = 2', lines: ['\tb ]]', '\tc]==] y = 1'] },

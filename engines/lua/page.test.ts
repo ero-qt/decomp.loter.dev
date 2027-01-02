@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import {
+    closeDialog,
     copyText,
     findWord,
     readCursor,
@@ -11,6 +12,7 @@ import {
     readUntil,
     readWordColor,
     waitForTabs,
+    writeSettings,
 } from '../../shell/testing/editor-testing';
 import { listOtherHostRequests, startWorkbench, testTimeoutMs } from '../../shell/testing/page-testing';
 import { dropFiles, expandRows, findRow, readRowIcon, readRowTexts, readSelectedRows } from '../../shell/testing/tree-testing';
@@ -130,6 +132,23 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
     await page.locator('.quick-input-list .monaco-list-row').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(() => readCursor(page), 'Ln 3, Col 19')).toBe('Ln 3, Col 19');
+}, testTimeoutMs);
+
+test('a Tab Size of 2 in the settings indents the open decompiled script with 2 spaces for each level', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'shapes.luac': await fixture.file.bytes() });
+    await expandRows(page, 'shapes.luac', 'shapes.lua');
+    await findRow(page, 'sum').click();
+    await waitForTabs(page, 'About', 'shapes.lua');
+    const readSum = async () => (await readLines(page)).filter(line => /total = /.test(line));
+    const defaultLines = ['    local total = 0', '        total = total + select(index, ...)'];
+    expect(await readUntil(readSum, defaultLines)).toEqual(defaultLines);
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const expected = ['  local total = 0', '    total = total + select(index, ...)'];
+    expect(await readUntil(readSum, expected)).toEqual(expected);
 }, testTimeoutMs);
 
 test("opened script's line that starts inside a string keeps its tab and the other lines get spaces", async () => {

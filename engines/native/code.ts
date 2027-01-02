@@ -1,4 +1,5 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
+import { moveByLines } from '#contract/embedding';
 import { failed, ok, type Reply } from '#contract/reply';
 import { flagsOf, type Kind } from '#contract/symbols';
 import { maxImageSpan } from './keys';
@@ -166,11 +167,30 @@ function describeVariable(text: string, parts: Part[], variable: Part): string {
     return text.slice(type?.start ?? variable.start, variable.end).replace(/\s+/g, ' ');
 }
 
+// writes each 4 spaces at the start of a line, which are 1 level of Ghidra's C, as a tab, with the tokens moved along
+function useTabs(text: string, tokens: Token[]): { text: string; tokens: Token[] } {
+    // the start of each line's text after its levels, in the text and in the text with tabs
+    const starts: [from: number, to: number][] = [];
+    let from = 0;
+    let to = 0;
+    const lines = text.split('\n').map(line => {
+        const levels = Math.floor(/^ */.exec(line)![0].length / 4);
+        const written = '\t'.repeat(levels) + line.slice(levels * 4);
+        starts.push([from + levels * 4, to + levels]);
+        from += line.length + 1;
+        to += written.length + 1;
+
+        return written;
+    });
+
+    return { text: lines.join('\n'), tokens: moveByLines(tokens, starts) };
+}
+
 /**
- * Turns Ghidra's C with rz-ghidra's annotations into a document. The function's name in the signature declares the function's row.
- * A call points at its callee's row. Parameters, locals and the labels that a `goto` jumps to are locals of the
- * document, declared at their first token. A type is colored without a target. A link of C# code has the target of
- * `formatLinkTarget`.
+ * Turns Ghidra's C with rz-ghidra's annotations into a document with 1 tab for each level. The function's name in the
+ * signature declares the function's row. A call points at its callee's row. Parameters, locals and the labels that a
+ * `goto` jumps to are locals of the document, declared at their first token. A type is colored without a target. A
+ * link of C# code has the target of `formatLinkTarget`.
  */
 export function writeCode(code: string, annotations: Annotation[], rows: CodeRows, links: Annotation[] = []): Document {
     const { text, parts } = moveWarnings(code, readParts(code, annotations, links));
@@ -225,7 +245,10 @@ export function writeCode(code: string, annotations: Annotation[], rows: CodeRow
 
     tokens.sort((first, second) => first.start - second.start);
 
-    return writeTokens(text, tokens.filter((token, index) => index === 0 || token.start !== tokens[index - 1].start), locals);
+    const unique = tokens.filter((token, index) => index === 0 || token.start !== tokens[index - 1].start);
+    const indented = useTabs(text, unique);
+
+    return writeTokens(indented.text, indented.tokens, locals);
 }
 
 // adds the label after a `goto`, which Ghidra writes without an annotation, and the label's line, which declares it

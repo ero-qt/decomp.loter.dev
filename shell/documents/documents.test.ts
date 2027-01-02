@@ -790,6 +790,28 @@ test('Tab Size in the settings changes every open document', async () => {
     expect(await countEngineCalls(page, 'read')).toBe(reads);
 }, testTimeoutMs);
 
+test("a language's Tab Size in the settings only changes the open document of that language", async () => {
+    const { page } = await openWorkbench();
+    const [code, ops] = fakeManifest.views;
+    await startWithEngines(page, { fake: { extensions: fakeManifest.extensions, views: [code, { ...ops, language: 'c' }] } });
+    await openCircle(page, drawing, 'Draw');
+    await runCommand(page, 'Show Ops to the Side');
+    await waitForTabs(page, 'About', 'Circle.code', 'Circle.ops');
+    const readOps = async () => (await readLines(page)).filter(line => line.includes('.public method Draw'));
+    await findTab(page, 'Circle.ops').click();
+    expect(await readUntil(readOps, ['    .public method Draw'])).toEqual(['    .public method Draw']);
+
+    await writeSettings(page, `"[${code.language}]": {"editor.tabSize": 2}`);
+    await closeDialog(page);
+    await findTab(page, 'Circle.code').click();
+
+    expect(await readUntil(() => readCircleLines(page), writeCircleLines('  '))).toEqual(writeCircleLines('  '));
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 2')).toBe('Spaces: 2');
+    await findTab(page, 'Circle.ops').click();
+    expect(await readUntil(() => readIndentation(page), 'Spaces: 4')).toBe('Spaces: 4');
+    expect(await readOps()).toEqual(['    .public method Draw']);
+}, testTimeoutMs);
+
 test('a hidden document keeps the pick in the indentation menu after a change of Tab Size for another language', async () => {
     const { page } = await openWorkbench();
     await dropAndWait(page, { 'shapes.fake': shapes });

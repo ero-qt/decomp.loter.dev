@@ -27,8 +27,8 @@ const spaceKinds: Record<Space, Kind> = {
     data: 'resource',
 };
 
-// a line that defines an entry starts with its keyword and its name, after an indent for a type in a recursion group
-const definition = /^ *\((?:func|type|global|table|memory|elem|tag) $/;
+// a line that defines an entry starts with its keyword and its name, after a tab for a type in a recursion group
+const definition = /^\t*\((?:func|type|global|table|memory|elem|tag) $/;
 const declaration = flagsOf('', 'declaration');
 // the start of a section's document before the section's title
 const titleStart = ';; ';

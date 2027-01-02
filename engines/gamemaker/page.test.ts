@@ -98,6 +98,23 @@ test('{ put on the same line in the settings writes the open GML again', async (
     expect(await readUntil(readCondition, 'if (keyboard_check(vk_left)) {')).toBe('if (keyboard_check(vk_left)) {');
 }, testTimeoutMs * 2);
 
+test('a Tab Size of 2 in the settings indents the open GML with 2 spaces for each level', async () => {
+    const { page } = await openWorkbench();
+    await dropFiles(page, { 'data.win': await games.studio2.bytes() });
+    await expandRows(page, 'data.win', 'Scripts');
+    await findRow(page, 'scr_damage').click();
+    await waitForTabs(page, 'About', 'scr_damage.gml');
+    const readDamage = async () => (await readLines(page)).filter(line => /total = |total;/.test(line));
+    const defaultLines = ['    var total = arg1 * 2;', '        arg0.hp -= total;'];
+    expect(await readUntil(readDamage, defaultLines)).toEqual(defaultLines);
+
+    await writeSettings(page, '"editor.tabSize": 2');
+    await closeDialog(page);
+
+    const expected = ['  var total = arg1 * 2;', '    arg0.hp -= total;'];
+    expect(await readUntil(readDamage, expected)).toEqual(expected);
+}, testTimeoutMs * 2);
+
 test("string of a GameMaker: Studio 1 game that ends with a backslash doesn't color the code after it", async () => {
     const { page } = await openWorkbench();
     const bytes = Buffer.from(await games.studio1.bytes());

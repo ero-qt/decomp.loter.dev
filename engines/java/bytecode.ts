@@ -12,8 +12,8 @@ import type { OpenFile } from './handlers';
 // the disassembler starts a class's declaration at the line's start and ends it with ` {`
 const classLine = /^(?!\/\/|\s).* \{$/;
 // the disassembler indents a field's or method's first line once, after its comments and annotations
-const memberLine = /^ {4}[^ /@}]/;
-// an instruction line, like `        //  4: invokevirtual java/lang/String trim ()Ljava/lang/String;`
+const memberLine = /^\t[^\t/@}]/;
+// an instruction line, like `\t\t//  4: invokevirtual java/lang/String trim ()Ljava/lang/String;`
 const instructionLine = /^\s*\/\/ *\d+: (\w+) (.+)$/;
 // the instructions whose operands are a member, written as `owner name descriptor`
 const memberInstructions = /^(invoke(virtual|special|static|interface)|(get|put)(field|static))$/;
@@ -156,7 +156,7 @@ export async function writeBytecode(files: OpenFiles, fileId: number, top: strin
 
         try {
             const node = readClass(bytes);
-            const classText = disassemble(node, { fullyQualified: false });
+            const classText = disassemble(node, { fullyQualified: false, indent: '\t' });
             const head = classHead.exec(classText)!;
             parsed.push({ name, node, head, body: classText.slice(head[0].length) });
         } catch (error) {

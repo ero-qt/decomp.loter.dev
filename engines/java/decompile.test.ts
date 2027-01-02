@@ -69,8 +69,8 @@ test("java engine's documents declare every row of both fixture JARs", async () 
 });
 
 test.each([
-    [{ hideEmptySuper: false }, '    public Main() {\n    }\n', '    public Main() {\n        super();\n    }\n'],
-    [{ lineLength: 40 }, 'return shape.area() > 10.0 ? "large" : "small";\n', 'return shape.area() > 10.0\n            ? "large"\n'],
+    [{ hideEmptySuper: false }, '\tpublic Main() {\n\t}\n', '\tpublic Main() {\n\t\tsuper();\n\t}\n'],
+    [{ lineLength: 40 }, 'return shape.area() > 10.0 ? "large" : "small";\n', 'return shape.area() > 10.0\n\t\t\t? "large"\n'],
 ])('java engine writes the Java of the open files with %j, still declares every row and writes the defaults after a change back', async (
     changed,
     defaultText,
@@ -157,9 +157,19 @@ test('java engine writes records, sealed interfaces, pattern switches and anonym
 
     expect((await jar.read('drawing.Circle')).text).toContain('public record Circle(double radius) implements Shape {\n');
     expect((await jar.read('drawing.Named')).text).toContain('public sealed interface Named permits Color, Level {\n');
-    expect(main).toContain('        return switch (value) {\n            case Circle circle -> "circle of " + circle.radius() + " cm";\n');
-    expect(main).toContain('        Runnable task = new Runnable() {\n');
+    expect(main).toContain('\t\treturn switch (value) {\n\t\t\tcase Circle circle -> "circle of " + circle.radius() + " cm";\n');
+    expect(main).toContain('\t\tRunnable task = new Runnable() {\n');
     expect(main.endsWith('}\n')).toBe(true);
+});
+
+test("java engine indents a class's members with 1 tab and their statements with 2 and keeps the tokens on their words", async () => {
+    const jar = await openJar(connect(), fixture.file);
+    const main = await jar.read('drawing.Main');
+
+    expect(main.text).toContain('\n\tpublic static String classify(Shape shape) {\n\t\treturn shape.area() > 10.0 ? "large" : "small";\n\t}\n');
+    expect(main.text).not.toMatch(/^\t* /m);
+    expect(findTokens(main, 'classify')).toMatchObject([{ kind: 'method', target: jar.targetOf('drawing.Main.classify') }]);
+    expect(findTokens(main, 'area')).toMatchObject([{ kind: 'method', target: '|shapes/Shape#area#()D' }]);
 });
 
 test('java engine points the tokens of JDK symbols at their keys outside the open files', async () => {

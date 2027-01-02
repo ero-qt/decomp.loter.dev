@@ -16,7 +16,7 @@ type Vineflower = typeof import('@run-slicer/vf/vf.runtime.js');
 
 // writes every constructor because the rows then always match the text, and never edits the text after the decompile
 // because the token offsets point into it
-const options = { 'hide-default-constructor': '0', 'new-line-separator': '1', 'indent-string': '    ' };
+const options = { 'hide-default-constructor': '0', 'new-line-separator': '1', 'indent-string': '\t' };
 
 // imports Vineflower on the first read because listing a file doesn't need it, and imports it again after a failed
 // import because the connection can come back

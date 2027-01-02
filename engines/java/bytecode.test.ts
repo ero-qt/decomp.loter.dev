@@ -21,7 +21,7 @@ async function readBytecode(engine: Engine, file: File, path: string): Promise<D
 test("java engine's bytecode of Main has the call of String's trim in Main's lambda", async () => {
     const main = await readBytecode(connect(), fixture.file, 'drawing.Main');
 
-    expect(main.text).toContain('        //  4: invokevirtual java/lang/String trim ()Ljava/lang/String;\n');
+    expect(main.text).toContain('\t\t//  4: invokevirtual java/lang/String trim ()Ljava/lang/String;\n');
 });
 
 test("java engine's bytecode documents declare every row of both fixture JARs", async () => {
@@ -86,6 +86,21 @@ test("java engine's bytecode points an instruction's member and class at their r
     expect((await engine.findReferences(area, 'bytecode')).map(reference => reference.user)).toContain(
         formatTarget({ fileId: drawingId, key: findRow(drawingRows, 'drawing.Main', fixture.file.name).key }),
     );
+});
+
+test("java engine's bytecode indents members with 1 tab and instructions with 2 and keeps the tokens on their words", async () => {
+    const engine = connect();
+    const fileId = await engine.open(fixture.file.name, fixture.file);
+    const rows = readRows(await engine.list(fileId));
+    const main = await engine.read(fileId, findRow(rows, 'drawing.Main', fixture.file.name).key, 'bytecode');
+    const count = formatTarget({ fileId, key: findRow(rows, 'drawing.Main.count', fixture.file.name).key });
+    const hits = formatTarget({ fileId, key: findRow(rows, 'drawing.Main.hits', fixture.file.name).key });
+
+    expect(main.text).toContain('\n\tpublic synchronized void count() {\n\t\t//  0: aload this Ldrawing/Main;\n');
+    expect(main.text).not.toMatch(/^\t* /m);
+    expect(findLineToken(main, '\tpublic synchronized void count()', 'count')).toMatchObject({ kind: 'method', target: count });
+    expect(findLineToken(main, '\tprivate transient int hits;', 'hits')).toMatchObject({ kind: 'field', target: hits });
+    expect(findLineToken(main, '\t\t//  2: getfield drawing/Main hits', 'hits')).toMatchObject({ kind: 'field', target: hits });
 });
 
 test("java engine's bytecode of Main writes the source file, the package and the imports of Main and its nested classes once", async () => {

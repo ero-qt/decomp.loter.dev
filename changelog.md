@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
 ### Added
 
 - The C# version of .NET files can be changed in the settings, from C# 1 to C# 15.
-- C# follows the editor's indentation settings, like `Tab Size` and `Insert Spaces`, and the indentation menu in the status bar.
+- C#, Java and GameMaker code follows the editor's indentation settings, like `Tab Size` and `Insert Spaces`, and the indentation menu in the status bar.
 
 ### Changed
 

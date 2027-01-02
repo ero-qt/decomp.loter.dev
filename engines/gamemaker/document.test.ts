@@ -81,8 +81,8 @@ test.each(Object.entries(games))('every document of the %s game declares its row
 const warningGame = await leaveData(games.studio1);
 
 test.each([
-    ['{ on the same line', 'braceOnSameLine', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;', '(vk_left)) {\n    x -= 4;'],
-    ['a single line without { }', 'removeSingleLineBraces', games.studio1, 'Step', '(vk_left))\n{\n    x -= 4;\n}', '(vk_left))\n    x -= 4;\nif'],
+    ['{ on the same line', 'braceOnSameLine', games.studio1, 'Step', '(vk_left))\n{\n\tx -= 4;', '(vk_left)) {\n\tx -= 4;'],
+    ['a single line without { }', 'removeSingleLineBraces', games.studio1, 'Step', '(vk_left))\n{\n\tx -= 4;\n}', '(vk_left))\n\tx -= 4;\nif'],
     ['a script without its enum', 'enumDeclarations', games.studio2022, 'scr_menu', '}\n\nenum UnknownEnum\n{\n', 'case UnknownEnum.Value_3:'],
     ["code without the decompiler's warnings", 'warnings', warningGame, 'Moment 30', '/// Decompiler warnings:\n', 'steps = 30;'],
 ] as const)('gamemaker engine writes %s when the setting %s is changed', async (_, name, file, rowName, defaultText, changedText) => {
@@ -96,6 +96,23 @@ test.each([
     const text = await readText();
     expect(text).not.toContain(defaultText);
     expect(text).toContain(changedText);
+});
+
+test.each([
+    ['its own line', [], '\n\tif (arg0.hp > total)\n\t{\n\t\targ0.hp -= total;\n'],
+    ['the same line', ['braceOnSameLine'], '\n\tif (arg0.hp > total) {\n\t\targ0.hp -= total;\n'],
+] as const)('GML has 1 tab for each level and its tokens on their words with { on %s', async (_, changed, expected) => {
+    const { engine, fileId, rows } = await openGame(games.studio2);
+    const script = rows.find(({ name }) => name === 'scr_damage')!;
+    await engine.configure(changeSettings(settings, ...changed));
+
+    const document = await engine.read(fileId, script.key, 'gml');
+
+    expect(document.text).toContain(expected);
+    expect(document.text).not.toMatch(/^\t* /m);
+
+    const words = readTokens(document).map(({ start, length }) => document.text.slice(start, start + length));
+    expect(new Set(words)).toEqual(new Set(['scr_damage', 'arg0', 'arg1', 'total', 'scr_announce', 'i', 'obj_player']));
 });
 
 // lists the names that a document links or declares, each with the rest of its line

@@ -10,7 +10,7 @@ namespace Decomp.GameMaker;
 internal sealed class Session
 {
     private readonly Dictionary<int, Game> _games = [];
-    private readonly DecompileSettings _settings = new();
+    private readonly DecompileSettings _settings = new() { IndentString = "\t" };
 
     public Session()
     {

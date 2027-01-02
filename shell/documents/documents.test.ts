@@ -5,6 +5,7 @@ import {
     aboutTab,
     closeDialog,
     closeTab,
+    copyText,
     findTab,
     openCircle,
     readActiveTab,
@@ -83,16 +84,6 @@ function writeCircleLines(indent: string): string[] {
 
 async function readCircleLines(page: Page): Promise<string[]> {
     return (await readLines(page)).slice(0, 5);
-}
-
-// copies the active editor's text because the editor draws a tab like spaces
-async function copyText(page: Page): Promise<string> {
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.locator('.editor-group-container.active .view-line').first().click();
-    await page.keyboard.press('ControlOrMeta+A');
-    await page.keyboard.press('ControlOrMeta+C');
-
-    return page.evaluate(() => navigator.clipboard.readText());
 }
 
 // collects each text that the editors draw from the call on for the lines with the words
@@ -613,6 +604,29 @@ test('a pick in the indentation menu changes the open document without another r
     expect(await readIndentation(page)).toBe('Spaces: 2');
     expect(await readUntil(() => readCursor(page), 'Ln 5, Col 17')).toBe('Ln 5, Col 17');
     expect(await countEngineCalls(page, 'read')).toBe(1);
+}, testTimeoutMs);
+
+test('a line that starts inside a string keeps its tabs after a pick of 2 spaces', async () => {
+    const { page } = await openWorkbench();
+    await dropAndWait(page, { 'letter.fake': 'fake\nclass Letter\n method Write\n  string first\n  inside second\n  var area\n' });
+    await expandRows(page, 'letter.fake');
+    await findRow(page, 'Letter').click();
+    await waitForTabs(page, 'About', 'Letter.code');
+
+    const write = (indent: string) => [
+        'class Letter',
+        `${indent}method Write`,
+        `${indent}${indent}string "first"`,
+        '\t\tinside second',
+        `${indent}${indent}var area`,
+        '',
+    ].join('\n');
+    expect(await readUntil(() => copyText(page), write('    '))).toBe(write('    '));
+
+    await pickIndentation(page, 'Indent Using Spaces', 2);
+
+    expect(await readUntil(() => copyText(page), write('  '))).toBe(write('  '));
+    expect(await readHover(page, 'var area', 'area')).toEqual(['var area']);
 }, testTimeoutMs);
 
 test('a clicked row, a hover and a color are on the right word after a pick of 2 spaces', async () => {

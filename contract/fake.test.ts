@@ -225,6 +225,14 @@ test("document of a symbol has a line for each symbol inside that symbol and for
     expect((await engine.read(drawingId, circleKey, 'ops')).text).toStartWith('.public sealed class Circle\n\t.private');
 });
 
+test("fake engine sends its `inside` lines as the lines that start inside a string and leaves out a hidden row's lines", async () => {
+    const [engine, fileId] = await openText('fake\nclass Box\n hidden field backing\n string a\n inside a string\n method Draw\n  inside b\n');
+    const document = await engine.read(fileId, 1, 'code');
+
+    expect(document.text).toBe('class Box\n\tstring "a"\n\tinside a string\n\tmethod Draw\n\t\tinside b\n');
+    expect(document.stringLines).toEqual([2, 4]);
+});
+
 test('tokens of a document point at rows of the file, at a local and at a symbol outside the open files', async () => {
     const [engine, drawingId] = await openDrawing();
     const tokens = await readCircleTokens(engine, drawingId, 'code');

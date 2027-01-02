@@ -1,6 +1,7 @@
 import { type Document, formatTarget, type Token, writeTokens } from '#contract/document';
 import type { Row } from '#contract/rows';
 import { flagsOf, type Kind } from '#contract/symbols';
+import { findStringLines } from '../shared/string-lines';
 import { type GmlFunction, readFunctions } from './functions';
 import { type GmlToken, tokenize } from './gml';
 import { findNamedRow, formatGlobalTarget, listObjectNames } from './links';
@@ -34,11 +35,15 @@ function matchRows(functions: GmlFunction[], rowFunctions: RowFunction[]): Map<G
     return matched;
 }
 
-/** The text of a document with its tokens in the order of the text and the declarations of its local variables. */
+/**
+ * The text of a document with its tokens in the order of the text, the declarations of its local variables and the
+ * lines that start inside a string.
+ */
 export interface ListedDocument {
     text: string;
     tokens: Token[];
     locals: string[];
+    stringLines: number[];
 }
 
 /**
@@ -51,7 +56,7 @@ export function listTokens(fileId: number, source: string, game: OpenGame, key: 
     const text = normalizeLineEnds(source);
     const row = game.rows[key];
     const { functions: rowFunctions, variables: variableRows } = game.codes.get(key)!;
-    const { functions, locals, globalVariables, names } = readFunctions(text, game.hasEscapes);
+    const { functions, locals, globalVariables, names, strings } = readFunctions(text, game.hasEscapes);
     const functionRows = matchRows(functions, rowFunctions);
     // start of the name that declares a function -> the function's row
     const functionStarts = new Map([...functionRows].map(([{ name }, functionRow]) => [name!.start, functionRow]));
@@ -107,14 +112,16 @@ export function listTokens(fileId: number, source: string, game: OpenGame, key: 
     // puts the empty tokens before a name that is at the start of the text too
     tokens.sort((first, second) => first.start - second.start || first.length - second.length);
 
-    return { text, tokens, locals: declarations };
+    const stringLines = findStringLines(text, strings.map(({ start, text: { length } }) => ({ start, end: start + length })));
+
+    return { text, tokens, locals: declarations, stringLines };
 }
 
 /** Writes the document of a code entry's row from the entry's GML. */
 export function writeDocument(fileId: number, source: string, game: OpenGame, key: number): Document {
-    const { text, tokens, locals } = listTokens(fileId, source, game, key);
+    const { text, tokens, locals, stringLines } = listTokens(fileId, source, game, key);
 
-    return writeTokens(text, tokens, locals);
+    return writeTokens(text, tokens, locals, stringLines);
 }
 
 // writes a function's head of more than 1 line on 1 line, with `...` for the code between 2 braces, because the lines

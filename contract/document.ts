@@ -18,13 +18,19 @@ export interface Token {
 export interface Document {
     /**
      * The text, with `\n` at the end of each line. The page replaces each tab at the start of a line with the editor's
-     * indentation.
+     * indentation, except in the `stringLines`. An engine writes 1 tab for each indentation level because the page
+     * can't change an indentation with spaces.
      */
     text: string;
     tokens: Int32Array;
     targets: string[];
     /** The declaration of each symbol that only this document has, at the number of its `L:<number>` target. */
     locals: string[];
+    /**
+     * The indexes of the lines that start inside a string, because the tabs at the start of these lines are a part of
+     * the string. An engine leaves out the list for a text without such a line.
+     */
+    stringLines?: number[];
     /** Whether the engine still writes parts of the document, so the page reads the document again. */
     isPartial?: boolean;
     /**
@@ -42,7 +48,7 @@ export type Target = { fileId: number; key: number } | { local: number } | { out
 
 const valuesPerToken = 5;
 
-export function writeTokens(text: string, tokens: Token[], locals: string[]): Document {
+export function writeTokens(text: string, tokens: Token[], locals: string[], stringLines: number[] = []): Document {
     const targetIndexes = new Map<string, number>();
     const values = new Int32Array(tokens.length * valuesPerToken);
     tokens.forEach(({ start, length, kind, flags, target }, index) => {
@@ -54,7 +60,7 @@ export function writeTokens(text: string, tokens: Token[], locals: string[]): Do
         values.set([start, length, kinds.indexOf(kind), flags, targetIndex], index * valuesPerToken);
     });
 
-    return { text, tokens: values, targets: [...targetIndexes.keys()], locals };
+    return { text, tokens: values, targets: [...targetIndexes.keys()], locals, ...(stringLines.length > 0 && { stringLines }) };
 }
 
 function parseTokenTarget(target: string, index: number): Target {

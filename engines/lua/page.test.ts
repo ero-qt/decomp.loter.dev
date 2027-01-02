@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Page } from 'playwright';
 import {
+    copyText,
     findWord,
     readCursor,
     readHover,
@@ -129,6 +130,18 @@ test('Ctrl+Shift+F `"héllo` lists the string `"héllo ✓"` and opens the scrip
     await page.locator('.quick-input-list .monaco-list-row').click();
     await waitForTabs(page, 'About', 'shapes.lua');
     expect(await readUntil(() => readCursor(page), 'Ln 3, Col 19')).toBe('Ln 3, Col 19');
+}, testTimeoutMs);
+
+test("opened script's line that starts inside a string keeps its tab and the other lines get spaces", async () => {
+    const { page } = await openWorkbench();
+    const game = packGame({ 'main.lua': 'local text = [[first\n\tsecond]]\nif text then\n\tprint(text)\nend\n' });
+    await dropFiles(page, { 'game.love': await game.bytes() });
+    await expandRows(page, 'game.love');
+    await findRow(page, 'main.lua').click();
+    await waitForTabs(page, 'About', 'main.lua');
+
+    const expected = 'local text = [[first\n\tsecond]]\nif text then\n    print(text)\nend\n';
+    expect(await readUntil(() => copyText(page), expected)).toBe(expected);
 }, testTimeoutMs);
 
 test('dropped LÖVE game lists its folder, resources and scripts and only opens the plain and the compiled script', async () => {

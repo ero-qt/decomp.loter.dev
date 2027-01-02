@@ -213,7 +213,7 @@ function findOffset(lines: string[], line: number, character: number, length: nu
 
 /**
  * Throws unless the document of the user's document row has a token with one of the targets at each of the user's
- * places and the place's count of tabs at the start of the line.
+ * places and the place's count of tabs that the page replaces at the start of the line.
  */
 async function requirePlaces(engine: Engine, openRows: OpenRows, targets: string[], { user, ranges }: Reference, view: string) {
     // casts the target because `requireRowTarget` already checked that the user is a row target of an open row
@@ -236,10 +236,10 @@ async function requirePlaces(engine: Engine, openRows: OpenRows, targets: string
             throw new Error(`the document of ${documentRow.name} in the view ${view} doesn't have a use of ${targets[0]} at ${place}`);
         }
 
-        const lineTabCount = lines[line].search(/[^\t]/);
+        const lineTabCount = document.stringLines?.includes(line) ? 0 : lines[line].search(/[^\t]/);
         if (tabCount !== lineTabCount) {
             const start = `line ${line} of the document of ${documentRow.name} in the view ${view} starts`;
-            throw new Error(`${start} with ${lineTabCount} tabs, not ${tabCount}`);
+            throw new Error(`${start} with ${lineTabCount} tabs to replace, not ${tabCount}`);
         }
     }
 }

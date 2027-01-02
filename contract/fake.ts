@@ -52,7 +52,7 @@ namespace Shapes
 `], 'shapes.fake'),
 };
 
-const codeWords = ['var', 'uses', 'string'] as const;
+const codeWords = ['var', 'uses', 'string', 'inside'] as const;
 
 interface Line {
     depth: number;
@@ -212,10 +212,11 @@ function writeDeclaration({ kind, flags, name, detail }: Row, view: string): [be
  * The next `<count>` reads after `partial <count>` write their document in part, with the line `more to come` at its
  * end. The file's first `<count>` listings leave out the symbol of a line that starts with `later <count>`, the symbols
  * below it and their strings. A listing without all symbols is partial and has the note `still reading`. A symbol's
- * `var <name>` line is a local, its `string <text>` line is a string and its `uses <file>|<path>` line is a used symbol
- * like `shapes.fake|Shapes.Shape.Area`. A used symbol has the target `|<file>|<path>` and lists the file as a missing
- * file while the file isn't open. It also has that target while the file's listing leaves it out. The names of symbols
- * and locals in the documents are in capitals with the setting `shout`.
+ * `var <name>` line is a local, its `string <text>` line is a string, its `inside <text>` line is a line that starts
+ * inside a string and its `uses <file>|<path>` line is a used symbol like `shapes.fake|Shapes.Shape.Area`. A used
+ * symbol has the target `|<file>|<path>` and lists the file as a missing file while the file isn't open. It also has
+ * that target while the file's listing leaves it out. The names of symbols and locals in the documents are in capitals
+ * with the setting `shout`.
  */
 export function createFakeHandlers(): EngineHandlers {
     const files = new Map<number, FakeFile>();
@@ -315,6 +316,8 @@ export function createFakeHandlers(): EngineHandlers {
                 write(line.text.split('|')[1], used?.row.kind ?? 'method', used?.row.flags, used?.target ?? outside);
             } else if (line.word === 'string') {
                 write(JSON.stringify(line.text));
+            } else if (line.word === 'inside') {
+                write(line.text);
             }
 
             write('\n');
@@ -323,7 +326,9 @@ export function createFakeHandlers(): EngineHandlers {
             write(`notes ${name}\n`);
         }
 
-        return writeTokens(text, tokens, locals);
+        const stringLines = [...lines.keys()].filter(index => lines[index].word === 'inside');
+
+        return writeTokens(text, tokens, locals, stringLines);
     }
 
     return {

@@ -195,6 +195,37 @@ for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
     });
 }
 
+// reads the lines of a script's document that start inside a string
+async function readStringLines(file: File): Promise<string[] | undefined> {
+    const { text, stringLines } = (await readScript(file)).document;
+
+    return stringLines?.map(line => text.split('\n')[line]);
+}
+
+for (const name of ['shapes.luac', 'shapes-5.4.luac', 'shapes-jit.luac']) {
+    test(`lua engine lists the lines that start inside a long string of bytecode like ${name}`, async () => {
+        const source = String.raw`local function show() print("first line of a longer text\n\tindented with a tab\n    with 4 spaces") end show()`;
+
+        expect(await readStringLines(compileSource(name, source))).toEqual(['\tindented with a tab', '    with 4 spaces]])']);
+    });
+}
+
+for (const { place, source, lines } of [
+    { place: 'a long string with equals signs', source: 'x = [==[a\n\tb ]]\n\tc]==] y = 1\n\tz = 2', lines: ['\tb ]]', '\tc]==] y = 1'] },
+    { place: 'a long string that starts with a line end', source: 'x = [[\n\ta]]\n\ty = 1', lines: ['\ta]]'] },
+    { place: 'a string with an escaped line end', source: 'x = "a\\\n\tb" y = \'c\\\n\td\'\n\tz = 2', lines: [`\tb" y = 'c\\`, "\td'"] },
+    { place: 'a string with a line end after `\\z`', source: 'x = "a\\z\n\n\tb"\n\ty = 1', lines: ['', '\tb"'] },
+    { place: 'the line ends of Windows', source: 'x = [[a\r\n\tb]]\r\n\ty = "c\\\r\n\td"\r\n\tz = 1\r\n', lines: ['\tb]]', '\td"'] },
+    { place: 'brackets and a quote in the first line', source: '#!lua [[ "\n\tx = [[a\n\tb]]\n\ty = 1', lines: ['\tb]]'] },
+    { place: 'an escaped backslash before the quote', source: 'x = "a\\\\"\n\ty = "b\\\n\tc"\n\tz = 1', lines: ['\tc"'] },
+    { place: 'strings on 1 line', source: 'if x then\n\ty = "a" .. [[b]]\nend', lines: undefined },
+    { place: 'a comment over several lines', source: '--[[ a\n\tb ]]\nx = [[\n\tc]] --[==[ "d\n\t[[e ]==]\n\ty = 1', lines: ['\tc]] --[==[ "d'] },
+]) {
+    test(`lua engine lists the lines that start inside a string of plain source with ${place}`, async () => {
+        expect(await readStringLines(packGame({ 'main.lua': source }))).toEqual(lines);
+    });
+}
+
 test("lua engine counts the functions that the decompiler can't write as Lua in the file's note", async () => {
     const first = 'function first(list, key) return list[key] end\n';
     const second = 'function second(list, key) return list[key] end\n';

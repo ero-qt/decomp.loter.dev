@@ -16,21 +16,24 @@ export function readIndent({ insertSpaces, indentSize, tabSize }: TextEditorOpti
 }
 
 /**
- * Writes each tab at the start of a document's lines as `indent` and moves the tokens along. Returns the same document
- * when the text doesn't change.
+ * Writes each tab at the start of a document's lines as `indent`, except in the lines that start inside a string, and
+ * moves the tokens along. Returns the same document for an indent of a tab and for a text without a tab at the start of
+ * a line.
  */
 export function indentDocument(read: ReadDocument, indent: string): ReadDocument {
     if (indent === '\t' || !(read.text.startsWith('\t') || read.text.includes('\n\t'))) {
         return read;
     }
 
+    const stringLines = new Set(read.stringLines);
     const lines: string[] = [];
     const tokens: Token[] = [];
     let lineEnd = -1;
     let addedLength = 0;
     for (const line of read.text.split('\n')) {
+        const isInString = stringLines.has(lines.length);
         let tabCount = 0;
-        while (line[tabCount] === '\t') {
+        while (!isInString && line[tabCount] === '\t') {
             tabCount++;
         }
 

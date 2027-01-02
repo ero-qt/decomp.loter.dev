@@ -5,6 +5,7 @@ import type { UnluacProtoMeta } from 'unluac-js';
 import { findFunctionRow, findRequiredScript, type SharedNames } from './links';
 import { type Local, type Names, type Place, readNames } from './names';
 import { type ListedScript, listFunctionRows } from './rows';
+import { listStringLines } from './strings';
 
 /** The places of a function in a script's text, or the whole text with an empty name for the script. */
 export interface Declaration {
@@ -194,9 +195,9 @@ export function listTokens(fileId: number, rows: Row[], script: ListedScript, sh
     return { tokens, locals };
 }
 
-/** Writes the document of a script with the tokens of `listTokens`. */
+/** Writes the document of a script with the tokens of `listTokens` and the lines that start inside a string. */
 export function writeScript(fileId: number, rows: Row[], script: ListedScript, sharedNames: SharedNames): Document {
     const { tokens, locals } = listTokens(fileId, rows, script, sharedNames);
 
-    return writeTokens(script.text, tokens, locals);
+    return writeTokens(script.text, tokens, locals, listStringLines(script.text));
 }

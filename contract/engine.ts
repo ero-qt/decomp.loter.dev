@@ -60,8 +60,9 @@ export interface Reference {
     /**
      * 4 values for each use in the user's code: line, character and length in the view's document of the user's
      * document row, each use inside its line, and the count of tabs at the start of the line, which the page replaces
-     * with the editor's indentation. `null` for uses without places and for a view that hides the document row, so the
-     * page reads the document. Ranges without a use aren't allowed, because the page would list no use of the user.
+     * with the editor's indentation, or 0 for a line in the document's `stringLines`. `null` for uses without places
+     * and for a view that hides the document row, so the page reads the document. Ranges without a use aren't allowed,
+     * because the page would list no use of the user.
      */
     ranges: Int32Array | null;
 }

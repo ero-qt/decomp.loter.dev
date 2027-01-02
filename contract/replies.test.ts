@@ -20,6 +20,7 @@ const kept: [method: keyof Engine, value: unknown][] = [
     ['list', { ...listing, missingFiles: [{ ...missingFile, otherNames: ['app_v2.pdb'] }] }],
     ['list', { ...listing, isPartial: true }],
     ['read', { ...document, hasNewRows: true }],
+    ['read', { ...document, stringLines: [0, 2] }],
     ['open', undefined],
     ['close', 'anything'],
     ['provide', 3],
@@ -61,6 +62,12 @@ const broken: [subject: string, method: keyof Engine, value: unknown, message: s
         'read',
         { ...document, hasNewRows: 1 },
         "the reply of read has a hasNewRows that isn't a boolean",
+    ],
+    [
+        "a document string line that isn't a number",
+        'read',
+        { ...document, stringLines: [0, '2'] },
+        "the reply of read has stringLines that aren't a list of whole numbers",
     ],
     ["a description text that isn't a string", 'describe', { ...description, text: 3 }, "the reply of describe has a text that isn't a string"],
     [

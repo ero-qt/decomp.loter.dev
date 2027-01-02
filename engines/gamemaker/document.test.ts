@@ -181,6 +181,45 @@ test.each([
     ]);
 });
 
+test('gamemaker engine sends the lines that start inside a string of a GameMaker: Studio 1 game', async () => {
+    const bytes = Buffer.from(await games.studio1.bytes());
+    // replaces a string with a string of the same length
+    bytes.write('a\n\tb\n c', bytes.indexOf('welcome\0'));
+    const { engine, fileId, rows } = await openGame(new File([bytes], 'strings.win'));
+    const readDocument = (name: string) => engine.read(fileId, rows.find(row => row.name === name)!.key, 'gml');
+
+    const document = await readDocument('Creation Code');
+
+    expect(document.text).toBe('global.lives_left = 3;\nscr_announce("a\n\tb\n c", global.lives_left);\n');
+    expect(document.stringLines).toEqual([2, 3]);
+    expect((await readDocument('Step')).stringLines).toBeUndefined();
+});
+
+test('writeDocument lists the lines that start inside a string of Studio 1 with the line ends of Windows and with each quote', () => {
+    const [game, key] = createEvent();
+    const source = 'say("a\r\n\tb\\");\r\n\tsay(\'c "\r\td\', "\n");\r\n\t// don\'t\r\n\tsay("e");\r\n';
+    const { text, stringLines } = writeDocument(1, source, { ...game, hasEscapes: false }, key);
+
+    expect(stringLines!.map(line => text.split('\n')[line])).toEqual(['\tb\\");', "\td', \"", '");']);
+});
+
+test('writeDocument lists the lines that start inside a template or verbatim string and not the ones in a field or a comment', () => {
+    const source = `
+say($"a
+	{hp}
+	b", @"c
+	d", @'e
+	f');
+if (hp)
+	say($"{max(
+	hp, 1)}"); /* g
+	h */
+`;
+    const { text, stringLines } = writeDocument(1, source, ...createEvent());
+
+    expect(stringLines!.map(line => text.split('\n')[line])).toEqual(['\t{hp}', '\tb", @"c', `\td", @'e`, "\tf');"]);
+});
+
 test('writeDocument declares a function at the name that a variable, a static or a struct member gives it', () => {
     const source = `
 static area = function() {};

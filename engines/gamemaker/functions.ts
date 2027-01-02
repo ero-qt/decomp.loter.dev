@@ -49,13 +49,15 @@ interface GlobalName {
     isSet: boolean;
 }
 
-/** The functions, the variables and the used names of a GML text. */
+/** The functions, the variables, the used names and the strings of a GML text. */
 interface GmlCode {
     /** The functions in the order of the text. */
     functions: GmlFunction[];
     locals: Local[];
     globalVariables: GlobalName[];
     names: UsedName[];
+    /** The strings, with each part of a template string around its fields. */
+    strings: GmlToken[];
 }
 
 /** The code between 2 brackets, the statement of a `with` without braces, or the whole text. */
@@ -148,7 +150,10 @@ function setsGlobal(tokens: GmlToken[], index: number): boolean {
     return assignmentSigns.has(next) || countSigns.has(next) || (!isPartNext && countSigns.has(tokens[index - 3]?.text));
 }
 
-/** Reads the functions and the variables of a GML text and the names that can be a use of a function or an asset. */
+/**
+ * Reads the functions, the variables and the strings of a GML text and the names that can be a use of a function or an
+ * asset.
+ */
 export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
     const tokens = tokenize(text, hasEscapes).filter(({ type }) => type !== 'comment');
     const functions: GmlFunction[] = [];
@@ -298,5 +303,11 @@ export function readFunctions(text: string, hasEscapes: boolean): GmlCode {
         }
     }
 
-    return { functions, locals: [outside, ...functions].flatMap(({ locals }) => [...locals.values()]), globalVariables, names };
+    return {
+        functions,
+        locals: [outside, ...functions].flatMap(({ locals }) => [...locals.values()]),
+        globalVariables,
+        names,
+        strings: tokens.filter(({ type }) => type === 'string'),
+    };
 }

@@ -2,7 +2,19 @@ import { formatTarget } from '#contract/document';
 import type { StringUse } from '#contract/engine';
 import type { Row } from '#contract/rows';
 import { cutString, maxStringLength, maxStrings } from '../shared/limits';
+import { findStringLines } from '../shared/string-lines';
 import type { ListedScript, LuaRows } from './rows';
+
+/** A string in a script's text, from its opening quote or brackets to the end of its closing ones. */
+interface LuaString {
+    start: number;
+    end: number;
+    /** The start of the text between the quotes or brackets, after the line end that Lua skips in a long string. */
+    textStart: number;
+    textEnd: number;
+    /** Whether the string is between brackets, where Lua doesn't read escapes. */
+    isLong: boolean;
+}
 
 // the longest part of a literal that the engine decodes, which is enough for a cut string because a script writes a
 // UTF-16 code unit with up to 12 characters, like `\226\156\147`
@@ -53,47 +65,67 @@ function findStringEnd(text: string, quote: string, start: number): number {
     return match?.index ?? text.length;
 }
 
-function addStrings(strings: StringUse[], fileId: number, rows: Row[], { text, firstRow, declarations }: ListedScript) {
-    const listed = new Set<string>();
+// finds the strings of a script in the order of the text
+function* findStrings(text: string): Generator<LuaString> {
     // finds a comment or the start of a literal, with the equals signs between the brackets of a long string
     const starts = /--(?:\[(=*)\[[^]*?(?:\]\1\]|$)|[^\n]*)|\[(=*)\[\n?|["']/g;
     // skips a first line that starts with `#` like Lua does, for a line like `#!/usr/bin/env lua`
     starts.lastIndex = text.startsWith('#') ? text.indexOf('\n') : 0;
-    // the indexes of the string's row and of the next function's row, counted from the script's row
-    let user = 0;
-    let next = 1;
 
-    for (let match = starts.exec(text); match && strings.length < maxStrings; match = starts.exec(text)) {
+    for (let match = starts.exec(text); match; match = starts.exec(text)) {
         const [opening, , equals] = match;
         if (opening.startsWith('--')) {
             continue;
         }
 
         const isLong = equals !== undefined;
-        const start = starts.lastIndex;
-        const end = isLong ? text.indexOf(`]${equals}]`, start) : findStringEnd(text, opening, start);
+        const textStart = starts.lastIndex;
+        const textEnd = isLong ? text.indexOf(`]${equals}]`, textStart) : findStringEnd(text, opening, textStart);
         // stops at a long string without its end because Lua reads the rest of the text as the string
-        if (end < 0) {
+        if (textEnd < 0) {
             break;
         }
         // goes on after the line of a string without its quote because the next lines can have whole strings
-        if (!isLong && text[end] !== opening) {
-            starts.lastIndex = end;
+        if (!isLong && text[textEnd] !== opening) {
+            starts.lastIndex = textEnd;
             continue;
         }
 
-        starts.lastIndex = end + (isLong ? equals.length + 2 : 1);
+        starts.lastIndex = textEnd + (isLong ? equals.length + 2 : 1);
+
+        yield { start: match.index, end: starts.lastIndex, textStart, textEnd, isLong };
+    }
+}
+
+/** Lists the lines of a script's text that start inside a string, for the `stringLines` of a document. */
+export function listStringLines(text: string): number[] {
+    // only reads the strings of a text with a long string, an escaped line end or `\z`, which skips line ends
+    const canHaveLines = /\[=*\[|\\[\nz]/.test(text);
+
+    return canHaveLines ? findStringLines(text, findStrings(text)) : [];
+}
+
+function addStrings(strings: StringUse[], fileId: number, rows: Row[], { text, firstRow, declarations }: ListedScript) {
+    const listed = new Set<string>();
+    // the indexes of the string's row and of the next function's row, counted from the script's row
+    let user = 0;
+    let next = 1;
+
+    for (const { textStart, textEnd, isLong } of findStrings(text)) {
+        if (strings.length >= maxStrings) {
+            break;
+        }
 
         // starts at the last function whose parameters end before the string, then goes up past the functions that end
         // before the string
-        while (next < declarations.length && declarations[next].parametersEnd < start) {
+        while (next < declarations.length && declarations[next].parametersEnd < textStart) {
             user = next++;
         }
-        while (declarations[user].end < start) {
+        while (declarations[user].end < textStart) {
             user = rows[firstRow + user].parent - firstRow;
         }
 
-        const literal = text.slice(start, Math.min(end, start + maxLiteralLength));
+        const literal = text.slice(textStart, Math.min(textEnd, textStart + maxLiteralLength));
         const string = cutString(isLong ? literal : decodeEscapes(literal));
         const use = `${user} ${string}`;
         if (string !== '' && !listed.has(use)) {

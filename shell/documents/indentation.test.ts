@@ -35,6 +35,26 @@ test('a tab after the start of a line, the spaces after the leading tabs and an 
     expect(readWords(indented)).toEqual(['first', 'second']);
 });
 
+test('a line that starts inside a string keeps its tabs and every token stays on its word', () => {
+    const words = ['announce', 'inner', 'area', 'height'];
+    const read = { ...writeDocument('\tannounce("first\n\t\tinner", area);\n\treturn height;\n', ...words), stringLines: [1] };
+
+    const indented = indentDocument(read, '    ');
+
+    expect(indented.text).toBe('    announce("first\n\t\tinner", area);\n    return height;\n');
+    expect(readWords(indented)).toEqual(words);
+});
+
+test('the first line, the last line and an empty line inside a string stay beside lines with more leading tabs', () => {
+    const words = ['first', 'second', 'third', 'fourth', 'fifth'];
+    const text = '\tfirst\n\t\tsecond\n\n\t\t\tthird\n\tfourth\n\t\tfifth';
+
+    const indented = indentDocument({ ...writeDocument(text, ...words), stringLines: [0, 2, 3, 5] }, '  ');
+
+    expect(indented.text).toBe('\tfirst\n    second\n\n\t\t\tthird\n  fourth\n\t\tfifth');
+    expect(readWords(indented)).toEqual(words);
+});
+
 test('a token at the start of a line without tabs stays at the start of the line', () => {
     const indented = indentDocument(writeDocument('\tfirst\nsecond\n\tthird\n', 'first', 'second', 'third'), '   ');
 

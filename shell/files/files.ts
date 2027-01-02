@@ -494,12 +494,12 @@ export class OpenFiles {
     async read(file: OpenFile, key: number, viewId: string, signal?: AbortSignal): Promise<ReadDocument> {
         const engineDocument = await file.siteEngine!.engine.read(file.fileId!, key, viewId, signal);
 
-        const { text, locals, isPartial, hasNewRows } = engineDocument;
+        const { text, locals, stringLines, isPartial, hasNewRows } = engineDocument;
         if (hasNewRows && this.filesByPath.get(file.picked.path) === file) {
             this.partialFiles.add(file);
             this.listAgain(file);
         }
 
-        return { text, tokens: readTokens(engineDocument), locals, isPartial };
+        return { text, tokens: readTokens(engineDocument), locals, stringLines, isPartial };
     }
 }
